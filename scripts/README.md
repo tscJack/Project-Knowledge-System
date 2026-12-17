@@ -2,6 +2,8 @@
 
 本目录提供轻量本地 Python 工具，用于把初始化、路由、记录校验、状态门禁、索引生成和知识生命周期中的确定性步骤自动化。它们不是常驻服务，也不是要求开发者学习的一套大型 CLI 平台。
 
+> **普通开发者入口：** 产品仓库根目录的 `pks.py`（`python pks.py init` / `python pks.py doctor`）是面向普通用户的统一初始化 CLI；它编排并复用本目录的 B0 / B1 / 校验器脚本，不复制其核心逻辑。参数与恢复语义见 [`../docs/CLI-REFERENCE-zh-CN.md`](../docs/CLI-REFERENCE-zh-CN.md)。本文件聚焦脚本职责和维护者视角。
+
 完整的开发者操作流程、参数解释和 PowerShell 示例见 [`../docs/USER-GUIDE-zh-CN.md`](../docs/USER-GUIDE-zh-CN.md)。本文件聚焦脚本职责和维护者视角。
 
 ## 1. 运行依赖
@@ -30,6 +32,8 @@ python -m pip install PyYAML jsonschema
 | `b2_first_task.py` | 使用统一 Router 执行首个真实任务的任务驱动发现，写入首任务发现里程碑 |
 | `validate_instance.py` | 校验 config、bootstrap-state、Profile 和整体初始化状态派生关系 |
 | `next_id.py` | 从 Canonical Path 扫描最大序号并独占创建记录，避免中央序号数据库 |
+
+> 编排关系：`pks.py init` 按设计依次调用 `b0_install.py`（退出码 0/3/4/1 严格区分）、`b1_profile.py`，随后调用 `validate_instance.py` 与 `pks_check.py all` 做最终验证；Clone、staging、运行状态（`<workspace>/.pks-init/state.json`）与恢复由 `pks.py` 负责。
 
 ### 路由
 

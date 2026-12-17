@@ -32,7 +32,9 @@
 | `schemas/` | 9 个机器结构契约 |
 | `templates/` | BUG / Feature / Knowledge 等记录模板及空白实例模板 |
 | `scripts/` | B0/B1/B2、路由、Knowledge、BUG、Feature、索引与 Checker 脚本 |
-| `tests/` | 路由金标准、工作流验收用例和自动化测试 |
+| `tests/` | 路由金标准、工作流验收用例和自动化测试（含 CLI 测试 `tests/cli/`） |
+| `pks.py` | 简化项目接入 CLI：`python pks.py init` / `python pks.py doctor` |
+| `requirements.txt` | Python 运行依赖清单（仅 PyYAML / jsonschema） |
 | `examples/` | 空白阶段示例实例及合成演示项目 |
 | `docs/` | 中文使用手册、Harness 兼容性、许可证和设计基线说明 |
 | `MANAGED-FILES.md` | 产品源文件到实例文件的唯一映射及文件所有权规则 |
@@ -40,15 +42,35 @@
 
 ## 快速开始
 
-### 1. 安装依赖
+### 1. 一条命令初始化项目（推荐）
 
-需要 Git、Python 3.11+，以及 `PyYAML`、`jsonschema`：
+Clone 本仓库后，在仓库根目录执行：
 
 ```bash
-python -m pip install PyYAML jsonschema
+python pks.py init
 ```
 
-### 2. 检查产品仓库
+按简体中文向导填写 Workspace 路径和一个或多个源码 Git URL（支持 SSH / HTTPS），确认初始化计划后，PKS 自动完成：远端验证 → 源码 Clone → Project PKS Instance 创建（B0）→ 最小 Project Profile 生成（B1）→ 实例校验。缺少 `PyYAML` / `jsonschema` 时，确认后自动在产品仓库创建隔离 `.venv` 安装依赖并继续；不写入全局环境。
+
+也可以直接用参数模式（需要显式 `--yes` 授权）：
+
+```powershell
+python pks.py init `
+  --workspace "C:\work\my-project" `
+  --backend "git@github.com:company/my-api.git" `
+  --frontend "https://github.com/company/my-web.git" `
+  --non-interactive --yes
+```
+
+单仓库 / Monorepo 用 `--app`，额外仓库用可重复的 `--repo id=url`。完整参数、失败恢复（`--resume`）与环境检查见 [`docs/CLI-REFERENCE-zh-CN.md`](docs/CLI-REFERENCE-zh-CN.md)。
+
+先检查环境：
+
+```bash
+python pks.py doctor
+```
+
+### 2. 检查产品仓库（维护者）
 
 在本仓库根目录执行：
 
@@ -56,7 +78,9 @@ python -m pip install PyYAML jsonschema
 python scripts/pks_check.py product
 ```
 
-### 3. 创建 Project PKS Instance
+### 3. 底层初始化（维护者 / 高级用法）
+
+`pks.py init` 内部复用并编排以下脚本；只有需要精细控制或诊断时才手动执行。
 
 将源码仓库和实例放在同一个 Workspace 下、彼此独立：
 
@@ -99,6 +123,8 @@ python scripts/b2_first_task.py `
 
 以上只是最小示例。参数含义、空项目、延后关联仓库、入口文件授权和安全边界，请阅读完整使用手册。
 
+环境要求：Git 与 Python 3.11+；`PyYAML`、`jsonschema` 可由 `python pks.py init` 自动安装到产品仓库隔离 `.venv`，或手动执行 `python -m pip install -r requirements.txt`。
+
 ## 产品检查与实例检查
 
 ```bash
@@ -122,6 +148,7 @@ python scripts/pks_check.py all --instance /path/to/project-pks
 ## 更多文档
 
 - [完整使用手册（简体中文）](docs/USER-GUIDE-zh-CN.md)
+- [CLI 参考（pks.py init / doctor）](docs/CLI-REFERENCE-zh-CN.md)
 - [脚本职责与运行约束](scripts/README.md)
 - [Managed / User-owned / Generated 文件映射](MANAGED-FILES.md)
 - [Agent / Harness 兼容性实测](docs/AGENT-HARNESS-COMPATIBILITY.md)

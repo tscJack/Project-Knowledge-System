@@ -75,6 +75,7 @@
     "tests/bug-workflow-cases.yaml",
     "tests/bug/test_b05_bug_workflow.py",
     "tests/checker/test_b07_checker.py",
+    "tests/cli/test_b09_cli.py",
     "tests/config.example.yaml",
     "tests/feature-workflow-cases.yaml",
     "tests/feature/test_b06_feature_workflow.py",
@@ -112,12 +113,18 @@
     "MANAGED-FILES.md",
     "README.md",
     "docs/AGENT-HARNESS-COMPATIBILITY.md",
+    "docs/CLI-REFERENCE-zh-CN.md",
     "docs/DESIGN-BASELINE.md",
     "docs/LICENSE-NOTE.md",
+    "docs/USER-GUIDE-zh-CN.md",
+    "pks.py",
+    "requirements.txt",
     "product-manifest.json",
     "scripts/README.md",
-    "docs/USER-GUIDE-zh-CN.md",
     ".gitattributes"
+  ],
+  "cli_entrypoints": [
+    "pks.py"
   ],
   "release_packaging": "本仓库即为发行包根；不含实施报告、日志、设计过程附件或任何外部工作区文件",
   "runtime_scripts": [

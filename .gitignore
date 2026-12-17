@@ -9,6 +9,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
+# pks.py init 的本地隔离虚拟环境（按 requirements.txt 自动创建；不发行）
+.venv/
+
 # 操作系统文件
 .DS_Store
 Thumbs.db

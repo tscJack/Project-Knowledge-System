@@ -261,6 +261,8 @@ py -3.11 -m pip install PyYAML jsonschema
 
 如果使用其他 Python 3.11+ 版本，将 `py -3.11` 替换为对应解释器命令。
 
+**推荐方式：** 从 `pks.py init` 进入时无需预先手工安装——缺少 `PyYAML` / `jsonschema` 时，CLI 会在你确认初始化计划后，自动在产品仓库内创建隔离 `.venv` 并按 `requirements.txt` 安装，然后用 `.venv` 解释器继续初始化；不写入全局 Python 环境，不修改 PATH。也可以手动执行 `python -m pip install -r requirements.txt`。
+
 ### 5.3 验证产品仓库
 
 在 PKS 产品仓库根目录执行：
@@ -274,6 +276,54 @@ python scripts/pks_check.py product
 ---
 
 ## 6. 新项目接入：B0 → B1 → B2 渐进初始化
+
+### 6.0 推荐入口：`python pks.py init`（普通开发者）
+
+普通开发者只需记住一条命令。在 PKS 产品仓库根目录执行：
+
+```bash
+python pks.py init
+```
+
+简体中文向导依次收集：Workspace 路径（可回车自动取 `~/Projects/<项目名>`）、后端 Git 地址（可留空）、前端 Git 地址（可留空）、两端都留空时的单仓库 / Monorepo Git 地址、可选附加仓库（`id=url`）、项目名称与 Project ID（可全部回车自动推导）。确认初始化计划后，CLI 自动完成：
+
+1. `git ls-remote` 验证所有远端可达；
+2. Clone 到 Workspace 内隐藏 staging 目录，全部成功后移动到 `backend/`、`frontend/`、`app/` 或 `<id>/` 最终目录；
+3. 调用 B0 创建 `project-pks/` 实例（含 Config、Bootstrap State 与实例 Git 边界）；
+4. 调用 B1 生成最小 `project/PROFILE.yaml`（有限只读发现，未知保持 unknown）；
+5. 运行 `validate_instance.py` 与 `pks_check.py all` 做最终校验并输出摘要。
+
+成功时显示 `ready_for_first_task` 与目录布局；随后在 Workspace 中打开受支持的 Agent，直接描述第一个真实任务即可（不需要手工执行 B0/B1/B2 命令）。
+
+**安全约定（向导自动遵守）：** 计划确认前不访问网络、不安装依赖、不写入任何文件；仅接受 SSH / HTTPS Git URL（拒绝 URL 内嵌密码 / PAT / Token）；不覆盖任何已有目录和文件；不自动安装源码依赖、不运行 Build/Test、不迁移数据库；日志与运行状态脱敏。
+
+**失败与恢复：** 任一仓库验证或 Clone 失败时初始化暂停，已成功的仓库与运行状态保留在 `<workspace>/.pks-init/state.json`；修复网络或凭据后运行 `python pks.py init --resume` 从断点继续（已放置仓库不重复 Clone，B0/B1 已完成阶段不重复执行）。`--resume` 会校验 run_id、计划 hash 与各仓库 Git Root / remote；与原计划不一致时暂停并要求重新确认。
+
+**环境自检：** `python pks.py doctor` 检查 Python 3.11+、Git、`PyYAML` / `jsonschema` 与产品必要文件（只读，不安装）。
+
+**参数模式（脚本化）：** 提供全部输入并用 `--non-interactive --yes` 显式授权；`--dry-run` 只输出计划，不访问网络、不创建 `.venv`、不写入文件。完整参数见 [`CLI-REFERENCE-zh-CN.md`](CLI-REFERENCE-zh-CN.md)。
+
+PowerShell 示例（前后端多仓库）：
+
+```powershell
+cd C:\dev\pks-product
+python pks.py init `
+  --workspace "C:\work\my-project" `
+  --backend "git@github.com:company/my-api.git" `
+  --frontend "https://github.com/company/my-web.git" `
+  --non-interactive --yes
+```
+
+单仓库 / Monorepo 示例：
+
+```powershell
+python pks.py init `
+  --workspace "C:\work\my-tool" `
+  --app "https://github.com/company/my-tool.git" `
+  --non-interactive --yes
+```
+
+B0 / B1 底层脚本仍保留给维护者精细控制与诊断，见以下小节。
 
 ### 6.1 初始化前准备
 

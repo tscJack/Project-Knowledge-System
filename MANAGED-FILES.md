@@ -68,6 +68,14 @@
 | `state/ACTIVE-BUGS.md` | 索引生成器（Batch 07 交付） | 只读投影；处理中与处置/重复引用分区 |
 | `state/ACTIVE-FEATURES.md` | 索引生成器（Batch 07 交付） | 只读投影 |
 
+### 2.6 CLI 与运行状态（B09 起不进入实例安装映射）
+
+| 位置 | 归属 | 规则 |
+|---|---|---|
+| `pks.py`、`requirements.txt`（产品仓库根） | Product Source | 简化初始化 CLI 与依赖清单；只存在于产品仓库，不安装到实例 |
+| `<workspace>/.pks-init/`（state.json、staging） | 临时运行状态 | `pks.py init` 的恢复状态与 Clone staging；不属于 Managed / User-owned / Generated 三类实例文件；成功后自动清理，失败时保留供 `--resume`；不进入任何源码仓库与实例 Git |
+| `<workspace>/AGENTS.md`、`<workspace>/CLAUDE.md` | Managed（按 2.1） | B09 起 `pks.py init` 经 B0 按"缺失或已引用 PKS 才写入、否则保留并报告 needs_manual_merge"的独占规则处理；CLAUDE.md 仅在入口有效且不存在时创建，已存在永不覆盖 |
+
 ## 3. 升级安全规则
 
 1. 升级前列出所有受影响的 Managed 文件及 diff，不静默覆盖。
