@@ -1,0 +1,348 @@
+# -*- coding: utf-8 -*-
+"""B0：Install / Attach（安装与接入）。
+
+实现 Bootstrap 设计 v0.4 §5（B0-01 ~ B0-07）：
+  确认目标目录 → 安装实例模板 → 独立 Git 边界（需用户同意）→ 关联 Source Repository
+  → Agent 入口（需用户同意，绝不覆盖已有文件）→ 边界检查 → 记录状态。
+
+用法示例：
+  python scripts/b0_install.py --workspace <workspace> \
+      [--instance-name project-pks] [--repo backend=/abs/path/backend] \
+      [--discover-repos] [--git | --no-git] [--entry AGENTS.md|CLAUDE.md|pks-root|none] \
+      [--absolute-paths] [--defer-repos] [--resume]
+
+退出码：0 完成；3 暂停（可恢复）；4 阻断；1 参数/内部错误。
+本脚本永不覆盖用户已有文件；写入仅采用独占创建。
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pks_bootstrap_common import (  # noqa: E402
+    ADAPTER_DIR, EXIT_BLOCKED, EXIT_ERROR, EXIT_OK, EXIT_PAUSED,
+    TEMPLATE_DIR, dump_yaml, exclusive_write_text, exclusive_write_yaml,
+    is_within, load_schema, new_bootstrap_state, new_stage, print_zh,
+    read_product_version, rel_path, validate_against, today,
+)
+
+# 模板内允许安装的文件集合（不包含 .git / 测试数据 / 示例业务数据）
+TEMPLATE_FILES = [
+    "README.md", "AGENTS.md", "CLAUDE.md",
+    "agent-system/CORE-RULES.md", "agent-system/CONTEXT-POLICY.md",
+    "agent-system/LANGUAGE-POLICY.md", "agent-system/KNOWLEDGE-LIFECYCLE.md",
+    "retrieval/TASK-ROUTING.md", "retrieval/RETRIEVAL-POLICY.md",
+    "roles/frontend.md", "roles/backend.md", "roles/fullstack.md",
+]
+
+
+def sha16(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()[:16]
+
+
+def detect_git(path: Path) -> str | None:
+    """只读探测 Git 状态；返回根目录或 None。不修改任何 Git 状态。"""
+    r = subprocess.run(["git", "-C", str(path), "rev-parse", "--show-toplevel"],
+                       capture_output=True, text=True)
+    return r.stdout.strip() or None
+
+
+def discover_repos(workspace: Path) -> dict[str, Path]:
+    """仅扫描 Workspace Root 第一层子目录，以 .git 存在作为仓库证据；不递归。"""
+    found: dict[str, Path] = {}
+    if not workspace.is_dir():
+        return found
+    for entry in sorted(workspace.iterdir()):
+        if entry.is_dir() and (entry / ".git").exists():
+            found[entry.name] = entry
+    return found
+
+
+def slugify(name: str) -> str:
+    keep = "".join(c if c.isalnum() else "-" for c in name.lower()).strip("-")
+    while "--" in keep:
+        keep = keep.replace("--", "-")
+    return keep or "repo"
+
+
+def install_template(target: Path) -> list[str]:
+    """B0-02：把实例模板所需文件复制到目标目录（独占创建，绝不覆盖）。"""
+    installed = []
+    for rel in TEMPLATE_FILES:
+        src = TEMPLATE_DIR / rel
+        dst = target / rel
+        if dst.exists():
+            continue  # 幂等：已存在不覆盖
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+        installed.append(rel)
+    return installed
+
+
+def check_entry(workspace: Path, entry_name: str) -> tuple[str, str | None]:
+    """B0-05：返回 (状态, 说明)。绝不覆盖已有入口文件。
+
+    状态：created（新建薄入口）/ exists_suggestion（已存在，输出合并建议）/ skipped。
+    """
+    entry_path = workspace / entry_name
+    if entry_path.exists():
+        current = entry_path.read_text(encoding="utf-8", errors="replace")
+        if "project-pks" in current:
+            return "exists_ok", "已有入口已包含 PKS 实例引用"
+        suggestion = (
+            f"[B0-05] Workspace Root 已存在 {entry_name}，未做任何修改。\n"
+            f"  建议最小合并片段（由你确认后自行加入）：\n"
+            f"    - PKS 实例位置：project-pks/（实例入口：project-pks/AGENTS.md）"
+        )
+        return "exists_suggestion", suggestion
+    adapter = ADAPTER_DIR / entry_name
+    if adapter.exists():
+        text = adapter.read_text(encoding="utf-8")
+        if exclusive_write_text(entry_path, text):
+            return "created", f"已创建 {entry_name}（薄入口，仅含实例路径指针）"
+        return "exists_suggestion", "入口文件在创建前被并发创建，未覆盖"
+    return "skipped", f"产品仓库未提供 {entry_name} 模板"
+
+
+def run(args: argparse.Namespace) -> int:
+    workspace = Path(args.workspace).resolve()
+    instance_name = args.instance_name
+    target = workspace / instance_name
+    pending: list[str] = []
+
+    print_zh("== PKS B0：Install / Attach ==")
+    print_zh(f"Workspace Root : {workspace}")
+    print_zh(f"实例目标目录   : {target}")
+
+    # ---------- B0-01 确认实例目标目录 ----------
+    if target.exists():
+        for repo_dir in [p for p in workspace.iterdir() if p.is_dir() and p != target]:
+            if (repo_dir / ".git").exists() and is_within(target, repo_dir):
+                print_zh(f"[阻断] 实例目录位于 Source Repository {repo_dir.name} 内部，违反不污染边界。")
+                print_zh("       请改为源码仓库的同级目录。未写入任何文件。")
+                return EXIT_BLOCKED
+
+    already_pks = (target / ".pks" / "config.yaml").exists()
+    resumable = (target / ".pks" / "bootstrap-state.yaml").exists()
+    if already_pks:
+        # 幂等：已是有效实例 → 不重新初始化，转入验证现有配置
+        return verify_existing(target, args)
+
+    if target.exists() and any(target.iterdir()) and not resumable:
+        non_pks = [p.name for p in target.iterdir()]
+        print_zh(f"[阻断] 目标目录非空且不是 PKS 实例（含 {len(non_pks)} 项）。")
+        print_zh("       按设计不覆盖、不清空；请选择空目录或其他实例名。")
+        return EXIT_BLOCKED
+    if resumable:
+        print_zh("[B0-01] 检测到未完成的 B0 状态（bootstrap-state.yaml）：断点恢复，不覆盖已有文件。")
+
+    # ---------- B0-02 安装实例模板 ----------
+    product_version = read_product_version()
+    if not target.exists():
+        target.mkdir(parents=True)
+    installed = install_template(target)
+    print_zh(f"[B0-02] 模板安装：{len(installed)} 个文件（独占创建，product_version={product_version}）。")
+
+    # ---------- B0-03 独立 Git 边界 ----------
+    git_root = detect_git(target)
+    if git_root is None:
+        if args.git:
+            subprocess.run(["git", "-C", str(target), "init", "-b", "main"],
+                           capture_output=True, text=True)
+            git_root = detect_git(target)
+            print_zh("[B0-03] 已按用户确认执行 git init（独立实例仓库，main 分支）。")
+        else:
+            print_zh("[B0-03] 用户未同意 Git 初始化：保留已创建文件；独立 Git 是 B0 完成的必需条件。")
+            state = new_bootstrap_state(
+                new_stage("paused", started_at=today(),
+                          breakpoint="git init 未获用户同意；手动 git init 或以 --git 重新运行后恢复"),
+                new_stage("not_started"),
+                pending_items=["B0-03：等待独立 Git 边界（用户手动 init 或授权 --git）"],
+            )
+            dump_yaml(state, target / ".pks" / "bootstrap-state.yaml")
+            print_zh("[状态] B0=paused（.pks/bootstrap-state.yaml 已记录断点）。")
+            return EXIT_PAUSED
+    else:
+        print_zh("[B0-03] 目录已存在 Git 仓库：保留现有 remote / 分支，不做任何改写。")
+
+    # ---------- B0-04 发现并关联 Source Repository ----------
+    repos: dict[str, Path] = {}
+    if args.repo:
+        for spec in args.repo:
+            rid, _, rpath = spec.partition("=")
+            repos[rid.strip()] = Path(rpath.strip()).resolve()
+    elif args.discover_repos:
+        repos = discover_repos(workspace)
+        print_zh(f"[B0-04] 第一层扫描发现 {len(repos)} 个 Git 仓库候选（仅一层，未递归）。")
+
+    valid_repos: dict[str, Path] = {}
+    for rid, rpath in repos.items():
+        if not rpath.is_dir():
+            pending.append(f"B0-04：仓库路径不存在，待确认：{rid}={rpath}")
+            print_zh(f"[B0-04] 路径不存在，未写入配置（不生成虚假仓库记录）：{rid}={rpath}")
+            continue
+        if is_within(rpath, target):
+            print_zh(f"[阻断] Source Repository {rid} 位于实例内部，将被实例 Git 跟踪，违反边界。")
+            return EXIT_BLOCKED
+        valid_repos[rid] = rpath
+
+    if not valid_repos and not args.defer_repos:
+        print_zh("[阻断] 未关联任何 Source Repository 且用户未明确选择稍后关联（--defer-repos）。")
+        print_zh("       B0 不能标记 completed；请提供 --repo 或 --discover-repos，或使用 --defer-repos。")
+        return EXIT_BLOCKED
+
+    config = {
+        "schema_version": 1,
+        "pks": {
+            "product_version": product_version,
+            "instance_name": instance_name,
+            "instance_root": ".",
+        },
+        "workspace": {
+            "root": rel_path(target, workspace, allow_absolute=args.absolute_paths) or ".",
+            "agent_entry_mode": "workspace-root" if args.entry in ("AGENTS.md", "CLAUDE.md")
+                                else ("pks-root" if args.entry == "pks-root" else "manual"),
+        },
+        "repositories": {},
+        "privacy": {
+            "never_store_secrets": True,
+            "never_store_personal_data": True,
+            "inspect_secret_file_contents": False,
+        },
+    }
+    for rid, rpath in sorted(valid_repos.items()):
+        try:
+            config["repositories"][rid] = {
+                "path": rel_path(target, rpath, allow_absolute=args.absolute_paths),
+                "kind": "source",
+            }
+        except ValueError as e:
+            print_zh(f"[阻断] {e}")
+            return EXIT_BLOCKED
+
+    errs = validate_against(config, "config.schema.json")
+    if errs:
+        print_zh("[阻断] 生成的 config.yaml 未通过 Schema 校验：", "; ".join(errs[:3]))
+        return EXIT_ERROR
+    if exclusive_write_yaml(config, target / ".pks" / "config.yaml"):
+        print_zh(f"[B0-04] .pks/config.yaml 已创建（{len(config['repositories'])} 个仓库，路径相对实例根解析）。")
+    else:
+        print_zh("[B0-04] config.yaml 已存在（未覆盖）。")
+
+    # ---------- B0-05 Agent 入口 ----------
+    if args.entry in ("AGENTS.md", "CLAUDE.md"):
+        status, note = check_entry(workspace, args.entry)
+        print_zh(f"[B0-05] 入口策略：{args.entry} → {status}。{note}")
+        if status == "exists_suggestion":
+            pending.append("B0-05：Workspace Root 已有入口文件，等待用户按建议合并")
+    elif args.entry == "pks-root":
+        print_zh("[B0-05] 入口策略：直接以实例根为 Agent 工作区（pks-root），不创建 Workspace 入口。")
+    else:
+        print_zh("[B0-05] 入口策略：暂不接入（manual）；可后续运行本脚本 --entry <name> 接入。")
+
+    # ---------- B0-06 边界检查 + B0-07 状态记录 ----------
+    for rid, rel in config["repositories"].items():
+        resolved = (target / rel["path"]).resolve()
+        if not resolved.is_dir():
+            pending.append(f"B0-06：配置路径暂不可解析：{rid}={rel['path']}")
+
+    stage_status = "completed" if git_root else "paused"
+    b0_stage = new_stage(
+        stage_status,
+        started_at=today(),
+        breakpoint=None if stage_status == "completed" else "git init 未获同意",
+        output_paths=[".pks/config.yaml", ".pks/bootstrap-state.yaml"] + [p for p in ("AGENTS.md", "CLAUDE.md") if (target / p).exists()],
+    )
+    state = new_bootstrap_state(b0_stage, new_stage("not_started"), pending_items=pending)
+    dump_yaml(state, target / ".pks" / "bootstrap-state.yaml")
+
+    if not valid_repos:
+        pending.append("B0：用户已选择稍后关联 Source Repository（--defer-repos）")
+        state["bootstrap"]["pending_items"] = pending
+        state["bootstrap"]["last_updated_at"] = today()
+        dump_yaml(state, target / ".pks" / "bootstrap-state.yaml")
+
+    print_zh("")
+    print_zh("== B0 摘要 ==")
+    print_zh(f"实例根目录       : {target}")
+    print_zh(f"已关联仓库       : {', '.join(config['repositories']) or '（暂无，用户选择稍后关联）'}")
+    print_zh(f"Agent 入口       : {args.entry}")
+    print_zh(f"Git 已初始化     : {git_root is not None}")
+    print_zh(f"待处理项         : {pending or '无'}")
+    print_zh(f"B0 状态          : {stage_status}")
+    print_zh("下一步           : B1 有限只读发现（python scripts/b1_profile.py --instance <实例根>）")
+    return EXIT_OK
+
+
+def verify_existing(target: Path, args: argparse.Namespace) -> int:
+    """B0-01.5：目标已是 PKS 实例 → 验证现有配置，不重新初始化。"""
+    print_zh("[B0-01] 目标目录已是 PKS 实例：转入验证模式，不重复初始化、不覆盖任何文件。")
+    config = None
+    try:
+        import yaml  # noqa: F401
+        from pks_bootstrap_common import load_yaml
+        config = load_yaml(target / ".pks" / "config.yaml")
+    except Exception as e:
+        print_zh(f"[阻断] config.yaml 无法解析：{e}")
+        return EXIT_BLOCKED
+    errs = validate_against(config, "config.schema.json")
+    print_zh(f"[B0-06] config.yaml Schema 校验：{'Passed' if not errs else 'Failed: ' + '; '.join(errs[:3])}")
+    git_root = detect_git(target)
+    print_zh(f"[B0-06] 独立 Git 边界：{'已建立' if git_root else '尚未建立（B0 未完成）'}")
+    state_path = target / ".pks" / "bootstrap-state.yaml"
+    if state_path.exists():
+        from pks_bootstrap_common import derive_overall_status, load_yaml as ly
+        st = ly(state_path)
+        derived = derive_overall_status(st["bootstrap"]["stages"])
+        written = st["bootstrap"]["overall_status"]
+        print_zh(f"[B0-07] overall_status 派生核对：派生={derived} / 文件={written} "
+                 f"{'一致' if derived == written else '不一致（请运行 validate_instance.py 修复）'}")
+    if git_root is None and args.git:
+        subprocess.run(["git", "-C", str(target), "init", "-b", "main"], capture_output=True, text=True)
+        print_zh("[B0-03] 按用户确认补充执行 git init（恢复断点）。")
+        # 更新状态为 completed（保持 pending_items）
+        st = ly(state_path)
+        st["bootstrap"]["stages"]["B0"] = new_stage("completed", started_at=today(),
+                                                    output_paths=[".pks/config.yaml", ".pks/bootstrap-state.yaml"])
+        st["bootstrap"]["current_stage"] = "B1" if st["bootstrap"]["stages"]["B1"]["status"] in ("not_started", "in_progress") else st["bootstrap"]["current_stage"]
+        from pks_bootstrap_common import derive_overall_status as dv
+        st["bootstrap"]["overall_status"] = dv(st["bootstrap"]["stages"])
+        st["bootstrap"]["last_updated_at"] = today()
+        dump_yaml(st, state_path)
+        print_zh("[状态] B0=completed（断点已恢复）。")
+    return EXIT_OK if git_root else EXIT_PAUSED
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="PKS B0 Install/Attach（安全、幂等、不覆盖用户文件）")
+    ap.add_argument("--workspace", required=True, help="Workspace Root 目录")
+    ap.add_argument("--instance-name", default="project-pks")
+    ap.add_argument("--repo", action="append", default=[], metavar="id=path",
+                    help="显式关联 Source Repository（可多次）")
+    ap.add_argument("--discover-repos", action="store_true",
+                    help="仅扫描 Workspace 第一层目录发现 Git 仓库")
+    ap.add_argument("--git", dest="git", action="store_true", default=False,
+                    help="用户同意在实例目录执行 git init（必须显式给出）")
+    ap.add_argument("--no-git", dest="git", action="store_false", help="明确拒绝 git init")
+    ap.add_argument("--entry", default="none",
+                    choices=["AGENTS.md", "CLAUDE.md", "pks-root", "none"],
+                    help="Workspace 入口策略；AGENTS.md/CLAUDE.md 表示用户同意创建薄入口")
+    ap.add_argument("--absolute-paths", action="store_true",
+                    help="仅在用户明确要求时使用绝对路径（默认相对路径）")
+    ap.add_argument("--defer-repos", action="store_true",
+                    help="用户明确选择稍后关联 Source Repository")
+    args = ap.parse_args(argv)
+    try:
+        return run(args)
+    except Exception as e:  # noqa: BLE001
+        print_zh(f"[错误] {e}")
+        return EXIT_ERROR
+
+
+if __name__ == "__main__":
+    sys.exit(main())
