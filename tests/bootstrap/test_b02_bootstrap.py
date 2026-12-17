@@ -207,7 +207,8 @@ class TestB0Install(B02TestBase):
         r = run_script("b0_install.py", "--workspace", repo,
                        "--instance-name", "project-pks", "--git", "--entry", "none")
         self.assertEqual(r.returncode, 4)  # EXIT_BLOCKED
-        self.assertFalse((repo / "project-pks" / ".pks").exists())
+        # 必须在写入模板前阻断；不能只检查 .pks 不存在（旧实现可能已复制其他模板文件）。
+        self.assertFalse((repo / "project-pks").exists())
 
     def test_git_declined_paused_then_resume(self):
         repo = self.make_backend_repo()

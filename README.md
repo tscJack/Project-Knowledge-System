@@ -1,57 +1,131 @@
 # PKS — Project Knowledge System
 
-面向 AI Coding Agent 的轻量级项目上下文与工程知识连续性框架。帮助开发者把项目背景、工程约束、决策、历史问题与可复用经验组织为可检索、可验证、可持续演进的项目知识，使不同会话、不同 Agent 能恢复正确的工程上下文。
+面向 AI Coding Agent 的轻量级项目上下文与工程知识连续性框架。帮助开发者把项目背景、工程约束、决策、历史问题与可复用经验组织为可检索、可验证、可持续演进的项目知识，使不同会话、不同 Agent 能恢复当前任务需要的工程上下文。
 
-> **状态：** v0.1.0 开发中（按 Batch 逐批实施，当前完成 B00 设计基线修正 + B01 产品仓库骨架）。许可证待定（见 `docs/LICENSE-NOTE.md`）。
+> **版本：** `0.1.0-dev`（预发行开发版）
+> **默认语言：** 简体中文（`zh-CN`）；机器标识、字段、状态、ID 和命令使用英文。
+> **许可证：** 尚未确定，当前不应作为已授权开源版本再分发。详见 [`docs/LICENSE-NOTE.md`](docs/LICENSE-NOTE.md)。
 
 ## 核心价值
 
-1. 新项目最小初始化后即可开始真实任务（渐进式 Bootstrap B0/B1）；
-2. 知识由真实任务逐步建立，不做接入前全量扫描；
+1. 新项目通过 B0/B1 最小初始化即可准备开始真实任务；
+2. 知识随 BUG、Feature 和其他真实工作逐步建立，不要求接入前全量扫描；
 3. 每次任务只读取必要的角色视角、工作流和项目知识；
-4. BUG / Feature / API Contract / ADR / Integration / Knowledge 单一权威来源；
-5. 简体中文规则 + 稳定英文机器标识，适配 DeepSeek / GLM 等中文模型；
-6. 项目 PKS 实例独立存放，不污染业务源码仓库。
+4. BUG / Feature / API Contract / ADR / Integration / Knowledge 各有单一权威来源；
+5. 通过 Candidate、Validation、Promotion 和 Evolution 控制知识可信度；
+6. 简体中文规则 + 稳定英文机器标识，避免维护模型专属的重复规则；
+7. Project PKS Instance 独立存放，不污染业务源码仓库。
 
-## 仓库结构
+## 先读使用手册
+
+**首次使用建议完整阅读：** [`docs/USER-GUIDE-zh-CN.md`](docs/USER-GUIDE-zh-CN.md)
+
+手册包括：产品与仓库边界、产品目录和实例目录逐项说明、开发者需要关注的文件、B0/B1/B2 初始化、日常 Agent 使用、BUG / Feature / Knowledge 工作流、脚本命令、检查维护、安全、升级和故障排查。
+
+## 产品仓库结构
 
 | 目录 | 内容 |
 |---|---|
-| `core/` | Core 规则唯一源：`agent-system/`（CORE-RULES / CONTEXT-POLICY / LANGUAGE-POLICY / KNOWLEDGE-LIFECYCLE）、`retrieval/`（TASK-ROUTING / RETRIEVAL-POLICY） |
-| `adapters/` | Agent 薄入口模板（AGENTS.md / CLAUDE.md），只引用不复制 |
-| `roles/` | 三份默认 Role Profile 唯一源（frontend / backend / fullstack） |
-| `templates/` | 记录模板（BUG / FEATURE / TASKS / KNOWLEDGE / CANDIDATE / API / ADR / INTEGRATION / HANDOFF）+ `templates/instance/`（空白实例模板） |
-| `schemas/` | 9 个机器契约 Schema（bug / feature / tasks / config / bootstrap-state / knowledge / project-profile / role-profile-frontmatter / route-result） |
-| `tests/` | 行为验收用例（routing / bug / feature / knowledge）与示例配置 |
-| `examples/` | `example-instance/`（B0 完成态干净示例实例）、`demo-project/`（合成演示项目） |
-| `scripts/` | 轻量检查器/索引生成器（后续 Batch 交付，见目录内 README） |
-| `docs/` | 设计基线说明、许可证待选说明 |
-| `MANAGED-FILES.md` | Product Source → Instance Destination 映射与 Managed / User-owned / Generated 边界 |
-| `product-manifest.json` | 发行资产完整清单 |
+| `core/` | Agent 通用规则、上下文策略、知识生命周期、检索和任务路由唯一源 |
+| `adapters/` | Agent 薄入口模板；只引用，不复制 Core 正文 |
+| `roles/` | Frontend / Backend / Full-stack 角色 Profile |
+| `schemas/` | 9 个机器结构契约 |
+| `templates/` | BUG / Feature / Knowledge 等记录模板及空白实例模板 |
+| `scripts/` | B0/B1/B2、路由、Knowledge、BUG、Feature、索引与 Checker 脚本 |
+| `tests/` | 路由金标准、工作流验收用例和自动化测试 |
+| `examples/` | 空白阶段示例实例及合成演示项目 |
+| `docs/` | 中文使用手册、Harness 兼容性、许可证和设计基线说明 |
+| `MANAGED-FILES.md` | 产品源文件到实例文件的唯一映射及文件所有权规则 |
+| `product-manifest.json` | 发行资产完整清单和产品元信息 |
 
-> 本仓库只包含产品发行内容。设计基线、实施报告与验收记录维护在产品仓库之外的 PKS 实施工作区（`design-reference/`、`implementation/`），见 `docs/DESIGN-BASELINE.md`。
+## 快速开始
 
-## 快速开始（概念流程）
+### 1. 安装依赖
 
-1. 把 `templates/instance/` 复制为目标项目 Workspace 下的 `project-pks/`（独立目录，不是源码仓库内部）；
-2. 完成 B0：创建实例 Git 边界，填写 `.pks/config.yaml`（参照 `examples/example-instance/.pks/config.yaml`）；
-3. 完成 B1：有限只读检查后生成 `project/PROFILE.yaml`（未知事实标 `unknown`）；
-4. 开始第一个真实任务：Agent 按实例入口 → 固定启动集 → `retrieval/TASK-ROUTING.md` 路由执行。
+需要 Git、Python 3.11+，以及 `PyYAML`、`jsonschema`：
 
-> 当前版本的工具脚本尚未交付（见 `scripts/README.md` 的批次计划）；初始化与任务执行按各功能设计的人工流程操作。
+```bash
+python -m pip install PyYAML jsonschema
+```
 
-## 设计与验证状态
+### 2. 检查产品仓库
 
-- 设计基线：`PKS-Product-Design-Package-v0.6`（Batch 00 冻结，静态校验 76/76 Passed），独立于本仓库维护，位置见 `docs/DESIGN-BASELINE.md`；
-- 产品实现：按 `IMPLEMENTATION-ROADMAP` 逐 Batch 进行；B02 交付 Config / Profile / Bootstrap B0–B1 流程，B03 路由，B04 知识，B05 BUG，B06 Feature，B07 检查器，B08 跨 Agent / 模型 / 跨项目验证；
-- DeepSeek / GLM 实测与跨项目验证尚未执行；不要把静态校验结论当作运行时验证。
+在本仓库根目录执行：
 
-## 边界承诺
+```bash
+python scripts/pks_check.py product
+```
 
-- 不引入必需数据库、RAG、向量库、知识图谱、MCP 核心依赖、Dashboard、GUI、云服务或强制 CLI；
-- 默认 Markdown + YAML + Git + 必要轻量脚本；
-- 不向业务源码仓库写入 PKS 管理文件；Workspace Root 薄入口需用户明确同意。
+### 3. 创建 Project PKS Instance
 
-## 贡献
+将源码仓库和实例放在同一个 Workspace 下、彼此独立：
 
-见 `CONTRIBUTING.md`；安全报告见 `.github/SECURITY.md`；许可证决策见 `docs/LICENSE-NOTE.md`。
+```text
+workspace/
+├── project-pks/
+├── backend/
+└── frontend/
+```
+
+PowerShell 示例：
+
+```powershell
+python scripts/b0_install.py `
+  --workspace "C:\work\my-project" `
+  --instance-name "project-pks" `
+  --repo "backend=C:\work\my-project\backend" `
+  --repo "frontend=C:\work\my-project\frontend" `
+  --git --entry none
+```
+
+随后运行 B1：
+
+```powershell
+python scripts/b1_profile.py `
+  --instance "C:\work\my-project\project-pks" `
+  --project-id "my-project" `
+  --project-name "My Project" `
+  --purpose "项目用途" `
+  --lifecycle brownfield
+```
+
+完成 B1 后，用第一个真实任务完成 B2：
+
+```powershell
+python scripts/b2_first_task.py `
+  --instance "C:\work\my-project\project-pks" `
+  --request "修复用户列表分页后筛选条件丢失的问题"
+```
+
+以上只是最小示例。参数含义、空项目、延后关联仓库、入口文件授权和安全边界，请阅读完整使用手册。
+
+## 产品检查与实例检查
+
+```bash
+# 检查 PKS 产品资产、Schema、Manifest 和 Role Profile
+python scripts/pks_check.py product
+
+# 检查某个 Project PKS Instance
+python scripts/pks_check.py all --instance /path/to/project-pks
+```
+
+`--fast` 会显式跳过较重检查，不等于完整检查。结果中的 `Skipped` / `Blocked` 不可当作 `Passed`。
+
+## 当前能力状态
+
+目前产品仓库已包含 B0–B7 的核心脚本和测试资产，并完成 B08 的跨项目、Agent / 模型验证工作。已在真实 Brownfield Spring Boot 项目上验证完整 B0/B1/B2 接入和一次 BUG 修复、回归与知识收尾；前端项目完成接入和路由/门禁验证。
+
+**B08 Gate 8 未完全通过。** GLM 组合受供应商资源限制阻断，部分扩展模型探针、同 Harness A/B 和不同角色的端到端代码任务覆盖未完成。具体组合及范围见 [`docs/AGENT-HARNESS-COMPATIBILITY.md`](docs/AGENT-HARNESS-COMPATIBILITY.md)。不得宣称全 Agent / 全模型兼容。
+
+当前版本为预发行开发版，不代表已正式开源发布。许可证待决定，详见 [`docs/LICENSE-NOTE.md`](docs/LICENSE-NOTE.md)。
+
+## 更多文档
+
+- [完整使用手册（简体中文）](docs/USER-GUIDE-zh-CN.md)
+- [脚本职责与运行约束](scripts/README.md)
+- [Managed / User-owned / Generated 文件映射](MANAGED-FILES.md)
+- [Agent / Harness 兼容性实测](docs/AGENT-HARNESS-COMPATIBILITY.md)
+- [设计基线说明](docs/DESIGN-BASELINE.md)
+- [许可证待决说明](docs/LICENSE-NOTE.md)
+- [贡献说明](CONTRIBUTING.md)
+- [安全问题报告](.github/SECURITY.md)

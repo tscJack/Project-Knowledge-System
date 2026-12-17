@@ -1,49 +1,119 @@
-# scripts/（轻量检查 / 初始化 / ID 辅助脚本）
+# PKS 脚本目录说明
 
-本目录存放产品附带的轻量 Python 脚本。这些脚本不是强制 CLI 产品（BASELINE §6.3：轻量本地辅助脚本不是用户必须学习的 CLI 产品）；Agent 也可以按各功能设计的人工流程完成相同工作，脚本只是把确定性步骤自动化。
+本目录提供轻量本地 Python 工具，用于把初始化、路由、记录校验、状态门禁、索引生成和知识生命周期中的确定性步骤自动化。它们不是常驻服务，也不是要求开发者学习的一套大型 CLI 平台。
 
-## 已交付（Batch 02）
+完整的开发者操作流程、参数解释和 PowerShell 示例见 [`../docs/USER-GUIDE-zh-CN.md`](../docs/USER-GUIDE-zh-CN.md)。本文件聚焦脚本职责和维护者视角。
 
-| 脚本 | 职责 | 对应设计 |
-|---|---|---|
-| `pks_bootstrap_common.py` | 共用库：Schema 校验、实例根相对路径解析、嵌套检查、overall_status 派生、独占创建、凭据文件识别 | Bootstrap §3/§4 |
-| `b0_install.py` | B0 Install/Attach：目标确认、模板安装、独立 Git 边界（需 `--git` 用户同意）、仓库关联、薄入口（需 `--entry`）、幂等/断点恢复 | Bootstrap §5 |
-| `b1_profile.py` | B1 最小项目档案：有限只读发现（根目录一层 + 构建文件 allowlist + CI 入口）、生成 `project/PROFILE.yaml`、unknown 保留 | Bootstrap §6 |
-| `validate_instance.py` | 校验 config / bootstrap-state / PROFILE 及 overall_status 派生一致性 | Bootstrap §3.3/§4 |
-| `next_id.py` | 最小 ID 创建辅助：从 Canonical Path 扫描最大序号 + 独占创建，不建第二份序号库 | BASELINE §6.3 |
+## 1. 运行依赖
 
-## 运行约束
+- Python 3.11+；
+- Python 包：`PyYAML`、`jsonschema`；
+- `git` 可用于实例/源码仓库边界及版本信息检查。
 
-- 只依赖 Python 标准库 + PyYAML + jsonschema；
-- B1 绝不读取凭据文件内容（`.env`/`*.pem`/`*.key`/`gradle.properties` 等只记录存在）、不运行构建/测试、不安装依赖、不递归源码树；
-- 所有写入采用独占创建，绝不覆盖用户文件；重复执行幂等。
+安装：
 
-## Batch 03 交付（路由与 B2）
+```bash
+python -m pip install PyYAML jsonschema
+```
 
-| 脚本 | 职责 | 对应设计 |
-|---|---|---|
-| `route_task.py` | 确定性任务路由：Task Type 判定、角色选择、固定 Workflow 映射、最小检索计划与停止条件；产出符合 route-result.schema.json 的临时 Route Result（默认不持久化） | Role Router §3–§10 |
-| `b2_first_task.py` | Bootstrap B2：首个真实任务发现——只调用统一 Router，有限发现知识域/记录/路径（不创建空目录），里程碑写入 bootstrap-state | Bootstrap §7 |
-| `eval_routing.py` | 路由评测：对 `tests/routing-cases.yaml` 26 个固定案例批量回归 | Role Router §16 |
+所有脚本均可通过 `python scripts/<script>.py --help` 查看参数；带子命令的工作流脚本可通过 `python scripts/<script>.py <subcommand> --help` 查看。
 
-## Batch 06 交付（Feature Workflow）
+## 2. 按能力划分的脚本
 
-| 脚本 | 职责 | 对应设计 |
-|---|---|---|
-| `feature_workflow.py` | 子命令：intake（准入分流）/ create（唯一 FEATURE.md + TASKS.md，Lightweight/Cross-component/Monorepo 路径）/ task-add + task-update（TASKS Frontmatter 唯一任务数据源，done 需真实证据，依赖环拒绝）/ ac-set（验收结果）/ contract（共享契约确认）/ integration（真实联调，单文件追加轮次，静态不能 Passed）/ advance（生命周期状态机与 Ready/Verified/Release/Archive 门禁）/ scope-change（spec_version 递增+重新确认）/ closeout（复用知识决策）/ index（ACTIVE-FEATURES 投影）/ check（Checker：Schema/依赖环/状态一致性/投影同步） | Feature Workflow §2–§6 |
+### 初始化与实例配置
 
-## Batch 07 交付（统一检查器 / 索引区域 / CI）
+| 脚本 | 职责 |
+|---|---|
+| `pks_bootstrap_common.py` | 共用库：YAML / Schema、路径解析、嵌套边界、状态派生、独占写入、敏感文件识别 |
+| `b0_install.py` | 安装实例模板、建立实例 Git 边界、关联源码仓库、写入 `.pks/config.yaml` 和初始化状态 |
+| `b1_profile.py` | 对源码仓库执行有限只读发现，生成 `project/PROFILE.yaml`；未知事实保留 unknown/pending |
+| `b2_first_task.py` | 使用统一 Router 执行首个真实任务的任务驱动发现，写入首任务发现里程碑 |
+| `validate_instance.py` | 校验 config、bootstrap-state、Profile 和整体初始化状态派生关系 |
+| `next_id.py` | 从 Canonical Path 扫描最大序号并独占创建记录，避免中央序号数据库 |
 
-| 脚本 | 职责 | 对应设计 |
-|---|---|---|
-| `pks_index.py` | ACTIVE-BUGS / ACTIVE-FEATURES 生成区渲染与写回：**只改生成区域（begin/end 标记之间），逐字节保留用户维护区**；确定性重建（无动态日期）；旧版整文件自动迁移 | B07 §5 / Gate 7 |
-| `pks_check.py` | 统一离线检查器：config / profile / bootstrap / bugs / features / tasks / acceptance / status / knowledge / candidates / integration / links / ids / secrets / index / all [--fast] [--only] / product；结果区分 `Passed / Failed / Skipped / Blocked`（Skipped 不计 Passed）；损坏文件降级为 Failed 并给出可读原因，不崩溃 | B07 §1–§10 |
+### 路由
 
-## 后续批次
+| 脚本 | 职责 |
+|---|---|
+| `route_task.py` | 根据任务描述、项目 Capability、证据和显式角色输出临时 Route Result；默认 stdout，不持久化 |
+| `eval_routing.py` | 对 `tests/routing-cases.yaml` 固定路由案例执行回归评测 |
 
-| 计划能力 | 交付批次 | 说明 |
-|---|---|---|
-| 知识生命周期校验（Candidate 三态、验证证据） | B04 | 独立、可组合的检查器 |
-| 记录 Schema 校验、任务依赖/无环检查、状态门禁检查 | B05–B07 | 可在无 CLI 环境调用的检查器 |
-| `state/ACTIVE-BUGS.md` / `ACTIVE-FEATURES.md` 索引生成（含处置分区） | B07 | 只重建生成区域，不覆盖用户维护区 |
-| 实例内重复 ID 全量检查、Secret/PII 静态检查 | B07 | `Passed` / `Failed` / `Skipped` / `Blocked` 明确区分 |
+### Knowledge Lifecycle
+
+| 脚本 | 职责 |
+|---|---|
+| `knowledge_check.py` | 检查 Canonical Knowledge、Candidate、重复知识或按关键词搜索 |
+| `knowledge_closeout.py` | 根据可复用价值、证据、范围、Owner、重复和敏感政策条件给出知识处置结论；本身不创建记录 |
+| `promote_candidate.py` | 对 Candidate 执行 merge / promote / reject；对写入失败有事务性保护 |
+| `knowledge_evolve.py` | 对 Canonical Knowledge 执行 refine / correct / deprecate / supersede / archive / refresh-review |
+
+### BUG / Feature 工作流
+
+| 脚本 | 职责 |
+|---|---|
+| `bug_workflow.py` | BUG 准入、创建、证据、根因、状态门禁、知识收尾、索引与完整性检查 |
+| `feature_workflow.py` | Feature 准入、创建、TASKS、AC、Contract、Integration、生命周期、Scope Change、知识收尾、索引与检查 |
+
+### 检查与索引
+
+| 脚本 | 职责 |
+|---|---|
+| `pks_index.py` | 公共索引投影渲染能力；仅更新受标记的生成区域，保留用户维护区域 |
+| `pks_check.py` | 统一离线检查器，检查产品资产或 Project PKS Instance |
+
+## 3. 核心命令
+
+从产品仓库根目录执行。
+
+```bash
+# 产品发行资产检查
+python scripts/pks_check.py product
+
+# 实例全量检查
+python scripts/pks_check.py all --instance /path/to/project-pks
+
+# 实例快速检查（会产生显式 Skipped）
+python scripts/pks_check.py all --instance /path/to/project-pks --fast
+
+# 路由预览
+python scripts/route_task.py --instance /path/to/project-pks --request "任务描述"
+
+# 查看各工作流参数
+python scripts/bug_workflow.py --help
+python scripts/feature_workflow.py --help
+python scripts/knowledge_check.py --help
+```
+
+## 4. 检查结果语义
+
+检查器使用四种结果：
+
+- `Passed`：执行了该项检查且通过；
+- `Failed`：检查发现问题；
+- `Skipped`：根据模式、状态或适用性没有执行；
+- `Blocked`：前置条件缺失，当前无法检查。
+
+`Skipped` / `Blocked` 不得算作 `Passed`。`pks_check.py` 的退出码只反映是否存在 Failed / Blocked；阅读报告时必须同时核对状态明细和汇总。
+
+## 5. 安全与写入约束
+
+1. B1 不递归源码树、不运行 Build/Test、不安装依赖，不读取 `.env`、私钥或其他凭据文件内容。
+2. B0 只有在显式传入 `--git` 时才会对实例执行 `git init`；不会初始化业务源码仓库。
+3. 创建记录时遵循独占写入，避免覆盖已有用户文件。
+4. 状态推进必须通过工作流门禁，不能直接编辑 Frontmatter 伪造 Passed / Verified / Closed。
+5. Index 是 Generated 投影，只能由生成器维护标记区域。
+6. `risk_overlay: L4` 不是生产写操作授权。
+
+## 6. 维护脚本时的配套要求
+
+新增或修改脚本行为时，必须同步检查：
+
+1. 对应 JSON Schema；
+2. 对应 Markdown 模板；
+3. 对应固定验收用例；
+4. `pks_check.py` 的统一检查入口；
+5. `product-manifest.json` 发行资产清单（新增发行文件时）；
+6. 用户手册与本 README；
+7. `MANAGED-FILES.md`（涉及实例安装文件时）。
+
+不得仅修改脚本而不更新机器契约和回归测试。不得把一次性的执行报告、模型对话或中间文件作为产品脚本资产。

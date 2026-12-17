@@ -120,12 +120,17 @@ def run(args: argparse.Namespace) -> int:
     print_zh(f"实例目标目录   : {target}")
 
     # ---------- B0-01 确认实例目标目录 ----------
-    if target.exists():
-        for repo_dir in [p for p in workspace.iterdir() if p.is_dir() and p != target]:
-            if (repo_dir / ".git").exists() and is_within(target, repo_dir):
-                print_zh(f"[阻断] 实例目录位于 Source Repository {repo_dir.name} 内部，违反不污染边界。")
-                print_zh("       请改为源码仓库的同级目录。未写入任何文件。")
-                return EXIT_BLOCKED
+    # 必须在创建目标目录或复制模板之前检查所有祖先 Git Root。
+    # 旧逻辑只在 target.exists() 时检查，而且只枚举 Workspace 的直接子目录；
+    # 首次创建时 target 尚不存在，导致实例文件可能先写入源码仓库再被后续步骤阻断。
+    enclosing_git_root = next(
+        (parent for parent in target.parents if (parent / ".git").exists()),
+        None,
+    )
+    if enclosing_git_root is not None:
+        print_zh(f"[阻断] 实例目标位于现有 Git 仓库内部：{enclosing_git_root}")
+        print_zh("       请将 Workspace / Project PKS Instance 放到源码仓库外部；本次未创建目标目录或写入任何文件。")
+        return EXIT_BLOCKED
 
     already_pks = (target / ".pks" / "config.yaml").exists()
     resumable = (target / ".pks" / "bootstrap-state.yaml").exists()

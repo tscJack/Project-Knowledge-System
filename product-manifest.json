@@ -1,7 +1,7 @@
 {
   "product_name": "PKS - Project Knowledge System",
   "product_version": "0.1.0-dev",
-  "release_status": "strict-b08-validated",
+  "release_status": "core-validated-pre-release",
   "repository_isolation": "B01.1",
   "default_language": "zh-CN",
   "machine_identifier_language": "en",
@@ -115,7 +115,9 @@
     "docs/DESIGN-BASELINE.md",
     "docs/LICENSE-NOTE.md",
     "product-manifest.json",
-    "scripts/README.md"
+    "scripts/README.md",
+    "docs/USER-GUIDE-zh-CN.md",
+    ".gitattributes"
   ],
   "release_packaging": "本仓库即为发行包根；不含实施报告、日志、设计过程附件或任何外部工作区文件",
   "runtime_scripts": [
@@ -135,5 +137,6 @@
     "scripts/promote_candidate.py",
     "scripts/route_task.py",
     "scripts/validate_instance.py"
-  ]
+  ],
+  "release_note": "核心产品资产、脚本、路由和真实项目核心流程已有验证；B08 Gate 8 未完全通过，GLM/部分模型探针及同 Harness A/B 仍受供应商资源或测试覆盖限制。当前为预发行开发版，不代表正式开源发行。"
 }
