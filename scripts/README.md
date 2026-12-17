@@ -26,6 +26,12 @@
 | `b2_first_task.py` | Bootstrap B2：首个真实任务发现——只调用统一 Router，有限发现知识域/记录/路径（不创建空目录），里程碑写入 bootstrap-state | Bootstrap §7 |
 | `eval_routing.py` | 路由评测：对 `tests/routing-cases.yaml` 26 个固定案例批量回归 | Role Router §16 |
 
+## Batch 06 交付（Feature Workflow）
+
+| 脚本 | 职责 | 对应设计 |
+|---|---|---|
+| `feature_workflow.py` | 子命令：intake（准入分流）/ create（唯一 FEATURE.md + TASKS.md，Lightweight/Cross-component/Monorepo 路径）/ task-add + task-update（TASKS Frontmatter 唯一任务数据源，done 需真实证据，依赖环拒绝）/ ac-set（验收结果）/ contract（共享契约确认）/ integration（真实联调，单文件追加轮次，静态不能 Passed）/ advance（生命周期状态机与 Ready/Verified/Release/Archive 门禁）/ scope-change（spec_version 递增+重新确认）/ closeout（复用知识决策）/ index（ACTIVE-FEATURES 投影）/ check（Checker：Schema/依赖环/状态一致性/投影同步） | Feature Workflow §2–§6 |
+
 ## 后续批次
 
 | 计划能力 | 交付批次 | 说明 |

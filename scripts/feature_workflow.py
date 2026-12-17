@@ -1,0 +1,945 @@
+# -*- coding: utf-8 -*-
+"""Feature Workflow（功能需求与交付工作流）。
+
+实现 Feature Workflow 设计 v0.2 §2（准入分流）、§4（生命周期状态机）、§5（F-01～F-10）、
+§6（Lightweight / Cross-component）：
+  - FEATURE.md 是唯一业务意图/Scope/Acceptance 来源；TASKS.md Frontmatter 是唯一 Task 数据源；
+  - 生命周期：draft → discovery → designed → ready → in_development → (integrating) →
+    acceptance_testing → verified → released → archived；旁路 cancelled；
+  - Ready Gate：验收标准可测试 + Task 五要素齐全 + 依赖无环 + 共享 Contract 已确认；
+  - Verified Gate：全部强制 AC Passed + 真实 Integration Passed（如适用）+ 无未接受 P0/P1 BUG
+    + 契约/知识处置完成；archived 不改 verification；
+  - Scope Change：spec_version 递增 + 影响分析 + 重新确认；禁止静默改验收标准；
+  - Integration：单文件追加轮次；静态检查不能标 Passed；Not Run/Blocked 不能证明 Verified；
+  - Closeout 复用统一 Knowledge Closeout；ACTIVE-FEATURES 投影可由 Checker 校验一致性。
+
+正文简体中文；枚举/字段/锚点英文。退出码：0 成功；3 条件不满足；4 阻断；1 错误。
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pks_bootstrap_common import (  # noqa: E402
+    EXIT_BLOCKED, EXIT_ERROR, EXIT_PAUSED, load_yaml, print_zh, today, validate_against,
+)
+from bug_workflow import sensitive_scan  # noqa: E402
+
+TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
+FEATURES_DIR = "work/features"
+ALLOWED = {
+    "draft": {"discovery", "cancelled"},
+    "discovery": {"designed", "cancelled"},
+    "designed": {"ready", "discovery", "cancelled"},
+    "ready": {"in_development", "designed", "cancelled"},
+    "in_development": {"integrating", "acceptance_testing", "designed", "ready", "cancelled"},
+    "integrating": {"acceptance_testing", "in_development", "cancelled"},
+    "acceptance_testing": {"verified", "in_development", "cancelled"},
+    "verified": {"released", "acceptance_testing", "cancelled"},
+    "released": {"archived", "acceptance_testing"},
+    "archived": {"archived"},
+    "cancelled": {"cancelled"},
+}
+ACTIVE_LIFECYCLES = {"draft", "discovery", "designed", "ready", "in_development",
+                     "integrating", "acceptance_testing", "verified", "released"}
+
+
+# ---------- 文件解析 ----------
+
+def split_md(text: str) -> tuple[dict, str, str]:
+    """返回 (frontmatter_dict, frontmatter_raw_yaml, body)。"""
+    m = re.match(r"^---\s*\n(.*?)\n---\s*\n", text, re.S)
+    if not m:
+        return {}, "", text
+    return load_yaml_from(m.group(1)), m.group(1), text[m.end():]
+
+
+def load_yaml_from(text: str):
+    import yaml
+    return yaml.safe_load(text)
+
+
+def dump_yaml(data) -> str:
+    import yaml
+    return yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+
+
+def save_md(path: Path, fm: dict, body: str) -> None:
+    path.write_text(f"---\n{dump_yaml(fm)}---\n{body}", encoding="utf-8", newline="\n")
+
+
+def feature_dirs(instance: Path) -> list[Path]:
+    d = instance / FEATURES_DIR
+    return sorted([p for p in d.iterdir() if p.is_dir() and p.name.startswith("FEAT-")]) if d.exists() else []
+
+
+def find_feature(instance: Path, feat_id: str) -> Path | None:
+    for d in feature_dirs(instance):
+        if d.name.startswith(feat_id + "-") or d.name == feat_id:
+            return d
+    return None
+
+
+def load_feature(feat_dir: Path) -> tuple[dict, str]:
+    fm, _, body = split_md((feat_dir / "FEATURE.md").read_text(encoding="utf-8"))
+    return fm, body
+
+
+def load_tasks(feat_dir: Path) -> tuple[dict, str]:
+    text = (feat_dir / "TASKS.md").read_text(encoding="utf-8")
+    fm, _, body = split_md(text)
+    return fm, body
+
+
+def save_tasks(feat_dir: Path, fm: dict, body: str) -> None:
+    save_md(feat_dir / "TASKS.md", fm, body)
+
+
+def append_cl(text: str, note: str) -> str:
+    line = f"| {today()} | {note} |"
+    anchor = "| 日期 | 变更 |"
+    m = re.search(re.escape(anchor) + r"[^\n]*\n\|[-| ]+\|\n", text)
+    if m:
+        return text[:m.end()] + line + "\n" + text[m.end():]
+    return text.rstrip() + f"\n\n## Change log\n\n| 日期 | 变更 |\n|---|---|\n{line}\n"
+
+
+def ac_rows(body: str) -> list[dict]:
+    sec = re.search(r"## Acceptance criteria\n(.*?)(?=\n## |\Z)", body, re.S)
+    rows = []
+    if not sec:
+        return rows
+    for m in re.finditer(r"^\|\s*(AC-\d{2,})\s*\|(.*)\|\s*$", sec.group(1), re.M):
+        cells = [c.strip() for c in m.group(2).split("|")]
+        if len(cells) >= 5:
+            rows.append({"id": m.group(1), "given": cells[0], "when": cells[1],
+                         "then": cells[2], "mandatory": cells[3].lower().startswith("yes"),
+                         "result": cells[4], "evidence": cells[5] if len(cells) > 5 else ""})
+    return rows
+
+
+def set_ac(body: str, ac_id: str, result: str, evidence: str) -> str:
+    def repl(m):
+        cells = [c.strip() for c in m.group(2).split("|")]
+        if m.group(1) != ac_id or len(cells) < 5:
+            return m.group(0)
+        cells[4] = result
+        if len(cells) > 5:
+            cells[5] = evidence.replace("|", "/")
+        else:
+            cells.append(evidence.replace("|", "/"))
+        return f"| {ac_id} | " + " | ".join(cells[:6]) + " |"
+    return re.sub(r"^\|\s*(AC-\d{2,})\s*\|(.*)\|\s*$", repl, body, flags=re.M)
+
+
+def has_cycle(tasks: list[dict]) -> list[str]:
+    ids = {t["task_id"]: set(t.get("depends_on") or []) for t in tasks}
+    state: dict[str, int] = {}
+    cycle: list[str] = []
+
+    def dfs(n):
+        if state.get(n) == 1:
+            cycle.append(n)
+            return
+        if state.get(n) == 2 or n not in ids:
+            return
+        state[n] = 1
+        for dep in ids[n]:
+            dfs(dep)
+        state[n] = 2
+    for n in ids:
+        dfs(n)
+    return cycle
+
+
+def ready_gate_problems(fm: dict, body: str, tasks_fm: dict) -> list[str]:
+    """Ready Gate 检查：AC 可测试 + Task 五要素 + 依赖无环 + Contract 已确认。"""
+    problems = []
+    acs = ac_rows(body)
+    if not any(a["mandatory"] for a in acs):
+        problems.append("缺少强制 Acceptance Criteria（不允许无验收标准进入 ready）")
+    tasks = tasks_fm.get("tasks") or []
+    for t in tasks:
+        tid = t.get("task_id", "?")
+        if not t.get("owner") or str(t.get("owner")).strip() in ("待分配", ""):
+            problems.append(f"任务 {tid} 缺 Owner")
+        if not t.get("scope"):
+            problems.append(f"任务 {tid} 缺 Scope")
+        if not t.get("done_when"):
+            problems.append(f"任务 {tid} 缺 Done When")
+        if not (t.get("verification") or {}).get("method"):
+            problems.append(f"任务 {tid} 缺验证方式")
+    if has_cycle(tasks):
+        problems.append(f"任务依赖存在环：{has_cycle(tasks)[:4]}")
+    # 共享契约确认（§5.4：有 Contract 时先确认契约再并行实现）
+    contracts = contract_states(body)
+    for api in (fm.get("api_ids") or []):
+        contracts.setdefault(api, "pending")
+    unconfirmed = [c for c, s in contracts.items() if s != "confirmed"]
+    if unconfirmed:
+        problems.append(f"共享 Contract 未确认：{unconfirmed}（禁止双方并行实现）")
+    return problems
+
+
+def contract_states(body: str) -> dict:
+    out = {}
+    sec = re.search(r"## API contracts[^\n]*\n(.*?)(?=\n## |\Z)", body, re.S)
+    if sec:
+        for m in re.finditer(r"^\|\s*(API-[A-Z0-9\-]+)\s*\|\s*(confirmed|pending)\s*\|", sec.group(1), re.M):
+            out[m.group(1)] = m.group(2)
+    return out
+
+
+def integration_file(feat_dir: Path) -> Path | None:
+    hits = list(feat_dir.glob("INTEGRATION-*.md"))
+    return hits[0] if hits else None
+
+
+def latest_integration_result(feat_dir: Path) -> str | None:
+    f = integration_file(feat_dir)
+    if not f:
+        return None
+    text = f.read_text(encoding="utf-8")
+    rounds = re.findall(r"## Round \d+ — [^\n]*\n(.*?)(?=\n## |\Z)", text, re.S)
+    if not rounds:
+        return None
+    last = rounds[-1]
+    m = re.search(r"^\|\s*(?:正常流程|跨组件联调|.*?)\s*\|.*\|\s*(Passed|Failed|Not Run|Blocked)\s*\|", last, re.M)
+    return m.group(1) if m else None
+
+
+def open_blocking_bugs(instance: Path, feat_id: str) -> list[str]:
+    out = []
+    bugs_dir = instance / "work" / "bugs"
+    if not bugs_dir.exists():
+        return out
+    for p in sorted(bugs_dir.glob("BUG-*.md")):
+        fm, _, _ = split_md(p.read_text(encoding="utf-8"))
+        if fm.get("feature_id") != feat_id:
+            continue
+        if fm.get("severity") in ("P0", "P1") and fm.get("status") not in ("closed", "wont_fix", "duplicate"):
+            out.append(f"{fm.get('id')}({fm.get('severity')}/{fm.get('status')})")
+    return out
+
+
+# ---------- intake ----------
+
+def cmd_intake(args) -> int:
+    if args.defect_of_existing:
+        d = {"disposition": "route_bug", "record_type": "bug", "change_class": "L1",
+             "rationale": "既有行为缺陷/原契约未实现 → BUG 工作流（bug-incident），不建 Feature"}
+    elif args.behavior_preserved:
+        cc = "L2"
+        d = {"disposition": "route_handoff", "record_type": "handoff", "change_class": cc,
+             "rationale": "内部重构且用户行为不变 → L2 Handoff，不建 Feature" +
+                          ("（含数据迁移风险叠加 L4 控制，仍走 Handoff）" if args.data_migration else "")}
+    elif args.doc_only:
+        d = {"disposition": "route_quick_log", "record_type": "quick-log", "change_class": "L0",
+             "rationale": "纯文档修改不改变行为 → L0"}
+    elif args.post_release and not args.new_capability:
+        d = {"disposition": "route_bug", "record_type": "bug", "change_class": "L1",
+             "rationale": "发布后发现原规格不满足 → 创建关联 BUG（feature_id 指向原 Feature）"}
+    elif args.post_release and args.new_capability:
+        d = {"disposition": "create_new_feature", "record_type": "feature", "change_class": "L3",
+             "rationale": "发布后新增需求 → 新 Feature 或新版本，不篡改已发布历史"}
+    elif args.requirements_unclear:
+        d = {"disposition": "stay_discovery", "record_type": "feature", "change_class": "L3",
+             "rationale": "目标/规则尚未确认 → 创建后保持在 draft/discovery，等待关键业务规则确认"}
+    else:
+        d = {"disposition": "create_feature", "record_type": "feature", "change_class": "L3",
+             "risk_overlay": "L4" if args.data_migration else "N/A",
+             "rationale": "新增或改变可观察行为 → new-feature / feature-workflow" +
+                          ("；涉及数据迁移叠加 L4（保留 Feature，增加 ADR/迁移/回滚/复核）"
+                           if args.data_migration else "")}
+    print(json.dumps(d, ensure_ascii=False, indent=2))
+    return 0
+
+
+# ---------- create ----------
+
+def cmd_create(args) -> int:
+    instance = Path(args.instance).resolve()
+    features = feature_dirs(instance)
+    existing = [int(m.group(1)) for d in features
+                for m in [re.search(r"FEAT-[A-Z][A-Z0-9]*-(\d{3,})", d.name)] if m]
+    seq = (max(existing) + 1) if existing else 1
+    profile = load_yaml(instance / "project" / "PROFILE.yaml")
+    code = profile["project"]["id"].replace("-", "").upper()
+    if not ("A" <= code[0] <= "Z"):
+        code = "P" + code
+    feat_id = f"FEAT-{code}-{seq:03d}"
+    feat_dir = instance / FEATURES_DIR / f"{feat_id}-{args.slug}"
+
+    if args.data_migration and not (args.adr_note and args.migration_plan and args.rollback_plan):
+        print_zh("[阻断] L3+L4（数据迁移）必须同时提供 ADR 说明 / 迁移方案 / 回滚方案（T18）。")
+        return EXIT_BLOCKED
+
+    ftext = (TEMPLATES / "FEATURE-TEMPLATE.md").read_text(encoding="utf-8").replace("FEAT-MYAPP-001", feat_id)
+    ttext = (TEMPLATES / "TASKS-TEMPLATE.md").read_text(encoding="utf-8").replace("FEAT-MYAPP-001", feat_id)
+    fm, _, body = split_md(ftext)
+    fm["id"] = feat_id
+    fm["title"] = args.title
+    fm["owner"] = args.owner or "需求负责人"
+    fm["coordinator"] = args.coordinator or args.owner or "待分配"
+    fm["created_at"] = today()
+    fm["updated_at"] = today()
+    fm["spec_version"] = "0.1"
+    fm["change_class_reason"] = "新增或改变用户/调用方可观察行为"
+    fm["lifecycle_status"] = "discovery" if args.start_at_discovery and not args.requirements_unclear else "draft"
+    if args.risk_overlay == "L4" or args.data_migration:
+        fm["risk_overlay"] = "L4"
+    if args.api_id:
+        fm["api_ids"] = [args.api_id]
+    if args.related:
+        fm["related"] = [x.strip() for x in args.related.split(",") if x.strip()]
+
+    body = re.sub(r"- 待确认事项：.*", f"- 待确认事项：{args.open_questions or '无（业务规则已确认）'}", body, count=1)
+    if args.data_migration:
+        body = body.replace("## Risks / open questions",
+                            "## Risks / open questions\n\n- L4 数据迁移：ADR＝" + args.adr_note +
+                            "；迁移方案＝" + args.migration_plan + "；回滚＝" + args.rollback_plan, 1)
+    body = append_cl(body, f"-> {fm['lifecycle_status']}（创建 Feature：{args.title}）")
+
+    tasks_fm, _, tasks_body = split_md(ttext)
+    tasks_fm["coordinator"] = fm["coordinator"]
+    tasks_fm["tasks"] = []
+    tasks_fm["decisions"] = []
+
+    # 路径默认：Lightweight 单端（Frontend + QA）；跨端按参数加 Workstream 任务骨架
+    if args.path == "cross-component":
+        tasks_body = add_task_dict(tasks_fm["tasks"], "BE-01", "实现后端能力", "backend",
+                                   fm["owner"], "仅修改目标服务实现与测试", [], "backend")
+        tasks_body = add_task_dict(tasks_fm["tasks"], "FE-01", "实现前端界面与消费", "frontend",
+                                   fm["owner"], "仅修改目标页面与 API 消费", [], "frontend")
+        tasks_body = add_task_dict(tasks_fm["tasks"], "QA-01", "执行 Feature 统一验收", "qa",
+                                   fm["owner"], "覆盖 FEATURE.md 全部强制 AC", ["BE-01", "FE-01"], None)
+    else:
+        add_task_dict(tasks_fm["tasks"], "FE-01", "实现单端能力", "frontend",
+                      fm["owner"], "仅修改目标组件范围", [], "frontend")
+        add_task_dict(tasks_fm["tasks"], "QA-01", "执行 Feature 验收", "qa",
+                      fm["owner"], "覆盖 FEATURE.md 全部强制 AC", ["FE-01"], None)
+
+    errs = validate_against(fm, "feature.schema.json")
+    if errs:
+        print_zh(f"[错误] Feature Frontmatter 未通过 Schema：{'; '.join(errs[:3])}")
+        return EXIT_ERROR
+    feat_dir.mkdir(parents=True, exist_ok=False)
+    save_md(feat_dir / "FEATURE.md", fm, body)
+    save_tasks(feat_dir, tasks_fm, "")
+    print_zh(f"[OK] 已创建 {feat_id}（lifecycle_status: {fm['lifecycle_status']}，spec_version: {fm['spec_version']}）")
+    print_zh(f"     目录：work/features/{feat_dir.name}/（FEATURE.md + TASKS.md 各一份）")
+    print_zh(f"     约定：FEATURE.md 是唯一业务意图/Scope/Acceptance 来源；TASKS.md Frontmatter 是唯一 Task 数据源")
+    if args.path == "lightweight" or args.path == "single":
+        print_zh("     单端低复杂度路径：不创建无关 Workstream / Contract / Integration / ADR（T01/T11/T12）")
+    return 0
+
+
+def add_task_dict(tasks: list, task_id, title, workstream, owner, scope, depends_on, repo_id) -> None:
+    tasks.append({
+        "task_id": task_id, "title": title, "workstream": workstream, "owner": owner,
+        "repository_id": repo_id, "component_id": None, "scope": scope,
+        "depends_on": depends_on, "status": "not_started",
+        "done_when": ["任务完成且验证证据可追溯"],
+        "verification": {"method": "执行相关测试并记录真实结果", "command": None,
+                         "result": "Not Run", "evidence": []},
+    })
+
+
+# ---------- task add / task update ----------
+
+def cmd_task_add(args) -> int:
+    instance = Path(args.instance).resolve()
+    feat_dir = find_feature(instance, args.feature_id)
+    if not feat_dir:
+        print_zh(f"[阻断] 未找到 {args.feature_id}")
+        return EXIT_BLOCKED
+    fm, body = load_tasks(feat_dir)
+    tasks = fm.setdefault("tasks", [])
+    if any(t["task_id"] == args.task_id for t in tasks):
+        print_zh(f"[阻断] task_id {args.task_id} 已存在")
+        return EXIT_BLOCKED
+    depends = [x.strip() for x in (args.depends_on or "").split(",") if x.strip()]
+    missing = [d for d in depends if not any(t["task_id"] == d for t in tasks)]
+    if missing:
+        print_zh(f"[阻断] depends_on 引用不存在任务：{missing}")
+        return EXIT_BLOCKED
+    task = {
+        "task_id": args.task_id, "title": args.title, "workstream": args.workstream,
+        "owner": args.owner, "repository_id": args.repo or None,
+        "component_id": args.component or None, "scope": args.scope,
+        "depends_on": depends, "status": "not_started",
+        "done_when": [x.strip() for x in (args.done_when or "").split(";") if x.strip()],
+        "verification": {"method": args.verify_method, "command": args.verify_command,
+                         "result": "Not Run", "evidence": []},
+    }
+    tasks.append(task)
+    cyc = has_cycle(tasks)
+    if cyc:
+        tasks.pop()
+        print_zh(f"[阻断] 添加后产生依赖环：{cyc[:4]} → Checker 拒绝（T21）")
+        return EXIT_BLOCKED
+    errs = validate_against(fm, "tasks.schema.json")
+    if errs:
+        tasks.pop()
+        print_zh(f"[阻断] TASKS 未通过 Schema：{'; '.join(errs[:3])}")
+        return EXIT_BLOCKED
+    save_tasks(feat_dir, fm, body)
+    print_zh(f"[OK] {args.feature_id} 新增任务 {args.task_id}（{args.workstream}）")
+    return 0
+
+
+def cmd_task_update(args) -> int:
+    instance = Path(args.instance).resolve()
+    feat_dir = find_feature(instance, args.feature_id)
+    if not feat_dir:
+        return EXIT_BLOCKED
+    fm, body = load_tasks(feat_dir)
+    tasks = fm.get("tasks") or []
+    task = next((t for t in tasks if t["task_id"] == args.task_id), None)
+    if not task:
+        print_zh(f"[阻断] 任务 {args.task_id} 不存在")
+        return EXIT_BLOCKED
+    if args.status:
+        if args.status == "done":
+            # T24：无真实测试证据不可 done；不自动全完成
+            if args.result != "Passed" or not (args.evidence or "").strip():
+                print_zh("[阻断] Task 置 done 需要 verification.result=Passed 且提供真实测试证据（T24）。"
+                         "只提交代码路径不算完成。")
+                return EXIT_BLOCKED
+        task["status"] = args.status
+    if args.result:
+        task["verification"]["result"] = args.result
+    if args.evidence:
+        task["verification"].setdefault("evidence", []).append(args.evidence)
+    if args.owner:
+        task["owner"] = args.owner
+    if args.note:
+        body = append_cl(body, f"{args.task_id}: {args.note}")
+    errs = validate_against(fm, "tasks.schema.json")
+    if errs:
+        print_zh(f"[阻断] TASKS 未通过 Schema：{'; '.join(errs[:3])}")
+        return EXIT_BLOCKED
+    save_tasks(feat_dir, fm, body)
+    print_zh(f"[OK] 任务 {args.task_id} 更新：status={task['status']} result={task['verification']['result']}")
+    return 0
+
+
+# ---------- ac-set ----------
+
+def cmd_ac_set(args) -> int:
+    instance = Path(args.instance).resolve()
+    feat_dir = find_feature(instance, args.feature_id)
+    if not feat_dir:
+        return EXIT_BLOCKED
+    fm, body = load_feature(feat_dir)
+    if args.result not in ("Passed", "Failed", "Not Run", "Blocked"):
+        print_zh("[错误] result 仅允许 Passed/Failed/Not Run/Blocked")
+        return EXIT_ERROR
+    if not re.search(rf"^\|\s*{re.escape(args.ac_id)}\s*\|", body, re.M):
+        print_zh(f"[阻断] {args.ac_id} 不存在；新增验收项必须走 Scope Change（T23）。")
+        return EXIT_BLOCKED
+    if not args.evidence and args.result == "Passed":
+        print_zh("[阻断] AC Passed 必须提供真实证据（--evidence）。")
+        return EXIT_BLOCKED
+    body = set_ac(body, args.ac_id, args.result, args.evidence or "—")
+    fm["updated_at"] = today()
+    save_md(feat_dir / "FEATURE.md", fm, body)
+    print_zh(f"[OK] {args.ac_id} Result={args.result}")
+    return 0
+
+
+# ---------- contract ----------
+
+def cmd_contract(args) -> int:
+    instance = Path(args.instance).resolve()
+    feat_dir = find_feature(instance, args.feature_id)
+    if not feat_dir:
+        return EXIT_BLOCKED
+    fm, body = load_feature(feat_dir)
+    api_ids = set(fm.get("api_ids") or [])
+    api_ids.add(args.api_id)
+    fm["api_ids"] = sorted(api_ids)
+    line = f"| {args.api_id} | {args.status} | Contract 共享约定（{args.note or '见 api-contracts/'}） |"
+    if "## API contracts" in body:
+        sec = re.search(r"## API contracts[^\n]*\n(.*?)(?=\n## |\Z)", body, re.S)
+        if f"| {args.api_id} |" in sec.group(1):
+            body = re.sub(rf"^\|\s*{re.escape(args.api_id)}\s*\|.*$", line, body, count=1, flags=re.M)
+        else:
+            body = body[:sec.end()] + line + "\n" + body[sec.end():]
+    else:
+        body = body.replace("## Planning and dependencies",
+                            f"## API contracts（仅存在共享接口约定时）\n\n| API ID | 状态 | 说明 |\n|---|---|---|\n{line}\n\n## Planning and dependencies", 1)
+    fm["updated_at"] = today()
+    save_md(feat_dir / "FEATURE.md", fm, body)
+    print_zh(f"[OK] Contract {args.api_id} → {args.status}")
+    return 0
+
+
+# ---------- integration ----------
+
+def cmd_integration(args) -> int:
+    instance = Path(args.instance).resolve()
+    feat_dir = find_feature(instance, args.feature_id)
+    if not feat_dir:
+        return EXIT_BLOCKED
+    if args.result not in ("Passed", "Failed", "Not Run", "Blocked"):
+        print_zh("[错误] result 仅允许 Passed/Failed/Not Run/Blocked")
+        return EXIT_ERROR
+    combined = f"{args.scenario or ''} {args.evidence or ''} {args.actual or ''}"
+    leaks = sensitive_scan(combined)
+    if leaks and not args.redacted:
+        print_zh(f"[阻断] 检测到疑似敏感信息 {leaks[:2]}：脱敏后使用 --redacted 重提（T29）。")
+        return EXIT_BLOCKED
+    if args.result == "Passed" and args.static:
+        print_zh("[阻断] 静态检查/源码阅读不能标 Integration Passed（T13）：必须真实跨组件运行证据。")
+        return EXIT_BLOCKED
+    if args.result == "Passed" and (not args.command and not args.evidence):
+        print_zh("[阻断] Integration Passed 需要真实运行命令与证据（不能凭源码静态推断）。")
+        return EXIT_BLOCKED
+    f = integration_file(feat_dir)
+    if f is None:
+        f = feat_dir / f"INTEGRATION-{args.feature_id}.md"
+        f.write_text(f"# INTEGRATION-{args.feature_id}\n\n"
+                     "> 本文件只记录真实运行过的跨组件/外部联调；未执行写 Not Run，环境不可用写 Blocked。\n"
+                     "> 同一 Feature 多轮联调追加日期 Round 标题，不另建 v2 文件。\n",
+                     encoding="utf-8")
+    existing = f.read_text(encoding="utf-8")
+    n = len(re.findall(r"^## Round \d+", existing, re.M)) + 1
+    if args.round_label:
+        n = max(n, args.round_label)
+    block = (f"\n## Round {n} — {today()}\n\n"
+             f"| Scenario | Command / Operation | Expected | Actual | Result | Evidence |\n"
+             f"|---|---|---|---|---|---|\n"
+             f"| {args.scenario} | {args.command or '—'} | {args.expected or '—'} | {args.actual or '—'} "
+             f"| {args.result} | {args.evidence or '—'} |\n")
+    f.write_text(existing.rstrip() + "\n" + block, encoding="utf-8", newline="\n")
+    print_zh(f"[OK] {args.feature_id} 联调 Round {n} 已追加（Result={args.result}，同一文件追加轮次，T28）")
+    return 0
+
+
+# ---------- advance ----------
+
+def cmd_advance(args) -> int:
+    instance = Path(args.instance).resolve()
+    feat_dir = find_feature(instance, args.feature_id)
+    if not feat_dir:
+        print_zh(f"[阻断] 未找到 {args.feature_id}")
+        return EXIT_BLOCKED
+    fm, body = load_feature(feat_dir)
+    tasks_fm, tasks_body = load_tasks(feat_dir)
+    cur = fm.get("lifecycle_status")
+    to = args.to
+
+    if to == "cancelled":
+        if not (args.cancel_reason and args.impact_disposition):
+            print_zh("[暂停] cancelled 需要 cancel_reason 和影响处置说明（已做工作/残余影响，T33）。")
+            return EXIT_PAUSED
+        fm["cancel_reason"] = args.cancel_reason
+        body = append_cl(body, f"-> cancelled：{args.cancel_reason}；影响处置：{args.impact_disposition}")
+    elif to == "archived":
+        if not args.closeout_done:
+            print_zh("[暂停] archived 需要完成关闭核对（--closeout-done：状态/证据/遗留/知识处置）。")
+            return EXIT_PAUSED
+        # T25：允许无运行验收的历史 Feature 归档，但 verification 保持 pending（不因归档变 verified）
+        if fm.get("verification") != "verified":
+            print_zh("[记录] 归档但 verification 保持 pending：archived ≠ verified。")
+    elif to not in ALLOWED.get(cur, set()):
+        print_zh(f"[阻断] 非法生命周期转换 {cur} -> {to}（§4.3/§4.4）。")
+        return EXIT_BLOCKED
+
+    if to == "designed":
+        if not (args.rules_confirmed and args.design_note):
+            print_zh("[暂停] designed 需要业务规则确认（--rules-confirmed）与设计说明（--design-note）。"
+                     "关键业务规则未确认时必须停在 discovery（T08）。")
+            return EXIT_PAUSED
+    elif to == "ready":
+        if not args.ac_confirmed:
+            print_zh("[暂停] ready 需要验收标准已与需求方确认（--ac-confirmed）。")
+            return EXIT_PAUSED
+        probs = ready_gate_problems(fm, body, tasks_fm)
+        if probs:
+            print_zh("[暂停] Ready Gate 不通过：" + "；".join(probs[:3]))
+            return EXIT_PAUSED
+    elif to == "in_development":
+        probs = ready_gate_problems(fm, body, tasks_fm)
+        if probs:
+            print_zh("[暂停] Ready Gate 不通过：" + "；".join(probs[:3]))
+            return EXIT_PAUSED
+    elif to == "acceptance_testing":
+        if cur == "in_development" and (args.has_integration or fm.get("risk_overlay") == "L4" and args.has_integration):
+            print_zh("[暂停] 跨端/联调 Feature 必须经 integrating 并完成真实联调后才能进入验收。")
+            return EXIT_PAUSED
+        if cur == "integrating" and args.has_integration:
+            r = latest_integration_result(feat_dir)
+            if r != "Passed":
+                print_zh(f"[暂停] 联调最新结果 {r or '无记录'}：Blocked/Not Run/Failed 不能进入统一验收。")
+                return EXIT_PAUSED
+    elif to == "verified":
+        problems = verify_gate_problems(instance, feat_dir, fm, body, args)
+        if problems:
+            print_zh("[暂停] Verified Gate 不通过：" + "；".join(problems[:3]))
+            return EXIT_PAUSED
+        fm["verification"] = "verified"
+    elif to == "released":
+        if not (args.release_version and args.smoke_result == "Passed" and args.rollback_doc):
+            print_zh("[暂停] released 需要发布版本、真实 smoke test Passed 与回滚资料（不允许仅代码合并即 released）。")
+            return EXIT_PAUSED
+        body = append_cl(body, f"-> released：{args.release_version}，smoke={args.smoke_result}，回滚={args.rollback_doc}")
+    elif to == "discovery" and cur != "draft":
+        body = append_cl(body, f"回退 designed -> discovery：{args.reason or '规则/范围仍有关键未知'}")
+    elif cur == "acceptance_testing" and to == "in_development":
+        body = append_cl(body, f"验收失败回退：{args.reason or '强制 AC Failed，回到实现/建 BUG（T15）'}")
+    elif cur == "verified" and to == "acceptance_testing":
+        body = append_cl(body, f"重新开启：{args.reason or '验收证据不真实/漏测/回归'}")
+
+    fm["lifecycle_status"] = to
+    # status 与 lifecycle_status 联动（feature.schema allOf 约束）
+    if to in ("in_development", "integrating", "acceptance_testing", "verified", "released"):
+        fm["status"] = "active"
+    elif to in ("archived", "cancelled"):
+        fm["status"] = "archived"
+    else:
+        fm["status"] = "draft"
+    fm["updated_at"] = today()
+    errs = validate_against(fm, "feature.schema.json")
+    if errs:
+        print_zh(f"[错误] 转换后 Feature 未通过 Schema：{'; '.join(errs[:3])}")
+        return EXIT_ERROR
+    if to not in ("cancelled", "released", "discovery") and not (cur == "acceptance_testing" and to == "in_development"):
+        body = append_cl(body, f"{cur} -> {to}")
+    save_md(feat_dir / "FEATURE.md", fm, body)
+    cmd_index(argparse.Namespace(instance=str(instance), quiet=True))
+    print_zh(f"[OK] {args.feature_id}: {cur} -> {to}（lifecycle_status 已更新，索引投影同步）")
+    return 0
+
+
+def verify_gate_problems(instance: Path, feat_dir: Path, fm: dict, body: str, args) -> list[str]:
+    problems = []
+    acs = ac_rows(body)
+    mandatory = [a for a in acs if a["mandatory"]]
+    if not mandatory:
+        problems.append("缺少强制 AC")
+    for a in mandatory:
+        if a["result"] != "Passed":
+            problems.append(f"强制 {a['id']} 当前 {a['result']}（必须全部 Passed；Failed 回实现/建 BUG，Not Run 不得 Verified）")
+    if args.has_integration or integration_file(feat_dir) is not None:
+        r = latest_integration_result(feat_dir)
+        if r != "Passed":
+            problems.append(f"Integration 最新结果 {r or '无记录'}：未真实联调通过不可 Verified（T34）")
+    bugs = open_blocking_bugs(instance, fm.get("id"))
+    if bugs and not args.risk_accepted_by:
+        problems.append(f"存在未关闭 P0/P1 BUG：{bugs}（需修复关闭或正式风险接受 --risk-accepted-by）")
+    if fm.get("api_ids") and not args.contract_disposition:
+        problems.append("外部契约变更必须回写/确认 Contract（--contract-disposition）")
+    if fm.get("risk_overlay") == "L4" and not args.data_disposition:
+        problems.append("L4 数据/迁移变更必须记录复核与回写处置（--data-disposition）")
+    if not args.knowledge_disposition:
+        problems.append("需要 Knowledge Closeout 处置（--knowledge-disposition：updated/not-needed/...）")
+    return problems
+
+
+# ---------- scope-change ----------
+
+def cmd_scope_change(args) -> int:
+    instance = Path(args.instance).resolve()
+    feat_dir = find_feature(instance, args.feature_id)
+    if not feat_dir:
+        return EXIT_BLOCKED
+    fm, body = load_feature(feat_dir)
+    if not (args.impact and args.reconfirm):
+        print_zh("[暂停] Scope Change 需要影响分析（--impact）与需求方重新确认（--reconfirm，T22）。")
+        return EXIT_PAUSED
+    if fm.get("lifecycle_status") in ("archived", "cancelled"):
+        print_zh("[阻断] 已归档/取消的 Feature 不可静默改范围：发布后新增需求走新 Feature（T27）。")
+        return EXIT_BLOCKED
+    major, minor = str(fm.get("spec_version", "1.0")).split(".")
+    fm["spec_version"] = f"{major}.{int(minor) + 1}"
+    if args.add_ac:
+        ac_id, _, rest = args.add_ac.partition("|")
+        cells = [c.strip() for c in rest.split("|")]
+        while len(cells) < 4:
+            cells.append("待确认")
+        mandatory = cells[3] if len(cells) > 3 else "Yes"
+        row = f"| {ac_id} | {cells[0]} | {cells[1]} | {cells[2]} | {mandatory} | Not Run | — |"
+        sec = re.search(r"## Acceptance criteria\n(.*?)(?=\n## |\Z)", body, re.S)
+        last_row = list(re.finditer(r"^\|.*AC-\d+.*\|$", sec.group(1), re.M))[-1] if sec and \
+            list(re.finditer(r"^\|.*AC-\d+.*\|$", sec.group(1), re.M)) else None
+        if last_row:
+            pos = sec.start(1) + last_row.end()
+            body = body[:pos] + "\n" + row + body[pos:]
+    body = append_cl(body, f"Scope Change v{fm['spec_version']}：{args.impact}" +
+                     (f"；新增 {args.add_ac.split('|')[0]}" if args.add_ac else ""))
+    fm["updated_at"] = today()
+    save_md(feat_dir / "FEATURE.md", fm, body)
+    print_zh(f"[OK] {args.feature_id} spec_version → {fm['spec_version']}（影响分析已记录，重新确认已记录）")
+    return 0
+
+
+# ---------- closeout ----------
+
+def cmd_closeout(args) -> int:
+    from knowledge_closeout import decide
+    ns = argparse.Namespace(
+        finding=args.finding, reusable=args.reusable, claim_clear=args.claim_clear,
+        reuse_value=args.reuse_value, cannot_enter_canonical=args.cannot_enter_canonical,
+        not_duplicate=not args.duplicate_canonical, evidence_complete=args.evidence_complete,
+        scope_clear=args.scope_clear, owner_unique=args.owner_unique,
+        no_new_policy=args.no_new_policy, duplicate_canonical=args.duplicate_canonical,
+        source_conflict=args.source_conflict, sensitive_kind=args.sensitive_kind,
+        authorized=args.authorized, invented_source=False)
+    result = decide(ns)
+    instance = Path(args.instance).resolve()
+    feat_dir = find_feature(instance, args.feature_id)
+    if feat_dir:
+        fm, body = load_feature(feat_dir)
+        block = (f"\n- Knowledge Closeout：{result['disposition']}（{result['rationale']}）\n")
+        if "## Evidence and knowledge links" in body:
+            body = body.replace("## Evidence and knowledge links",
+                                "## Evidence and knowledge links\n" + block, 1)
+        else:
+            body += block
+        fm["updated_at"] = today()
+        save_md(feat_dir / "FEATURE.md", fm, body)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+# ---------- index ----------
+
+def build_index_content(instance: Path) -> str:
+    active_rows, other_rows = [], []
+    for d in feature_dirs(instance):
+        fm, body = load_feature(d)
+        tasks_fm, _ = load_tasks(d)
+        tasks = tasks_fm.get("tasks") or []
+        done = sum(1 for t in tasks if t.get("status") == "done")
+        row = (f"| {fm.get('id')} | {str(fm.get('title'))[:36]} | {fm.get('lifecycle_status')} | "
+               f"{fm.get('spec_version')} | {done}/{len(tasks)} | {fm.get('verification')} | "
+               f"{fm.get('owner')} / {fm.get('coordinator')} | {fm.get('updated_at')} |")
+        (active_rows if fm.get("lifecycle_status") in ACTIVE_LIFECYCLES else other_rows).append(row)
+    header = ("| Feature ID | 标题 | 生命周期 | spec | 任务进度 | verification | Owner / Coordinator | 更新日期 |\n"
+              "|---|---|---|---|---|---|---|---|")
+    return (
+        "<!-- PKS:generated:ACTIVE-FEATURES — 本文件由 scripts/feature_workflow.py index 生成，禁止手工编辑 -->\n\n"
+        f"# ACTIVE-FEATURES（生成投影：{today()}）\n\n"
+        "来源：work/features/*/FEATURE.md 与 TASKS.md Frontmatter（唯一事实源）。"
+        "archived 不代表 verified。\n\n"
+        "## Active Processing\n\n"
+        "draft / discovery / designed / ready / in_development / integrating / acceptance_testing / verified / released\n\n"
+        + (header + "\n" + "\n".join(active_rows) + "\n" if active_rows else "_（无进行中的 Feature）_\n") +
+        "\n## Archived / Cancelled\n\n"
+        + (header + "\n" + "\n".join(other_rows) + "\n" if other_rows else "_（无归档或取消的 Feature）_\n")
+    )
+
+
+def cmd_index(args) -> int:
+    instance = Path(args.instance).resolve()
+    content = build_index_content(instance)
+    out = instance / "state" / "ACTIVE-FEATURES.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(content, encoding="utf-8", newline="\n")
+    if not args.quiet:
+        print_zh("[OK] state/ACTIVE-FEATURES.md 已生成（第 13 步：索引投影同步）。")
+    return 0
+
+
+# ---------- check ----------
+
+def cmd_check(args) -> int:
+    instance = Path(args.instance).resolve()
+    failures = 0
+    for d in feature_dirs(instance):
+        fm, body = load_feature(d)
+        tasks_fm, tasks_body = load_tasks(d)
+        rel = d.relative_to(instance).as_posix()
+        errs = validate_against(fm, "feature.schema.json")
+        if errs:
+            print_zh(f"[Failed] {rel}/FEATURE.md: {'; '.join(errs[:2])}")
+            failures += 1
+        terrs = validate_against(tasks_fm, "tasks.schema.json")
+        if terrs:
+            print_zh(f"[Failed] {rel}/TASKS.md: {'; '.join(terrs[:2])}")
+            failures += 1
+        cyc = has_cycle(tasks_fm.get("tasks") or [])
+        if cyc:
+            print_zh(f"[Failed] {rel}: 任务依赖环 {cyc[:3]}")
+            failures += 1
+        if fm.get("lifecycle_status") == "verified" and fm.get("verification") != "verified":
+            print_zh(f"[Failed] {rel}: lifecycle=verified 但 verification=pending")
+            failures += 1
+        if fm.get("lifecycle_status") not in ("verified", "released", "archived") and \
+                fm.get("verification") == "verified":
+            print_zh(f"[Failed] {rel}: 未 verified 生命周期却标 verification=verified")
+            failures += 1
+    # T31：索引投影一致性
+    idx = instance / "state" / "ACTIVE-FEATURES.md"
+    if idx.exists():
+        if idx.read_text(encoding="utf-8") != build_index_content(instance):
+            print_zh("[Failed] state/ACTIVE-FEATURES.md 与 Feature 记录不一致（手工更改投影？请重新 index 生成）")
+            failures += 1
+    if not feature_dirs(instance):
+        print_zh("[Info] 无 Feature 记录（work/features/ 为空或不存在——按需创建）")
+    print_zh(f"FEATURE CHECK: {len(feature_dirs(instance))} features | failures: {failures}")
+    return 0 if failures == 0 else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="PKS Feature Workflow")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("intake", help="F-01 准入分流")
+    p.add_argument("--request", required=True)
+    p.add_argument("--defect-of-existing", action="store_true")
+    p.add_argument("--behavior-preserved", action="store_true")
+    p.add_argument("--doc-only", action="store_true")
+    p.add_argument("--data-migration", action="store_true")
+    p.add_argument("--post-release", action="store_true")
+    p.add_argument("--new-capability", action="store_true")
+    p.add_argument("--requirements-unclear", action="store_true")
+
+    p = sub.add_parser("create", help="F-02 创建 Feature")
+    p.add_argument("--instance", required=True)
+    p.add_argument("--title", required=True)
+    p.add_argument("--slug", required=True)
+    p.add_argument("--owner", default="")
+    p.add_argument("--coordinator", default="")
+    p.add_argument("--path", choices=["single", "lightweight", "cross-component", "monorepo"], default="single")
+    p.add_argument("--risk-overlay", choices=["L4", "N/A"], default="N/A")
+    p.add_argument("--data-migration", action="store_true")
+    p.add_argument("--adr-note", default="")
+    p.add_argument("--migration-plan", default="")
+    p.add_argument("--rollback-plan", default="")
+    p.add_argument("--api-id", default="")
+    p.add_argument("--related", default="")
+    p.add_argument("--open-questions", default="")
+    p.add_argument("--requirements-unclear", action="store_true")
+    p.add_argument("--start-at-discovery", action="store_true")
+
+    p = sub.add_parser("task-add", help="F-05 任务拆分（写 TASKS Frontmatter）")
+    p.add_argument("--instance", required=True)
+    p.add_argument("--feature-id", required=True)
+    p.add_argument("--task-id", required=True)
+    p.add_argument("--title", required=True)
+    p.add_argument("--workstream", required=True)
+    p.add_argument("--owner", default="待分配")
+    p.add_argument("--scope", default="")
+    p.add_argument("--depends-on", default="")
+    p.add_argument("--done-when", default="")
+    p.add_argument("--verify-method", default="执行相关测试并记录真实结果")
+    p.add_argument("--verify-command", default=None)
+    p.add_argument("--repo", default=None)
+    p.add_argument("--component", default=None)
+
+    p = sub.add_parser("task-update", help="F-06 任务状态/结果更新")
+    p.add_argument("--instance", required=True)
+    p.add_argument("--feature-id", required=True)
+    p.add_argument("--task-id", required=True)
+    p.add_argument("--status", choices=["not_started", "in_progress", "partial", "blocked", "done", "not_applicable"])
+    p.add_argument("--result", choices=["Passed", "Failed", "Not Run", "Blocked"])
+    p.add_argument("--evidence", default="")
+    p.add_argument("--owner", default="")
+    p.add_argument("--note", default="")
+
+    p = sub.add_parser("ac-set", help="F-08 验收项结果记录")
+    p.add_argument("--instance", required=True)
+    p.add_argument("--feature-id", required=True)
+    p.add_argument("--ac-id", required=True)
+    p.add_argument("--result", required=True)
+    p.add_argument("--evidence", default="")
+
+    p = sub.add_parser("contract", help="F-04 共享接口契约确认")
+    p.add_argument("--instance", required=True)
+    p.add_argument("--feature-id", required=True)
+    p.add_argument("--api-id", required=True)
+    p.add_argument("--status", choices=["confirmed", "pending"], required=True)
+    p.add_argument("--note", default="")
+
+    p = sub.add_parser("integration", help="F-07 真实跨组件联调记录")
+    p.add_argument("--instance", required=True)
+    p.add_argument("--feature-id", required=True)
+    p.add_argument("--scenario", required=True)
+    p.add_argument("--command", default="")
+    p.add_argument("--expected", default="")
+    p.add_argument("--actual", default="")
+    p.add_argument("--result", required=True)
+    p.add_argument("--evidence", default="")
+    p.add_argument("--static", action="store_true", help="仅静态核对（不能标 Passed）")
+    p.add_argument("--redacted", action="store_true")
+    p.add_argument("--round-label", type=int, default=0)
+
+    p = sub.add_parser("advance", help="§4 生命周期转换（带门禁）")
+    p.add_argument("--instance", required=True)
+    p.add_argument("--feature-id", required=True)
+    p.add_argument("--to", required=True)
+    p.add_argument("--rules-confirmed", action="store_true")
+    p.add_argument("--design-note", default="")
+    p.add_argument("--ac-confirmed", action="store_true")
+    p.add_argument("--has-integration", action="store_true", help="本 Feature 需要真实跨组件联调")
+    p.add_argument("--contract-disposition", default="")
+    p.add_argument("--knowledge-disposition", default="")
+    p.add_argument("--data-disposition", default="")
+    p.add_argument("--risk-accepted-by", default="")
+    p.add_argument("--release-version", default="")
+    p.add_argument("--smoke-result", default="")
+    p.add_argument("--rollback-doc", default="")
+    p.add_argument("--closeout-done", action="store_true")
+    p.add_argument("--cancel-reason", default="")
+    p.add_argument("--impact-disposition", default="")
+    p.add_argument("--reason", default="")
+
+    p = sub.add_parser("scope-change", help="§5.5 Scope Change")
+    p.add_argument("--instance", required=True)
+    p.add_argument("--feature-id", required=True)
+    p.add_argument("--impact", required=True)
+    p.add_argument("--reconfirm", action="store_true")
+    p.add_argument("--add-ac", default="AC-02|Given|When|Then|Yes")
+    p.add_argument("--reason", default="")
+
+    p = sub.add_parser("closeout", help="F-10 Knowledge Closeout")
+    p.add_argument("--instance", required=True)
+    p.add_argument("--feature-id", required=True)
+    p.add_argument("--finding", required=True)
+    p.add_argument("--reusable", action="store_true")
+    p.add_argument("--claim-clear", action="store_true")
+    p.add_argument("--reuse-value", action="store_true")
+    p.add_argument("--cannot-enter-canonical", action="store_true")
+    p.add_argument("--evidence-complete", action="store_true")
+    p.add_argument("--scope-clear", action="store_true")
+    p.add_argument("--owner-unique", action="store_true")
+    p.add_argument("--no-new-policy", action="store_true")
+    p.add_argument("--duplicate-canonical", default="")
+    p.add_argument("--source-conflict", action="store_true")
+    p.add_argument("--sensitive-kind", choices=["business_rule", "security", "data", "deployment", "contract"])
+    p.add_argument("--authorized", action="store_true")
+
+    p = sub.add_parser("index", help="生成 state/ACTIVE-FEATURES.md 投影")
+    p.add_argument("--instance", required=True)
+    p.add_argument("--quiet", action="store_true")
+
+    p = sub.add_parser("check", help="Feature Checker（Schema/依赖环/状态一致性/投影同步）")
+    p.add_argument("--instance", required=True)
+
+    args = ap.parse_args(argv)
+    try:
+        return {
+            "intake": cmd_intake, "create": cmd_create, "task-add": cmd_task_add,
+            "task-update": cmd_task_update, "ac-set": cmd_ac_set, "contract": cmd_contract,
+            "integration": cmd_integration, "advance": cmd_advance,
+            "scope-change": cmd_scope_change, "closeout": cmd_closeout,
+            "index": cmd_index, "check": cmd_check,
+        }[args.cmd](args)
+    except ValueError as e:
+        print_zh(f"[错误] {e}")
+        return EXIT_ERROR
+    except Exception as e:  # noqa: BLE001
+        print_zh(f"[错误] {e.__class__.__name__}: {e}")
+        return EXIT_ERROR
+
+
+if __name__ == "__main__":
+    sys.exit(main())
