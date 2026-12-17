@@ -313,14 +313,14 @@ def cmd_create(args) -> int:
     # 路径默认：Lightweight 单端（Frontend + QA）；跨端按参数加 Workstream 任务骨架
     if args.path == "cross-component":
         tasks_body = add_task_dict(tasks_fm["tasks"], "BE-01", "实现后端能力", "backend",
-                                   fm["owner"], "仅修改目标服务实现与测试", [], "backend")
+                                   fm["owner"], "仅修改目标服务实现与测试", [], None)
         tasks_body = add_task_dict(tasks_fm["tasks"], "FE-01", "实现前端界面与消费", "frontend",
-                                   fm["owner"], "仅修改目标页面与 API 消费", [], "frontend")
+                                   fm["owner"], "仅修改目标页面与 API 消费", [], None)
         tasks_body = add_task_dict(tasks_fm["tasks"], "QA-01", "执行 Feature 统一验收", "qa",
                                    fm["owner"], "覆盖 FEATURE.md 全部强制 AC", ["BE-01", "FE-01"], None)
     else:
         add_task_dict(tasks_fm["tasks"], "FE-01", "实现单端能力", "frontend",
-                      fm["owner"], "仅修改目标组件范围", [], "frontend")
+                      fm["owner"], "仅修改目标组件范围", [], None)
         add_task_dict(tasks_fm["tasks"], "QA-01", "执行 Feature 验收", "qa",
                       fm["owner"], "覆盖 FEATURE.md 全部强制 AC", ["FE-01"], None)
 
@@ -336,6 +336,7 @@ def cmd_create(args) -> int:
     print_zh(f"     约定：FEATURE.md 是唯一业务意图/Scope/Acceptance 来源；TASKS.md Frontmatter 是唯一 Task 数据源")
     if args.path == "lightweight" or args.path == "single":
         print_zh("     单端低复杂度路径：不创建无关 Workstream / Contract / Integration / ADR（T01/T11/T12）")
+    cmd_index(argparse.Namespace(instance=str(instance), quiet=True))
     return 0
 
 
@@ -711,40 +712,13 @@ def cmd_closeout(args) -> int:
 
 # ---------- index ----------
 
-def build_index_content(instance: Path) -> str:
-    active_rows, other_rows = [], []
-    for d in feature_dirs(instance):
-        fm, body = load_feature(d)
-        tasks_fm, _ = load_tasks(d)
-        tasks = tasks_fm.get("tasks") or []
-        done = sum(1 for t in tasks if t.get("status") == "done")
-        row = (f"| {fm.get('id')} | {str(fm.get('title'))[:36]} | {fm.get('lifecycle_status')} | "
-               f"{fm.get('spec_version')} | {done}/{len(tasks)} | {fm.get('verification')} | "
-               f"{fm.get('owner')} / {fm.get('coordinator')} | {fm.get('updated_at')} |")
-        (active_rows if fm.get("lifecycle_status") in ACTIVE_LIFECYCLES else other_rows).append(row)
-    header = ("| Feature ID | 标题 | 生命周期 | spec | 任务进度 | verification | Owner / Coordinator | 更新日期 |\n"
-              "|---|---|---|---|---|---|---|---|")
-    return (
-        "<!-- PKS:generated:ACTIVE-FEATURES — 本文件由 scripts/feature_workflow.py index 生成，禁止手工编辑 -->\n\n"
-        f"# ACTIVE-FEATURES（生成投影：{today()}）\n\n"
-        "来源：work/features/*/FEATURE.md 与 TASKS.md Frontmatter（唯一事实源）。"
-        "archived 不代表 verified。\n\n"
-        "## Active Processing\n\n"
-        "draft / discovery / designed / ready / in_development / integrating / acceptance_testing / verified / released\n\n"
-        + (header + "\n" + "\n".join(active_rows) + "\n" if active_rows else "_（无进行中的 Feature）_\n") +
-        "\n## Archived / Cancelled\n\n"
-        + (header + "\n" + "\n".join(other_rows) + "\n" if other_rows else "_（无归档或取消的 Feature）_\n")
-    )
-
-
 def cmd_index(args) -> int:
     instance = Path(args.instance).resolve()
-    content = build_index_content(instance)
-    out = instance / "state" / "ACTIVE-FEATURES.md"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(content, encoding="utf-8", newline="\n")
+    from pks_index import render_active_features, write_generated
+    status = write_generated(instance / "state" / "ACTIVE-FEATURES.md", "ACTIVE-FEATURES",
+                             render_active_features(instance))
     if not args.quiet:
-        print_zh("[OK] state/ACTIVE-FEATURES.md 已生成（第 13 步：索引投影同步）。")
+        print_zh(f"[OK] state/ACTIVE-FEATURES.md 已生成（{status}；只改生成区域，保留用户维护区）。")
     return 0
 
 
@@ -776,11 +750,13 @@ def cmd_check(args) -> int:
                 fm.get("verification") == "verified":
             print_zh(f"[Failed] {rel}: 未 verified 生命周期却标 verification=verified")
             failures += 1
-    # T31：索引投影一致性
+    # T31：索引投影一致性（只比较生成区域）
     idx = instance / "state" / "ACTIVE-FEATURES.md"
     if idx.exists():
-        if idx.read_text(encoding="utf-8") != build_index_content(instance):
-            print_zh("[Failed] state/ACTIVE-FEATURES.md 与 Feature 记录不一致（手工更改投影？请重新 index 生成）")
+        from pks_index import region_status, render_active_features
+        st = region_status(idx, "ACTIVE-FEATURES", render_active_features(instance))
+        if st != "OK":
+            print_zh(f"[Failed] state/ACTIVE-FEATURES.md 与 Feature 记录不一致（{st}；请重新 index 生成）")
             failures += 1
     if not feature_dirs(instance):
         print_zh("[Info] 无 Feature 记录（work/features/ 为空或不存在——按需创建）")

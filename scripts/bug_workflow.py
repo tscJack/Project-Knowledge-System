@@ -264,6 +264,7 @@ def cmd_create(args) -> int:
     path.write_text(f"---\n{yaml_dump(fm)}---\n{body}", encoding="utf-8", newline="\n")
     print_zh(f"[OK] 已创建 {bug_id}（status: reported，ID 由 Canonical Path 扫描分配）")
     print_zh(f"     文件：{path.relative_to(instance)}")
+    cmd_index(argparse.Namespace(instance=str(instance), quiet=True))
     if args.risk_overlay:
         print_zh("     risk_overlay=L4：仅为风险标记，生产数据操作必须单独取得授权。")
     return 0
@@ -551,36 +552,11 @@ def cmd_closeout(args) -> int:
 
 def cmd_index(args) -> int:
     instance = Path(args.instance).resolve()
-    bugs = []
-    for p in bug_files(instance):
-        fm, _ = load_bug(p)
-        if fm.get("id"):
-            bugs.append((p, fm))
-    def row(p, fm):
-        return (f"| {fm.get('id')} | {str(fm.get('title'))[:40]} | {fm.get('severity')} | "
-                f"{fm.get('status')} | {fm.get('feature_id')} | {fm.get('owner')} | "
-                f"{str(fm.get('next_action'))[:40]} | {fm.get('updated_at')} |")
-    header = ("| ID | 标题 | Severity | 状态 | Feature | Owner | 下一步 | 更新日期 |\n"
-              "|---|---|---|---|---|---|---|---|")
-    active = [row(p, fm) for p, fm in bugs if fm.get("status") in ACTIVE_STATUSES]
-    disp = [row(p, fm) for p, fm in bugs if fm.get("status") in DISPOSITION_STATUSES]
-    content = (
-        "<!-- PKS:generated:ACTIVE-BUGS — 本文件由 scripts/bug_workflow.py index 生成，禁止手工编辑 -->\n\n"
-        f"# ACTIVE-BUGS（生成投影：{today()}）\n\n"
-        "来源：work/bugs/*.md Frontmatter（唯一事实源）；状态以 BUG 记录为准。\n\n"
-        "## Active Processing\n\n"
-        "处理中：reported / triaged / in_fix / fixed / verified / reopened\n\n"
-        + (header + "\n" + "\n".join(active) + "\n" if active else "_（无处理中 BUG）_\n") +
-        "\n## Disposition / Reference\n\n"
-        "处置与重复引用：wont_fix / duplicate —— 保留展示与追溯，**不自动 closed**，不绕过验证门禁。\n\n"
-        + (header + "\n" + "\n".join(disp) + "\n" if disp else "_（无处置/重复记录）_\n")
-    )
-    out = instance / "state" / "ACTIVE-BUGS.md"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(content, encoding="utf-8", newline="\n")
+    from pks_index import render_active_bugs, write_generated
+    status = write_generated(instance / "state" / "ACTIVE-BUGS.md", "ACTIVE-BUGS",
+                             render_active_bugs(instance))
     if not args.quiet:
-        print_zh(f"[OK] state/ACTIVE-BUGS.md 已生成：Active {len(active)} 条 / Disposition {len(disp)} 条"
-                 "（wont_fix/duplicate 仅分区展示，不自动 closed）。")
+        print_zh(f"[OK] state/ACTIVE-BUGS.md 已生成（{status}；只改生成区域，保留用户维护区）。")
     return 0
 
 

@@ -1,7 +1,7 @@
 {
   "product_name": "PKS - Project Knowledge System",
   "product_version": "0.1.0-dev",
-  "release_status": "feature-workflow-b06-implemented",
+  "release_status": "unified-checker-b07-implemented",
   "repository_isolation": "B01.1",
   "default_language": "zh-CN",
   "machine_identifier_language": "en",
@@ -74,6 +74,7 @@
     "tests/bootstrap/test_b02_bootstrap.py",
     "tests/bug-workflow-cases.yaml",
     "tests/bug/test_b05_bug_workflow.py",
+    "tests/checker/test_b07_checker.py",
     "tests/config.example.yaml",
     "tests/feature-workflow-cases.yaml",
     "tests/feature/test_b06_feature_workflow.py",
@@ -103,15 +104,16 @@
     "examples/demo-project/test_app.py"
   ],
   "governance": [
+    ".github/PULL_REQUEST_TEMPLATE.md",
+    ".github/SECURITY.md",
+    ".github/workflows/check.yml",
     ".gitignore",
-    "README.md",
     "CONTRIBUTING.md",
     "MANAGED-FILES.md",
-    "product-manifest.json",
-    ".github/SECURITY.md",
-    ".github/PULL_REQUEST_TEMPLATE.md",
-    "docs/LICENSE-NOTE.md",
+    "README.md",
     "docs/DESIGN-BASELINE.md",
+    "docs/LICENSE-NOTE.md",
+    "product-manifest.json",
     "scripts/README.md"
   ],
   "release_packaging": "本仓库即为发行包根；不含实施报告、日志、设计过程附件或任何外部工作区文件",
@@ -127,6 +129,8 @@
     "scripts/knowledge_evolve.py",
     "scripts/next_id.py",
     "scripts/pks_bootstrap_common.py",
+    "scripts/pks_check.py",
+    "scripts/pks_index.py",
     "scripts/promote_candidate.py",
     "scripts/route_task.py",
     "scripts/validate_instance.py"

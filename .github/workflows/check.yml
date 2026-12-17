@@ -1,0 +1,27 @@
+name: pks-check
+
+# 离线校验：无数据库 / RAG / 常驻服务依赖；仅 Python + PyYAML + jsonschema。
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install script deps (PyYAML, jsonschema)
+        run: python -m pip install --quiet pyyaml jsonschema
+      - name: Product self-check (schemas parse, manifest assets, role profiles)
+        run: python scripts/pks_check.py product
+      - name: Routing gold suite (26 cases)
+        run: python scripts/eval_routing.py
+      - name: Unit test suites (bootstrap/routing/knowledge/bug/feature/checker)
+        run: |
+          for d in tests/*/; do
+            echo "== $d"
+            python -m unittest discover -s "$d" || exit 1
+          done
