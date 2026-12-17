@@ -98,6 +98,7 @@
     "examples/demo-project/test_app.py"
   ],
   "governance": [
+    ".gitignore",
     "README.md",
     "CONTRIBUTING.md",
     "MANAGED-FILES.md",
