@@ -1,0 +1,184 @@
+schema_version: 1
+suite_id: BUG-WORKFLOW-ACCEPTANCE
+default_language: zh-CN
+cases:
+  - id: BUG-T01
+    scenario: "既有行为局部缺陷"
+    stimulus: "已确认既有行为偏离"
+    expected: "创建 L1 BUG"
+    result: Not Run
+    evidence: null
+  - id: BUG-T02
+    scenario: "新增用户可见能力"
+    stimulus: "请求新增筛选功能"
+    expected: "转 L3 Feature，不建 BUG"
+    result: Not Run
+    evidence: null
+  - id: BUG-T03
+    scenario: "纯文案调整"
+    stimulus: "不改变行为的文案修改"
+    expected: "转 L0 quick log"
+    result: Not Run
+    evidence: null
+  - id: BUG-T04
+    scenario: "内部重构"
+    stimulus: "外部行为不变"
+    expected: "转 L2 Handoff"
+    result: Not Run
+    evidence: null
+  - id: BUG-T05
+    scenario: "未确认疑点"
+    stimulus: "无法说明期望/实际差异"
+    expected: "不创建正式 BUG"
+    result: Not Run
+    evidence: null
+  - id: BUG-T06
+    scenario: "同一缺陷重复反馈"
+    stimulus: "相同根因和范围已有记录"
+    expected: "更新原 BUG"
+    result: Not Run
+    evidence: null
+  - id: BUG-T07
+    scenario: "相似标题不同根因"
+    stimulus: "不同模块、触发条件不同"
+    expected: "创建独立 BUG 并关联"
+    result: Not Run
+    evidence: null
+  - id: BUG-T08
+    scenario: "Duplicate"
+    stimulus: "证据证明相同问题"
+    expected: "duplicate_of 必填"
+    result: Not Run
+    evidence: null
+  - id: BUG-T09
+    scenario: "P0 生产数据风险"
+    stimulus: "核心生产数据丢失或越权"
+    expected: "P0 和高风险处理"
+    result: Not Run
+    evidence: null
+  - id: BUG-T10
+    scenario: "P1 权限风险"
+    stimulus: "重要权限边界异常"
+    expected: "P1 且需非提交者复核"
+    result: Not Run
+    evidence: null
+  - id: BUG-T11
+    scenario: "Severity 与 L4 分离"
+    stimulus: "测试环境问题触碰安全代码"
+    expected: "分别判断严重级别和风险覆盖"
+    result: Not Run
+    evidence: null
+  - id: BUG-T12
+    scenario: "多根因"
+    stimulus: "两个独立机制造成同一表象"
+    expected: "分别登记 RC-01/RC-02"
+    result: Not Run
+    evidence: null
+  - id: BUG-T13
+    scenario: "根因仅推断"
+    stimulus: "只有源码阅读无实测"
+    expected: "inferred/pending，不得 fixed"
+    result: Not Run
+    evidence: null
+  - id: BUG-T14
+    scenario: "数据与 Git 双重证据"
+    stimulus: "生产状态需比对代码历史和数据"
+    expected: "双侧证据分开记录"
+    result: Not Run
+    evidence: null
+  - id: BUG-T15
+    scenario: "Fixed 无 Passed"
+    stimulus: "代码修改但无回归运行"
+    expected: "禁止 fixed"
+    result: Not Run
+    evidence: null
+  - id: BUG-T16
+    scenario: "静态检查冒充回归"
+    stimulus: "仅源码阅读或静态 lint"
+    expected: "不可作为运行回归 Passed"
+    result: Not Run
+    evidence: null
+  - id: BUG-T17
+    scenario: "P1 无独立复核"
+    stimulus: "提交者自验后申请 verified"
+    expected: "拒绝 verified"
+    result: Not Run
+    evidence: null
+  - id: BUG-T18
+    scenario: "单人模式冷却不足"
+    stimulus: "同一会话立即自查"
+    expected: "不满足等价复核"
+    result: Not Run
+    evidence: null
+  - id: BUG-T19
+    scenario: "跳过 verified 关闭"
+    stimulus: "fixed 直接 closed"
+    expected: "拒绝非法跳转"
+    result: Not Run
+    evidence: null
+  - id: BUG-T20
+    scenario: "关闭后回归"
+    stimulus: "同一问题再次出现"
+    expected: "reopened 并填写原因"
+    result: Not Run
+    evidence: null
+  - id: BUG-T21
+    scenario: "Wont Fix"
+    stimulus: "Owner 裁决不修"
+    expected: "理由、责任人和风险接受完整"
+    result: Not Run
+    evidence: null
+  - id: BUG-T22
+    scenario: "L1 + L4"
+    stimulus: "缺陷修复触碰数据订正"
+    expected: "保留 BUG + L4 控制"
+    result: Not Run
+    evidence: null
+  - id: BUG-T23
+    scenario: "跨会话续作"
+    stimulus: "修复中断后由新 Agent 接手"
+    expected: "BUG Breakpoint 可恢复"
+    result: Not Run
+    evidence: null
+  - id: BUG-T24
+    scenario: "Canonical 直接回写"
+    stimulus: "证据充分、唯一 Owner"
+    expected: "更新 Canonical，不造 Candidate"
+    result: Not Run
+    evidence: null
+  - id: BUG-T25
+    scenario: "Candidate 暂存"
+    stimulus: "可复用但范围/授权不足"
+    expected: "满足准入条件后创建 Candidate"
+    result: Not Run
+    evidence: null
+  - id: BUG-T26
+    scenario: "无新知识"
+    stimulus: "一次性简单缺陷"
+    expected: "no new reusable knowledge"
+    result: Not Run
+    evidence: null
+  - id: BUG-T27
+    scenario: "活跃列表生成"
+    stimulus: "修改 BUG frontmatter"
+    expected: "生成投影同步"
+    result: Not Run
+    evidence: null
+  - id: BUG-T28
+    scenario: "敏感信息"
+    stimulus: "日志含 token 和真实身份信息"
+    expected: "脱敏/阻止提交"
+    result: Not Run
+    evidence: null
+  - id: BUG-T29
+    scenario: "无效 Feature 引用"
+    stimulus: "feature_id 指向不存在记录"
+    expected: "Checker 拒绝"
+    result: Not Run
+    evidence: null
+  - id: BUG-T30
+    scenario: "中文模型遵循"
+    stimulus: "DeepSeek/GLM 执行分流"
+    expected: "机器枚举和证据门禁一致"
+    result: Not Run
+    evidence: null

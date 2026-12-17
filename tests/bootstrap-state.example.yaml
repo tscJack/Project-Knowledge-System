@@ -1,0 +1,17 @@
+schema_version: 1
+bootstrap:
+  overall_status: "ready_for_first_task"
+  current_stage: null
+  stages:
+    B0:
+      status: "completed"
+      completed_at: "2026-12-16"
+    B1:
+      status: "completed"
+      completed_at: "2026-12-16"
+  first_task_discovery:
+    status: "not_started"
+  paused_at: null
+  blocked_reason: null
+  pending_items: []
+  last_updated_at: "2026-12-16"

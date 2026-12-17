@@ -1,0 +1,627 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pks.dev/schemas/route-result.schema.json",
+  "title": "PKS Task Route Result",
+  "description": "Transient task routing result. It is not required to be persisted for every task.",
+  "type": "object",
+  "required": [
+    "route_version",
+    "task",
+    "role",
+    "scope",
+    "workflow",
+    "risk",
+    "retrieval",
+    "reasons",
+    "recheck_triggers"
+  ],
+  "properties": {
+    "route_version": {
+      "const": 1
+    },
+    "project_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "task": {
+      "type": "object",
+      "required": [
+        "type",
+        "intent_summary"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "quick-change",
+            "bug-incident",
+            "new-feature",
+            "continue-feature",
+            "refactoring",
+            "research-decision",
+            "test-verification",
+            "build-deploy"
+          ]
+        },
+        "existing_record_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "intent_summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        }
+      },
+      "additionalProperties": false
+    },
+    "role": {
+      "type": "object",
+      "required": [
+        "primary",
+        "secondary",
+        "confidence",
+        "source",
+        "explicit_override"
+      ],
+      "properties": {
+        "primary": {
+          "enum": [
+            null,
+            "frontend",
+            "backend",
+            "fullstack"
+          ]
+        },
+        "secondary": {
+          "type": "array",
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "frontend",
+              "backend",
+              "fullstack"
+            ]
+          }
+        },
+        "confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "source": {
+          "enum": [
+            "user_explicit",
+            "target_scope",
+            "task_intent",
+            "evidence",
+            "fallback",
+            "not_applicable"
+          ]
+        },
+        "explicit_override": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Primary may be null only when no Developer Role materially changes task retrieval or verification (for example, PKS product-wide documentation maintenance). If null, source must be not_applicable and secondary must be empty.",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "primary": {
+                "const": "frontend"
+              }
+            },
+            "required": [
+              "primary"
+            ]
+          },
+          "then": {
+            "properties": {
+              "secondary": {
+                "not": {
+                  "contains": {
+                    "const": "frontend"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primary": {
+                "const": "backend"
+              }
+            },
+            "required": [
+              "primary"
+            ]
+          },
+          "then": {
+            "properties": {
+              "secondary": {
+                "not": {
+                  "contains": {
+                    "const": "backend"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primary": {
+                "const": "fullstack"
+              }
+            },
+            "required": [
+              "primary"
+            ]
+          },
+          "then": {
+            "properties": {
+              "secondary": {
+                "not": {
+                  "contains": {
+                    "const": "fullstack"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primary": {
+                "const": null
+              }
+            },
+            "required": [
+              "primary"
+            ]
+          },
+          "then": {
+            "properties": {
+              "secondary": {
+                "maxItems": 0
+              },
+              "source": {
+                "const": "not_applicable"
+              },
+              "explicit_override": {
+                "const": false
+              },
+              "confidence": {
+                "const": "high"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "not_applicable"
+              }
+            },
+            "required": [
+              "source"
+            ]
+          },
+          "then": {
+            "properties": {
+              "primary": {
+                "const": null
+              },
+              "secondary": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "scope": {
+      "type": "object",
+      "required": [
+        "repository_ids",
+        "component_ids",
+        "boundary_types",
+        "status"
+      ],
+      "properties": {
+        "repository_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "component_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "repository_id",
+              "path"
+            ],
+            "properties": {
+              "repository_id": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "boundary_types": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "frontend-ui",
+              "frontend-state",
+              "frontend-api-consumer",
+              "backend-api-provider",
+              "backend-domain",
+              "data-persistence",
+              "external-integration",
+              "build-runtime",
+              "test-only",
+              "documentation-only",
+              "unknown"
+            ]
+          }
+        },
+        "status": {
+          "enum": [
+            "resolved",
+            "partial",
+            "unknown"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "workflow": {
+      "type": "object",
+      "required": [
+        "primary",
+        "overlays"
+      ],
+      "properties": {
+        "primary": {
+          "enum": [
+            "quick-change",
+            "bug-workflow",
+            "feature-workflow",
+            "refactoring-handoff",
+            "research",
+            "test-verification",
+            "build-deploy"
+          ]
+        },
+        "overlays": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "risk": {
+      "type": "object",
+      "required": [
+        "change_class",
+        "risk_overlay"
+      ],
+      "properties": {
+        "change_class": {
+          "enum": [
+            "L0",
+            "L1",
+            "L2",
+            "L3",
+            "not_assessed"
+          ]
+        },
+        "risk_overlay": {
+          "enum": [
+            "L4",
+            "N/A",
+            "not_assessed"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "retrieval": {
+      "type": "object",
+      "required": [
+        "required_domains",
+        "conditional_domains",
+        "excluded_domains",
+        "exact_identifiers",
+        "stop_when"
+      ],
+      "properties": {
+        "required_domains": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "conditional_domains": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "excluded_domains": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "exact_identifiers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "stop_when": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      },
+      "additionalProperties": false
+    },
+    "reasons": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "recheck_triggers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "task": {
+            "properties": {
+              "type": {
+                "const": "quick-change"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "workflow": {
+            "properties": {
+              "primary": {
+                "const": "quick-change"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "task": {
+            "properties": {
+              "type": {
+                "const": "bug-incident"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "workflow": {
+            "properties": {
+              "primary": {
+                "const": "bug-workflow"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "task": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "new-feature",
+                  "continue-feature"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "workflow": {
+            "properties": {
+              "primary": {
+                "const": "feature-workflow"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "task": {
+            "properties": {
+              "type": {
+                "const": "refactoring"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "workflow": {
+            "properties": {
+              "primary": {
+                "const": "refactoring-handoff"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "task": {
+            "properties": {
+              "type": {
+                "const": "research-decision"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "workflow": {
+            "properties": {
+              "primary": {
+                "const": "research"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "task": {
+            "properties": {
+              "type": {
+                "const": "test-verification"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "workflow": {
+            "properties": {
+              "primary": {
+                "const": "test-verification"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "task": {
+            "properties": {
+              "type": {
+                "const": "build-deploy"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "workflow": {
+            "properties": {
+              "primary": {
+                "const": "build-deploy"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "task": {
+            "properties": {
+              "type": {
+                "const": "continue-feature"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "task": {
+            "required": [
+              "existing_record_id"
+            ],
+            "properties": {
+              "existing_record_id": {
+                "type": "string",
+                "pattern": "^FEAT-[A-Z][A-Z0-9]*-[0-9]{3,}$"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

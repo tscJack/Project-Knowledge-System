@@ -1,0 +1,714 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pks:schema:project-profile:v1",
+  "title": "PKS Project Profile",
+  "description": "Schema for the lightweight, evidence-backed project profile stored at project/PROFILE.yaml.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "meta",
+    "project",
+    "topology"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "meta": {
+      "type": "object",
+      "required": [
+        "created_at",
+        "updated_at",
+        "initialized_by"
+      ],
+      "properties": {
+        "created_at": {
+          "type": "string",
+          "format": "date"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date"
+        },
+        "initialized_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "last_reviewed_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        }
+      },
+      "additionalProperties": true
+    },
+    "project": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "purpose",
+        "shape"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/slug"
+        },
+        "name": {
+          "$ref": "#/$defs/stringFact"
+        },
+        "purpose": {
+          "$ref": "#/$defs/stringFact"
+        },
+        "shape": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/fact"
+            },
+            {
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "single-repo",
+                    "multi-repo",
+                    "monorepo",
+                    "unknown",
+                    null
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "lifecycle": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/fact"
+            },
+            {
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "greenfield",
+                    "brownfield",
+                    "unknown",
+                    null
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "topology": {
+      "type": "object",
+      "required": [
+        "repositories"
+      ],
+      "properties": {
+        "repositories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/repository"
+          },
+          "uniqueItems": true
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/component"
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "technology": {
+      "type": "object",
+      "properties": {
+        "languages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/technologyEntry"
+          }
+        },
+        "frameworks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/technologyEntry"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/capability"
+      }
+    },
+    "commands": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/command"
+      }
+    },
+    "constraints": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/constraint"
+      }
+    },
+    "unknowns": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/unknown"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "minLength": 1
+    },
+    "evidence": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "build_configuration",
+            "package_configuration",
+            "documentation",
+            "source_code",
+            "test_result",
+            "runtime_observation",
+            "user_confirmation",
+            "product_decision",
+            "other"
+          ]
+        },
+        "repository_id": {
+          "$ref": "#/$defs/slug"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "locator": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "path"
+            ]
+          },
+          "then": {
+            "required": [
+              "repository_id"
+            ]
+          }
+        }
+      ]
+    },
+    "fact": {
+      "type": "object",
+      "required": [
+        "value",
+        "status",
+        "evidence"
+      ],
+      "properties": {
+        "value": {},
+        "status": {
+          "enum": [
+            "observed",
+            "user_confirmed",
+            "inferred",
+            "verified",
+            "pending",
+            "unknown"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "verified_at": {
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "verified"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "verified_at",
+              "evidence"
+            ],
+            "properties": {
+              "evidence": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": true
+    },
+    "repository": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "structure"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/slug"
+        },
+        "kind": {
+          "const": "source"
+        },
+        "structure": {
+          "enum": [
+            "single-project",
+            "monorepo",
+            "unknown"
+          ]
+        },
+        "responsibility": {
+          "$ref": "#/$defs/stringArrayFact"
+        }
+      },
+      "additionalProperties": true
+    },
+    "component": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "repository_id",
+        "path"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/slug"
+        },
+        "type": {
+          "enum": [
+            "web-app",
+            "service",
+            "worker",
+            "cli",
+            "mobile-app",
+            "library",
+            "package",
+            "shared-module",
+            "unknown"
+          ]
+        },
+        "repository_id": {
+          "$ref": "#/$defs/slug"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"
+        },
+        "purpose": {
+          "$ref": "#/$defs/stringFact"
+        }
+      },
+      "additionalProperties": true
+    },
+    "technologyEntry": {
+      "type": "object",
+      "required": [
+        "name",
+        "scope"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "type": "object",
+          "properties": {
+            "repository_id": {
+              "$ref": "#/$defs/slug"
+            },
+            "component_id": {
+              "$ref": "#/$defs/slug"
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "repository_id"
+              ]
+            },
+            {
+              "required": [
+                "component_id"
+              ]
+            }
+          ],
+          "additionalProperties": true
+        },
+        "version": {
+          "$ref": "#/$defs/stringFact"
+        }
+      },
+      "additionalProperties": true
+    },
+    "capability": {
+      "type": "object",
+      "required": [
+        "status",
+        "evidence"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "observed",
+            "user_confirmed",
+            "inferred",
+            "verified",
+            "pending",
+            "unknown",
+            "not_applicable"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "scope": {
+          "type": "object",
+          "properties": {
+            "repository_ids": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/slug"
+              },
+              "uniqueItems": true
+            },
+            "component_ids": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/slug"
+              },
+              "uniqueItems": true
+            }
+          },
+          "additionalProperties": true
+        },
+        "verified_at": {
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "verified"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "verified_at"
+            ],
+            "properties": {
+              "evidence": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "not_applicable"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "evidence": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "command": {
+      "type": "object",
+      "required": [
+        "id",
+        "purpose",
+        "repository_id",
+        "command",
+        "declaration_status",
+        "evidence"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/slug"
+        },
+        "purpose": {
+          "enum": [
+            "build",
+            "test",
+            "lint",
+            "dev",
+            "typecheck",
+            "package",
+            "other"
+          ]
+        },
+        "repository_id": {
+          "$ref": "#/$defs/slug"
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1
+        },
+        "declaration_status": {
+          "enum": [
+            "declared",
+            "user_confirmed"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "constraint": {
+      "type": "object",
+      "required": [
+        "id",
+        "category",
+        "statement",
+        "status",
+        "scope",
+        "evidence"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/slug"
+        },
+        "category": {
+          "enum": [
+            "repository-boundary",
+            "security",
+            "data",
+            "deployment",
+            "compatibility",
+            "workflow",
+            "other"
+          ]
+        },
+        "statement": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "observed",
+            "user_confirmed",
+            "inferred",
+            "verified",
+            "pending",
+            "unknown"
+          ]
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "verified_at": {
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "verified"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "verified_at"
+            ],
+            "properties": {
+              "evidence": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "unknown": {
+      "type": "object",
+      "required": [
+        "id",
+        "field",
+        "question",
+        "impact",
+        "blocks_first_task",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^UNKNOWN-[0-9]{3,}$"
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1
+        },
+        "impact": {
+          "type": "string",
+          "minLength": 1
+        },
+        "blocks_first_task": {
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "resolved",
+            "deferred"
+          ]
+        },
+        "resolved_by": {
+          "enum": [
+            "user",
+            "evidence"
+          ]
+        },
+        "resolved_at": {
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "additionalProperties": true
+    },
+    "stringFact": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/fact"
+        },
+        {
+          "properties": {
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "stringArrayFact": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/fact"
+        },
+        {
+          "properties": {
+            "value": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

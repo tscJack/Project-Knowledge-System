@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pks.dev/schemas/bootstrap-state.schema.json",
+  "title": "PKS Bootstrap State",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "bootstrap"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "bootstrap": {
+      "type": "object",
+      "required": [
+        "overall_status",
+        "current_stage",
+        "stages",
+        "first_task_discovery",
+        "paused_at",
+        "blocked_reason",
+        "pending_items",
+        "last_updated_at"
+      ],
+      "properties": {
+        "overall_status": {
+          "enum": [
+            "not_started",
+            "in_progress",
+            "ready_for_first_task",
+            "paused",
+            "blocked"
+          ]
+        },
+        "current_stage": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "B0",
+            "B1",
+            null
+          ]
+        },
+        "stages": {
+          "type": "object",
+          "required": [
+            "B0",
+            "B1"
+          ],
+          "properties": {
+            "B0": {
+              "$ref": "#/$defs/stage"
+            },
+            "B1": {
+              "$ref": "#/$defs/stage"
+            }
+          },
+          "additionalProperties": false
+        },
+        "first_task_discovery": {
+          "type": "object",
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "not_started",
+                "in_progress",
+                "completed",
+                "paused",
+                "blocked",
+                "skipped"
+              ]
+            },
+            "completed_at": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "paused_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blocked_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pending_items": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "last_updated_at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "stage": {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "not_started",
+            "in_progress",
+            "completed",
+            "paused",
+            "blocked",
+            "skipped"
+          ]
+        },
+        "started_at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "completed_at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "breakpoint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blocked_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "output_paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "completed"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "completed_at"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

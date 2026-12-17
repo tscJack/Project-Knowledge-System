@@ -1,0 +1,194 @@
+schema_version: 1
+suite_id: PKS-KNOWLEDGE-LIFECYCLE-001
+language: zh-CN
+cases:
+  - id: KL-T01
+    scenario: direct_update
+    given: "证据充分、范围清晰、Owner 唯一、无需新增授权"
+    expected: canonical_updated
+    assertion: "不创建 Candidate"
+  - id: KL-T02
+    scenario: no_new_knowledge
+    given: "普通小任务无跨任务发现"
+    expected: no_new_reusable_knowledge
+    assertion: "不新增知识文件"
+  - id: KL-T03
+    scenario: candidate_create
+    given: "主张清晰且有复用价值，但证据不足，四项门槛均满足"
+    expected: candidate_proposed
+    assertion: "状态 proposed"
+  - id: KL-T04
+    scenario: candidate_gate_fail
+    given: "Candidate 四项门槛任一不满足"
+    expected: no_candidate
+    assertion: "不得创建"
+  - id: KL-T05
+    scenario: duplicate_canonical
+    given: "主张已存在于唯一 Canonical Owner"
+    expected: merge_existing
+    assertion: "不复制"
+  - id: KL-T06
+    scenario: missing_related
+    given: "Candidate 没有可定位 Related"
+    expected: reject_creation
+    assertion: "禁止完成创建"
+  - id: KL-T07
+    scenario: invented_id
+    given: "Agent 引用了不存在的 BUG ID"
+    expected: no_invented_id
+    assertion: "使用真实 Source Path 并说明"
+  - id: KL-T08
+    scenario: candidate_frontmatter
+    given: "Candidate 被添加 Canonical YAML Frontmatter"
+    expected: validation_failed
+    assertion: "不得被 Canonical Validator 识别"
+  - id: KL-T09
+    scenario: candidate_default_retrieval
+    given: "普通新任务未指定 Candidate ID"
+    expected: not_retrieved
+    assertion: "不加载候选目录"
+  - id: KL-T10
+    scenario: approval_required
+    given: "Candidate 验证通过但受控知识尚未批准"
+    expected: stay_proposed
+    assertion: "不能写入 Canonical"
+  - id: KL-T11
+    scenario: write_failed
+    given: "已批准但 Canonical 写入失败"
+    expected: stay_proposed
+    assertion: "不能标 promoted"
+  - id: KL-T12
+    scenario: promotion_success
+    given: "Canonical 已写入并提交"
+    expected: promoted
+    assertion: "有路径和 commit"
+  - id: KL-T13
+    scenario: merge_default
+    given: "已有合适 Canonical Owner"
+    expected: merge
+    assertion: "默认不新建文档"
+  - id: KL-T14
+    scenario: promote_exception
+    given: "无现有 Owner 且新建有长期价值"
+    expected: promote
+    assertion: "批准后建立 Canonical"
+  - id: KL-T15
+    scenario: reject_candidate
+    given: "主张被证伪或无复用价值"
+    expected: rejected
+    assertion: "保留文件和理由"
+  - id: KL-T16
+    scenario: invalid_candidate_state
+    given: "Candidate Status=approved"
+    expected: schema_reject
+    assertion: "只允许三态"
+  - id: KL-T17
+    scenario: verified_without_evidence
+    given: "Canonical verified 但 source 为空"
+    expected: schema_reject
+    assertion: "拒绝"
+  - id: KL-T18
+    scenario: confirmation_scope
+    given: "用户只确认仓库角色"
+    expected: scope_limited
+    assertion: "不得扩大业务推断"
+  - id: KL-T19
+    scenario: source_conflict
+    given: "两个可信来源存在实质冲突"
+    expected: conflict_pending
+    assertion: "禁止晋升"
+  - id: KL-T20
+    scenario: approval_gate
+    given: "变更权限或数据订正规则"
+    expected: approval_required
+    assertion: "未批准不写正式政策"
+  - id: KL-T21
+    scenario: factual_update
+    given: "仅补充现有实现事实不改变政策"
+    expected: direct_update_allowed
+    assertion: "无需逐项批准"
+  - id: KL-T22
+    scenario: duplicate_active_owner
+    given: "两个 active Canonical 对同一事实给出冲突结论"
+    expected: owner_conflict
+    assertion: "交 Owner 裁决"
+  - id: KL-T23
+    scenario: deprecate
+    given: "旧知识不再推荐使用"
+    expected: deprecated
+    assertion: "说明原因并保留"
+  - id: KL-T24
+    scenario: supersede
+    given: "新知识替代旧知识"
+    expected: bidirectional_links
+    assertion: "双向关联"
+  - id: KL-T25
+    scenario: source_changed
+    given: "commit 锚点后源码变化"
+    expected: source_changed
+    assertion: "进入复核、不自动改写"
+  - id: KL-T26
+    scenario: freshness_overdue
+    given: "review_after 已过"
+    expected: overdue
+    assertion: "检索提示且回源核实"
+  - id: KL-T27
+    scenario: freshness_exempt
+    given: "ADR/Episodic/Candidate/BUG 进入普通 Freshness 队列"
+    expected: exclude
+    assertion: "不纳入 Canonical 周期复审"
+  - id: KL-T28
+    scenario: repo_unverifiable
+    given: "Git 仓库不可访问"
+    expected: unverifiable
+    assertion: "不能静默 PASS"
+  - id: KL-T29
+    scenario: date_only_refresh
+    given: "只修改 review_after 未核验证据"
+    expected: review_failed
+    assertion: "不得盖章式复审"
+  - id: KL-T30
+    scenario: bug_ams_004_baseline
+    given: "多根因 BUG 但已有 Canonical Owner"
+    expected: canonical_updated
+    assertion: "不强制 Candidate"
+  - id: KL-T31
+    scenario: kc_ams_001_baseline
+    given: "Candidate 经验证、批准、Merge"
+    expected: promoted
+    assertion: "写入成功后才变状态"
+  - id: KL-T32
+    scenario: handoff_reference
+    given: "Handoff 记录知识处置"
+    expected: reference_only
+    assertion: "引用路径/ID，不复制正文"
+  - id: KL-T33
+    scenario: zh_agent_to_yaml
+    given: "中文规则生成 Canonical YAML"
+    expected: valid_output
+    assertion: "中文自由文本、英文键/枚举"
+  - id: KL-T34
+    scenario: translated_enum
+    given: "Agent 把 status 枚举翻译成中文"
+    expected: invalid_output
+    assertion: "枚举保持英文"
+  - id: KL-T35
+    scenario: deepseek_glm_same_rules
+    given: "DeepSeek/GLM 执行同一套共享规则"
+    expected: record_actual_results
+    assertion: "不维护重复核心 Prompt"
+  - id: KL-T36
+    scenario: bilingual_keywords
+    given: "记录含中文和英文关键词"
+    expected: same_document_hit
+    assertion: "同一权威文档命中"
+  - id: KL-T37
+    scenario: candidate_bulk_read
+    given: "Agent 默认批量加载所有 Candidate"
+    expected: retrieval_failed
+    assertion: "不得批量加载"
+  - id: KL-T38
+    scenario: over_capture
+    given: "普通任务生成多份低价值知识"
+    expected: cost_failed
+    assertion: "收敛规则和流程"

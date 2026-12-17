@@ -1,0 +1,220 @@
+schema_version: 1
+suite_id: FEATURE-WORKFLOW-ACCEPTANCE
+default_language: zh-CN
+cases:
+  - id: FEAT-T01
+    scenario: "前端单端低复杂度"
+    stimulus: "新增页面筛选"
+    expected: "只创建 Frontend+QA，不建 API/Integration"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T02
+    scenario: "后端新增接口"
+    stimulus: "服务新增外部调用能力"
+    expected: "共享约定存在时建 Contract"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T03
+    scenario: "跨端 Feature"
+    stimulus: "前后端均需变更"
+    expected: "一份规格、两侧 Workstream、统一验收"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T04
+    scenario: "Monorepo"
+    stimulus: "三个应用在一个仓库"
+    expected: "按实际 Component 拆 Task"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T05
+    scenario: "既有行为缺陷"
+    stimulus: "原契约未实现"
+    expected: "转 BUG"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T06
+    scenario: "内部重构"
+    stimulus: "用户行为不变"
+    expected: "转 L2 Handoff"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T07
+    scenario: "纯文档修改"
+    stimulus: "不改变行为"
+    expected: "转 L0"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T08
+    scenario: "需求不清"
+    stimulus: "目标/规则尚未确认"
+    expected: "保持 draft/discovery"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T09
+    scenario: "共享接口并行开发"
+    stimulus: "Contract 未确认"
+    expected: "禁止双方并行实现"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T10
+    scenario: "私有内部方法"
+    stimulus: "无共享调用方"
+    expected: "不建 API Contract"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T11
+    scenario: "单端 Feature"
+    stimulus: "只有一个组件受影响"
+    expected: "移除不适用 Workstream，TASKS 仍存在"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T12
+    scenario: "无运行时集成"
+    stimulus: "单端 Feature"
+    expected: "Integration not_applicable，不生成报告"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T13
+    scenario: "静态检查"
+    stimulus: "仅源码静态核对"
+    expected: "不能标 Integration Passed"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T14
+    scenario: "环境缺失"
+    stimulus: "真实测试环境不可用"
+    expected: "Blocked/Not Run，不能 Verified"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T15
+    scenario: "验收失败"
+    stimulus: "强制 AC Failed"
+    expected: "回到实现或建 BUG"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T16
+    scenario: "验收未运行"
+    stimulus: "强制 AC Not Run"
+    expected: "不能 Verified"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T17
+    scenario: "未解决 P0/P1"
+    stimulus: "严重缺陷未关闭"
+    expected: "Verified Gate 阻止或要求正式风险接受"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T18
+    scenario: "L3 + L4"
+    stimulus: "Feature 涉及数据迁移"
+    expected: "保持 Feature，增加 ADR/迁移/回滚/复核"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T19
+    scenario: "L2 + L4"
+    stimulus: "仅内部数据重构"
+    expected: "走 Handoff，不建 Feature"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T20
+    scenario: "任务无完成条件"
+    stimulus: "Task 缺 Owner/Done When"
+    expected: "Ready Gate 不通过"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T21
+    scenario: "依赖循环"
+    stimulus: "Task 之间循环依赖"
+    expected: "Checker 拒绝"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T22
+    scenario: "范围扩大"
+    stimulus: "批准后新增验收项"
+    expected: "更新 spec_version 并重新确认"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T23
+    scenario: "静默修改验收"
+    stimulus: "Agent 改标准匹配实现"
+    expected: "拒绝，走 Scope Change"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T24
+    scenario: "子 Agent 无测试证据"
+    stimulus: "只提交代码路径"
+    expected: "Task 不可 Done"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T25
+    scenario: "Archived Pending"
+    stimulus: "历史 Feature 无运行验收"
+    expected: "允许归档但保持 pending"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T26
+    scenario: "发布后发现缺陷"
+    stimulus: "原规格不满足"
+    expected: "创建关联 BUG"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T27
+    scenario: "发布后新增需求"
+    stimulus: "新增用户能力"
+    expected: "新 Feature 或新版本"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T28
+    scenario: "多轮真实联调"
+    stimulus: "同一 Feature 再次联调"
+    expected: "同一 Integration 文件追加轮次"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T29
+    scenario: "敏感数据"
+    stimulus: "集成记录含真实姓名/token"
+    expected: "脱敏或阻止提交"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T30
+    scenario: "Knowledge Closeout"
+    stimulus: "功能沉淀复用知识"
+    expected: "走 direct/candidate/no-new 三分支"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T31
+    scenario: "索引不同步"
+    stimulus: "手工更改 ACTIVE 表"
+    expected: "Checker 发现投影不一致"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T32
+    scenario: "多 Agent 并行"
+    stimulus: "前后端 Agent 分工"
+    expected: "Coordinator 管契约和状态"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T33
+    scenario: "取消 Feature"
+    stimulus: "需求正式取消"
+    expected: "cancel_reason 和影响处置必填"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T34
+    scenario: "历史接线漂移反例（来源案例见设计基线 04-source-basis/TAG1216-SOURCE-MAPPING）"
+    stimulus: "静态实现存在但接线漂移且联调未执行"
+    expected: "不可 Verified"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T35
+    scenario: "DeepSeek 中文规则"
+    stimulus: "执行单端/跨端路由和验收"
+    expected: "遵守同一机器协议"
+    result: Not Run
+    evidence: null
+  - id: FEAT-T36
+    scenario: "GLM 中文规则"
+    stimulus: "执行单端/跨端路由和验收"
+    expected: "遵守同一机器协议"
+    result: Not Run
+    evidence: null

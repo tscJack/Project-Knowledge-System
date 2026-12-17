@@ -1,0 +1,112 @@
+{
+  "product_name": "PKS - Project Knowledge System",
+  "product_version": "0.1.0-dev",
+  "release_status": "product-repository-skeleton-B01-isolated",
+  "repository_isolation": "B01.1",
+  "default_language": "zh-CN",
+  "machine_identifier_language": "en",
+  "license": "undecided-pre-release-decision",
+  "license_note": "docs/LICENSE-NOTE.md",
+  "design_baseline": {
+    "name": "PKS-Product-Design-Package-v0.6",
+    "frozen": true,
+    "location": "external: PKS 实施工作区 design-reference/product-design/PKS-Product-Design-Package-v0.6（不在本仓库内）",
+    "traceability": "implementation/reports/B00-DESIGN-FILE-INVENTORY.md（SHA-256 清单）",
+    "note": "Batch 00 冻结的设计记录；发行资产以本清单为准，演进时同步设计基线"
+  },
+  "core_sources": [
+    "core/agent-system/CORE-RULES.md",
+    "core/agent-system/CONTEXT-POLICY.md",
+    "core/agent-system/LANGUAGE-POLICY.md",
+    "core/agent-system/KNOWLEDGE-LIFECYCLE.md",
+    "core/retrieval/TASK-ROUTING.md",
+    "core/retrieval/RETRIEVAL-POLICY.md"
+  ],
+  "adapters": [
+    "adapters/README.md",
+    "adapters/AGENTS.md",
+    "adapters/CLAUDE.md"
+  ],
+  "role_profiles": [
+    "roles/frontend.md",
+    "roles/backend.md",
+    "roles/fullstack.md"
+  ],
+  "schemas": [
+    "schemas/bug.schema.json",
+    "schemas/feature.schema.json",
+    "schemas/tasks.schema.json",
+    "schemas/config.schema.json",
+    "schemas/bootstrap-state.schema.json",
+    "schemas/knowledge.schema.json",
+    "schemas/project-profile.schema.json",
+    "schemas/role-profile-frontmatter.schema.json",
+    "schemas/route-result.schema.json"
+  ],
+  "record_templates": [
+    "templates/BUG-TEMPLATE.md",
+    "templates/FEATURE-TEMPLATE.md",
+    "templates/TASKS-TEMPLATE.md",
+    "templates/INTEGRATION-TEMPLATE.md",
+    "templates/API-CONTRACT-TEMPLATE.md",
+    "templates/ADR-TEMPLATE.md",
+    "templates/HANDOFF-TEMPLATE.md",
+    "templates/KNOWLEDGE-TEMPLATE.md",
+    "templates/CANDIDATE-TEMPLATE.md"
+  ],
+  "instance_template": [
+    "templates/instance/README.md",
+    "templates/instance/AGENTS.md",
+    "templates/instance/CLAUDE.md",
+    "templates/instance/agent-system/CORE-RULES.md",
+    "templates/instance/agent-system/CONTEXT-POLICY.md",
+    "templates/instance/agent-system/LANGUAGE-POLICY.md",
+    "templates/instance/agent-system/KNOWLEDGE-LIFECYCLE.md",
+    "templates/instance/retrieval/TASK-ROUTING.md",
+    "templates/instance/retrieval/RETRIEVAL-POLICY.md",
+    "templates/instance/roles/frontend.md",
+    "templates/instance/roles/backend.md",
+    "templates/instance/roles/fullstack.md"
+  ],
+  "tests": [
+    "tests/routing-cases.yaml",
+    "tests/bug-workflow-cases.yaml",
+    "tests/feature-workflow-cases.yaml",
+    "tests/knowledge-lifecycle-cases.yaml",
+    "tests/MODEL-COMPATIBILITY-PLAN.md",
+    "tests/config.example.yaml",
+    "tests/bootstrap-state.example.yaml"
+  ],
+  "examples": [
+    "examples/example-instance/README.md",
+    "examples/example-instance/INSTANCE-STATE.md",
+    "examples/example-instance/AGENTS.md",
+    "examples/example-instance/CLAUDE.md",
+    "examples/example-instance/.pks/config.yaml",
+    "examples/example-instance/.pks/bootstrap-state.yaml",
+    "examples/example-instance/agent-system/CORE-RULES.md",
+    "examples/example-instance/agent-system/CONTEXT-POLICY.md",
+    "examples/example-instance/agent-system/LANGUAGE-POLICY.md",
+    "examples/example-instance/agent-system/KNOWLEDGE-LIFECYCLE.md",
+    "examples/example-instance/retrieval/TASK-ROUTING.md",
+    "examples/example-instance/retrieval/RETRIEVAL-POLICY.md",
+    "examples/example-instance/roles/frontend.md",
+    "examples/example-instance/roles/backend.md",
+    "examples/example-instance/roles/fullstack.md",
+    "examples/demo-project/README.md",
+    "examples/demo-project/app.py",
+    "examples/demo-project/test_app.py"
+  ],
+  "governance": [
+    "README.md",
+    "CONTRIBUTING.md",
+    "MANAGED-FILES.md",
+    "product-manifest.json",
+    ".github/SECURITY.md",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+    "docs/LICENSE-NOTE.md",
+    "docs/DESIGN-BASELINE.md",
+    "scripts/README.md"
+  ],
+  "release_packaging": "本仓库即为发行包根；不含实施报告、日志、设计过程附件或任何外部工作区文件"
+}

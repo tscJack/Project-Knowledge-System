@@ -1,0 +1,21 @@
+schema_version: 1
+bootstrap:
+  overall_status: "in_progress"
+  current_stage: "B1"
+  stages:
+    B0:
+      status: "completed"
+      started_at: "2026-12-16"
+      completed_at: "2026-12-16"
+      output_paths:
+        - ".pks/config.yaml"
+        - ".pks/bootstrap-state.yaml"
+    B1:
+      status: "not_started"
+  first_task_discovery:
+    status: "not_started"
+  paused_at: null
+  blocked_reason: null
+  pending_items:
+    - "B1：有限只读检查后生成 project/PROFILE.yaml"
+  last_updated_at: "2026-12-16"

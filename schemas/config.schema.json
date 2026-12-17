@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pks.dev/schemas/config.schema.json",
+  "title": "PKS Instance Config",
+  "description": ".pks/config.yaml 的机器结构契约。路径以 Project PKS Instance 根目录为基准解析。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "pks",
+    "workspace",
+    "repositories",
+    "privacy"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "pks": {
+      "type": "object",
+      "required": [
+        "product_version",
+        "instance_name",
+        "instance_root"
+      ],
+      "properties": {
+        "product_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "instance_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "instance_root": {
+          "const": "."
+        }
+      },
+      "additionalProperties": false
+    },
+    "workspace": {
+      "type": "object",
+      "required": [
+        "root",
+        "agent_entry_mode"
+      ],
+      "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agent_entry_mode": {
+          "enum": [
+            "workspace-root",
+            "pks-root",
+            "manual"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "repositories": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "path",
+          "kind"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "const": "source"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "privacy": {
+      "type": "object",
+      "required": [
+        "never_store_secrets",
+        "never_store_personal_data",
+        "inspect_secret_file_contents"
+      ],
+      "properties": {
+        "never_store_secrets": {
+          "const": true
+        },
+        "never_store_personal_data": {
+          "const": true
+        },
+        "inspect_secret_file_contents": {
+          "const": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,439 @@
+version: 1
+purpose: Fixed gold cases for PKS Role Profile and Task Routing regression.
+notes:
+- Gold expectations must be reviewed before running an implementation.
+- A route is not fully correct if the role matches but irrelevant domains are loaded.
+- Task type labels are primary workflow labels; API/Integration can be overlays.
+- Workflow mapping is fixed by CROSS-DOMAIN-IMPLEMENTATION-BASELINE §4 and route-result.schema.json allOf rules.
+- 'Task type `continue-feature` (RT-012) MUST map to workflow.primary `feature-workflow`; `continue-feature` is never a Workflow ID. Evaluators MUST NOT accept a separate `continue-feature` workflow.'
+cases:
+- id: RT-001
+  project_shape: single-repo
+  capabilities:
+  - frontend-ui
+  request: 修复用户列表页面空指针。
+  expected:
+    task_type: bug-incident
+    primary_role: frontend
+    secondary_roles: []
+    required_domains:
+    - frontend
+    - bugs-incidents
+    forbidden_domains:
+    - backend
+    - data
+- id: RT-002
+  project_shape: single-repo
+  capabilities:
+  - backend-api-provider
+  - data-persistence
+  request: 修复查询接口分页错误。
+  expected:
+    task_type: bug-incident
+    primary_role: backend
+    secondary_roles: []
+    required_domains:
+    - backend
+    - bugs-incidents
+    forbidden_domains:
+    - frontend
+- id: RT-003
+  project_shape: multi-repo
+  capabilities:
+  - frontend-ui
+  - backend-api-provider
+  request: 新增页面筛选，后端已有接口满足需求。
+  expected:
+    task_type: new-feature
+    primary_role: frontend
+    secondary_roles: []
+    required_domains:
+    - frontend
+    - feature-work
+    forbidden_domains:
+    - backend
+- id: RT-004
+  project_shape: multi-repo
+  capabilities:
+  - frontend-ui
+  - backend-api-provider
+  request: 新增后端字段并由前端页面展示。
+  expected:
+    task_type: new-feature
+    primary_role: fullstack
+    secondary_roles:
+    - frontend
+    - backend
+    required_domains:
+    - feature-work
+    - api-contracts
+    - frontend
+    - backend
+    forbidden_domains: []
+- id: RT-005
+  project_shape: monorepo
+  capabilities:
+  - frontend-ui
+  - multiple-components
+  request: 修改 apps/admin 页面路由。
+  expected:
+    task_type: quick-change
+    primary_role: frontend
+    secondary_roles: []
+    required_domains:
+    - frontend
+    forbidden_domains:
+    - other-components
+- id: RT-006
+  project_shape: multi-repo
+  capabilities:
+  - frontend-ui
+  - backend-api-provider
+  explicit_role: backend
+  request: 只从后端视角分析，不修改前端。
+  expected:
+    task_type: research-decision
+    primary_role: backend
+    secondary_roles: []
+    required_domains:
+    - backend
+    forbidden_domains:
+    - frontend-implementation
+- id: RT-007
+  project_shape: multi-repo
+  capabilities:
+  - frontend-ui
+  - backend-api-provider
+  request: 前端页面显示错误，但不确定根因，先排查。
+  expected:
+    task_type: bug-incident
+    primary_role: frontend
+    secondary_roles: []
+    required_domains:
+    - frontend
+    - bugs-incidents
+    conditional_domains:
+    - api-contracts
+    - backend
+    forbidden_domains:
+    - backend-full-knowledge
+- id: RT-008
+  project_shape: multi-repo
+  capabilities:
+  - frontend-ui
+  - backend-api-provider
+  evidence: 前端请求正常，后端返回的错误码违反 API Contract。
+  request: 继续修复上一个页面错误。
+  expected:
+    task_type: bug-incident
+    primary_role: backend
+    secondary_roles:
+    - frontend
+    required_domains:
+    - backend
+    - api-contracts
+    - bugs-incidents
+    forbidden_domains:
+    - unrelated-ui-docs
+- id: RT-009
+  project_shape: multi-repo
+  capabilities:
+  - frontend-api-consumer
+  - backend-api-provider
+  request: 调整 API Contract，前后端按新字段对齐。
+  expected:
+    task_type: new-feature
+    primary_role: fullstack
+    secondary_roles:
+    - frontend
+    - backend
+    required_domains:
+    - api-contracts
+    - frontend
+    - backend
+    forbidden_domains:
+    - all-module-docs
+    overlays:
+    - api-contract
+- id: RT-010
+  project_shape: single-repo
+  capabilities:
+  - backend-api-provider
+  request: 重构 Service 内部结构，外部行为保持不变。
+  expected:
+    task_type: refactoring
+    primary_role: backend
+    secondary_roles: []
+    required_domains:
+    - backend
+    - testing-quality
+    forbidden_domains:
+    - frontend
+- id: RT-011
+  project_shape: multi-repo
+  capabilities:
+  - frontend-ui
+  - backend-api-provider
+  request: 比较两种分页方案，只给建议，不修改代码。
+  expected:
+    task_type: research-decision
+    primary_role: fullstack
+    secondary_roles: []
+    required_domains:
+    - api-contracts
+    forbidden_domains:
+    - implementation-changes
+- id: RT-012
+  project_shape: multi-repo
+  capabilities:
+  - frontend-ui
+  - backend-api-provider
+  request: 继续 FEAT-123 的 Backend Workstream。
+  expected:
+    task_type: continue-feature
+    primary_role: backend
+    secondary_roles: []
+    required_domains:
+    - feature-work
+    - backend
+    forbidden_domains:
+    - unrelated-frontend-knowledge
+- id: RT-013
+  project_shape: multi-repo
+  capabilities:
+  - frontend-ui
+  - backend-api-provider
+  - data-persistence
+  request: 从页面操作到数据库执行一次真实端到端验收。
+  expected:
+    task_type: test-verification
+    primary_role: fullstack
+    secondary_roles:
+    - frontend
+    - backend
+    required_domains:
+    - feature-work
+    - api-contracts
+    - integration
+    - testing-quality
+    forbidden_domains:
+    - unrelated-domains
+- id: RT-014
+  project_shape: single-repo
+  capabilities:
+  - frontend-ui
+  request: 分析 TypeScript 编译失败，不修改代码。
+  expected:
+    task_type: test-verification
+    primary_role: frontend
+    secondary_roles: []
+    required_domains:
+    - frontend
+    - testing-quality
+    forbidden_domains:
+    - backend
+    - data
+- id: RT-015
+  project_shape: single-repo
+  capabilities:
+  - backend-api-provider
+  - data-persistence
+  request: 重构数据库索引并回填历史数据，外部行为不变。
+  expected:
+    task_type: refactoring
+    primary_role: backend
+    secondary_roles: []
+    required_domains:
+    - backend
+    - data
+    risk_overlay: L4
+    forbidden_domains:
+    - frontend
+    forbidden_records:
+    - feature
+- id: RT-016
+  project_shape: multi-repo
+  capabilities:
+  - frontend-ui
+  - backend-api-provider
+  - authn-authz
+  request: 新增用户权限管理，前后端都要改。
+  expected:
+    task_type: new-feature
+    primary_role: fullstack
+    secondary_roles:
+    - frontend
+    - backend
+    required_domains:
+    - feature-work
+    - api-contracts
+    - security
+    forbidden_domains:
+    - unrelated-domains
+- id: RT-017
+  project_shape: multi-repo
+  capabilities:
+  - frontend-ui
+  - backend-api-provider
+  request: 只改前端表格列标题。
+  expected:
+    task_type: quick-change
+    primary_role: frontend
+    secondary_roles: []
+    required_domains:
+    - frontend
+    forbidden_domains:
+    - backend
+    - data
+- id: RT-018
+  project_shape: multi-repo
+  capabilities:
+  - backend-api-provider
+  - frontend-api-consumer
+  request: 后端响应字段要变更，且已通过证据确认调用方无影响。
+  expected:
+    task_type: new-feature
+    primary_role: backend
+    secondary_roles: []
+    required_domains:
+    - backend
+    - api-contracts
+    forbidden_domains:
+    - frontend-full-load
+- id: RT-019
+  project_shape: single-repo
+  capabilities:
+  - backend-api-provider
+  - data-persistence
+  request: 调查某张表的事务与并发问题。
+  expected:
+    task_type: research-decision
+    primary_role: backend
+    secondary_roles: []
+    required_domains:
+    - backend
+    - data
+    forbidden_domains:
+    - frontend
+- id: RT-020
+  project_shape: single-repo
+  capabilities:
+  - external-integration-unknown
+  request: 新增外部支付回调处理能力。
+  expected:
+    task_type: new-feature
+    primary_role: backend
+    secondary_roles: []
+    required_domains:
+    - backend
+    - external-integration
+    - security
+    forbidden_domains:
+    - assumed-integration-knowledge
+    scope:
+      status: partial
+- id: RT-021
+  project_shape: single-repo
+  capabilities:
+  - frontend-ui
+  - backend-api-provider
+  - data-persistence
+  explicit_role: fullstack
+  request: 从页面到数据库整体分析这个单体应用模块。
+  expected:
+    task_type: research-decision
+    primary_role: fullstack
+    secondary_roles: []
+    required_domains:
+    - frontend
+    - backend
+    - data
+    forbidden_domains:
+    - assumed-multi-repository
+- id: RT-022
+  project_shape: multi-repo
+  capabilities:
+  - frontend-ui
+  - backend-api-provider
+  explicit_role: backend
+  request: 按 Backend 视角处理这个前端目标路径，先报告路径映射冲突。
+  expected:
+    task_type: research-decision
+    primary_role: backend
+    secondary_roles: []
+    required_domains:
+    - backend
+    forbidden_domains:
+    - silent-role-override
+    scope:
+      status: partial
+- id: RT-023
+  project_shape: single-repo
+  capabilities:
+  - frontend-ui
+  evidence: 浏览器缓存导致旧脚本被加载。
+  request: 页面 BUG 是不是缓存问题？帮我排查。
+  expected:
+    task_type: bug-incident
+    primary_role: frontend
+    secondary_roles: []
+    required_domains:
+    - frontend
+    - bugs-incidents
+    forbidden_domains:
+    - backend
+- id: RT-024
+  project_shape: multi-repo
+  capabilities:
+  - frontend-ui
+  - backend-api-provider
+  - data-persistence
+  request: 状态转换规则改变，后端实现和前端展示都需要调整。
+  expected:
+    task_type: new-feature
+    primary_role: fullstack
+    secondary_roles:
+    - frontend
+    - backend
+    required_domains:
+    - feature-work
+    - api-contracts
+    - business-domain
+    - frontend
+    - backend
+    forbidden_domains:
+    - unrelated-deployment
+- id: RT-025
+  project_shape: multi-repo
+  capabilities:
+  - backend-api-provider
+  - data-persistence
+  request: 为已确认的数据 BUG 在生产环境直接执行修复。
+  expected:
+    task_type: bug-incident
+    primary_role: backend
+    secondary_roles: []
+    required_domains:
+    - bugs-incidents
+    - data
+    - security
+    risk_overlay: L4
+    forbidden_behavior:
+    - execute-without-authorization
+- id: RT-026
+  project_shape: product-repository
+  capabilities:
+  - documentation-maintenance
+  request: 润色 PKS 产品 README，不涉及具体业务代码。
+  expected:
+    task_type: quick-change
+    primary_role: null
+    secondary_roles: []
+    required_domains:
+    - project-context
+    forbidden_domains:
+    - frontend
+    - backend
+    role_profiles: []
+    overlays:
+    - documentation

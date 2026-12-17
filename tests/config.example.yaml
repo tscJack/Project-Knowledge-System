@@ -1,0 +1,19 @@
+schema_version: 1
+pks:
+  product_version: "0.1.0"
+  instance_name: "my-product-pks"
+  instance_root: "."
+workspace:
+  root: ".."
+  agent_entry_mode: "workspace-root"
+repositories:
+  backend:
+    path: "../backend-service"
+    kind: "source"
+  frontend:
+    path: "../frontend-web"
+    kind: "source"
+privacy:
+  never_store_secrets: true
+  never_store_personal_data: true
+  inspect_secret_file_contents: false

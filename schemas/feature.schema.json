@@ -1,0 +1,292 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pks.dev/schemas/feature.schema.json",
+  "title": "PKS Feature Frontmatter",
+  "description": "Feature Markdown frontmatter contract. Acceptance evidence is checked separately.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^FEAT-[A-Z][A-Z0-9]*-[0-9]{3,}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 5
+    },
+    "type": {
+      "const": "feature"
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "active",
+        "archived"
+      ]
+    },
+    "lifecycle_status": {
+      "enum": [
+        "draft",
+        "discovery",
+        "designed",
+        "ready",
+        "in_development",
+        "integrating",
+        "acceptance_testing",
+        "verified",
+        "released",
+        "archived",
+        "cancelled"
+      ]
+    },
+    "verification": {
+      "enum": [
+        "pending",
+        "verified"
+      ]
+    },
+    "spec_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+$"
+    },
+    "change_class": {
+      "const": "L3"
+    },
+    "risk_overlay": {
+      "enum": [
+        "L4",
+        "N/A"
+      ]
+    },
+    "change_class_reason": {
+      "type": "string",
+      "minLength": 8
+    },
+    "owner": {
+      "type": "string",
+      "minLength": 1
+    },
+    "coordinator": {
+      "type": "string",
+      "minLength": 1
+    },
+    "created_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "updated_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "api_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^API-[A-Z0-9]+(?:-[A-Z0-9]+)*-\\d{3,}$"
+      }
+    },
+    "related": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "source": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "keywords": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "cancel_reason": {
+      "type": "string",
+      "minLength": 8
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "title",
+    "type",
+    "status",
+    "lifecycle_status",
+    "verification",
+    "spec_version",
+    "change_class",
+    "risk_overlay",
+    "change_class_reason",
+    "owner",
+    "coordinator",
+    "created_at",
+    "updated_at",
+    "api_ids",
+    "related"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "lifecycle_status": {
+            "enum": [
+              "draft",
+              "discovery",
+              "designed",
+              "ready"
+            ]
+          }
+        },
+        "required": [
+          "lifecycle_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "draft"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "lifecycle_status": {
+            "enum": [
+              "in_development",
+              "integrating",
+              "acceptance_testing",
+              "verified",
+              "released"
+            ]
+          }
+        },
+        "required": [
+          "lifecycle_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "active"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "lifecycle_status": {
+            "enum": [
+              "archived",
+              "cancelled"
+            ]
+          }
+        },
+        "required": [
+          "lifecycle_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "archived"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "lifecycle_status": {
+            "enum": [
+              "verified",
+              "released"
+            ]
+          }
+        },
+        "required": [
+          "lifecycle_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verification": {
+            "const": "verified"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "lifecycle_status": {
+            "const": "cancelled"
+          }
+        },
+        "required": [
+          "lifecycle_status"
+        ]
+      },
+      "then": {
+        "required": [
+          "cancel_reason"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "risk_overlay": {
+            "const": "L4"
+          }
+        },
+        "required": [
+          "risk_overlay"
+        ]
+      },
+      "then": {
+        "properties": {
+          "change_class": {
+            "const": "L3"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verification": {
+            "const": "verified"
+          }
+        },
+        "required": [
+          "verification"
+        ]
+      },
+      "then": {
+        "properties": {
+          "lifecycle_status": {
+            "enum": [
+              "verified",
+              "released",
+              "archived"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

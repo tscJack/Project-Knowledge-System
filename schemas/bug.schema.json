@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pks.dev/schemas/bug.schema.json",
+  "title": "PKS BUG Frontmatter",
+  "description": "BUG Markdown frontmatter contract. Markdown evidence authenticity is checked separately.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^BUG-[A-Z][A-Z0-9]*-\\d{3,}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 5
+    },
+    "type": {
+      "const": "bug"
+    },
+    "status": {
+      "enum": [
+        "reported",
+        "triaged",
+        "in_fix",
+        "fixed",
+        "verified",
+        "closed",
+        "reopened",
+        "wont_fix",
+        "duplicate"
+      ]
+    },
+    "severity": {
+      "enum": [
+        "P0",
+        "P1",
+        "P2",
+        "P3"
+      ]
+    },
+    "verification": {
+      "enum": [
+        "pending",
+        "inferred",
+        "verified"
+      ]
+    },
+    "change_class": {
+      "const": "L1"
+    },
+    "risk_overlay": {
+      "enum": [
+        "L4",
+        "N/A"
+      ]
+    },
+    "change_class_reason": {
+      "type": "string",
+      "minLength": 8
+    },
+    "feature_id": {
+      "oneOf": [
+        {
+          "const": "N/A"
+        },
+        {
+          "type": "string",
+          "pattern": "^FEAT-[A-Z][A-Z0-9]*-[0-9]{3,}$"
+        }
+      ]
+    },
+    "api_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^API-[A-Z0-9]+(?:-[A-Z0-9]+)*-\\d{3,}$"
+      }
+    },
+    "owner": {
+      "type": "string",
+      "minLength": 1
+    },
+    "next_action": {
+      "type": "string",
+      "minLength": 3
+    },
+    "reporter": {
+      "type": "string",
+      "minLength": 1
+    },
+    "created_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "updated_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "related": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "duplicate_of": {
+      "type": "string",
+      "pattern": "^BUG-[A-Z][A-Z0-9]*-\\d{3,}$"
+    },
+    "reopened_reason": {
+      "type": "string",
+      "minLength": 8
+    },
+    "change_class_raised_from": {
+      "enum": [
+        "L0",
+        "L1",
+        "L2",
+        "L3"
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "title",
+    "type",
+    "status",
+    "severity",
+    "verification",
+    "change_class",
+    "risk_overlay",
+    "change_class_reason",
+    "feature_id",
+    "api_ids",
+    "owner",
+    "next_action",
+    "reporter",
+    "created_at",
+    "updated_at",
+    "related"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "duplicate"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "duplicate_of"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "reopened"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "reopened_reason"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "verified",
+              "closed"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verification": {
+            "const": "verified"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "risk_overlay": {
+            "const": "L4"
+          }
+        },
+        "required": [
+          "risk_overlay"
+        ]
+      },
+      "then": {
+        "properties": {
+          "change_class": {
+            "const": "L1"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "reopened"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verification": {
+            "const": "pending"
+          }
+        }
+      }
+    }
+  ]
+}

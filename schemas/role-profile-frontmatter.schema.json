@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pks.dev/schemas/role-profile-frontmatter.schema.json",
+  "title": "PKS Role Profile Frontmatter",
+  "type": "object",
+  "required": [
+    "role_id",
+    "schema_version",
+    "status",
+    "label",
+    "summary",
+    "priority_domains",
+    "conditional_domains",
+    "supported_boundaries"
+  ],
+  "properties": {
+    "role_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "status": {
+      "enum": [
+        "active",
+        "deprecated"
+      ]
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "priority_domains": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*$"
+      }
+    },
+    "conditional_domains": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*$"
+      }
+    },
+    "supported_boundaries": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "frontend-ui",
+          "frontend-state",
+          "frontend-api-consumer",
+          "backend-api-provider",
+          "backend-domain",
+          "data-persistence",
+          "external-integration",
+          "build-runtime",
+          "test-only",
+          "documentation-only",
+          "unknown"
+        ]
+      }
+    }
+  },
+  "additionalProperties": false
+}

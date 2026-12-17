@@ -1,0 +1,20 @@
+# PKS Product Repository .gitignore
+# 目标：只忽略本机/临时产物；不得误排除 schemas、templates、tests、examples 等正式资产。
+
+# 本机工具内部数据
+.workbuddy/
+
+# Python 临时产物（产品脚本为标准库/PyYAML，运行时可能生成）
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 操作系统文件
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 本地日志与临时文件（正式测试资产在 tests/，不受影响）
+*.log
+*.tmp
+*.bak

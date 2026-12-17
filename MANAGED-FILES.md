@@ -1,0 +1,76 @@
+# MANAGED-FILES（产品源文件 → 实例安装目的地映射）
+
+> 本清单是 Batch 01 交付的 Managed / User-owned / Generated 边界权威文件（对应审查项 P1-08）。上游升级时按本表处理；升级引擎本身延期到后续版本，当前使用安全的人工升级流程。
+
+## 1. Ownership 定义
+
+| 类别 | 定义 | 升级规则 |
+|---|---|---|
+| **Managed** | 由产品仓库定义内容、实例安装受管副本的文件 | 升级时先 diff，用户确认后替换；实例内不得手工修改（修改会丢失并破坏一致性检查） |
+| **User-owned** | 由项目创建和维护的文件（项目事实、项目知识、记录） | 产品升级永不覆盖、永不删除 |
+| **Generated** | 由脚本/生成器产出的投影或索引 | 只能由生成器重建，禁止手工编辑 |
+
+## 2. Product Source → Instance Destination 映射
+
+### 2.1 Managed 文件
+
+| Product Source（上游唯一源） | Instance Destination | 安装时机 | 模板副本 |
+|---|---|---|---|
+| `core/agent-system/CORE-RULES.md` | `agent-system/CORE-RULES.md` | 实例创建（B0 前） | `templates/instance/agent-system/CORE-RULES.md` |
+| `core/agent-system/CONTEXT-POLICY.md` | `agent-system/CONTEXT-POLICY.md` | 同上 | `templates/instance/agent-system/CONTEXT-POLICY.md` |
+| `core/agent-system/LANGUAGE-POLICY.md` | `agent-system/LANGUAGE-POLICY.md` | 同上 | `templates/instance/agent-system/LANGUAGE-POLICY.md` |
+| `core/agent-system/KNOWLEDGE-LIFECYCLE.md` | `agent-system/KNOWLEDGE-LIFECYCLE.md` | 同上 | `templates/instance/agent-system/KNOWLEDGE-LIFECYCLE.md` |
+| `core/retrieval/TASK-ROUTING.md` | `retrieval/TASK-ROUTING.md` | 同上 | `templates/instance/retrieval/TASK-ROUTING.md` |
+| `core/retrieval/RETRIEVAL-POLICY.md` | `retrieval/RETRIEVAL-POLICY.md` | 同上 | `templates/instance/retrieval/RETRIEVAL-POLICY.md` |
+| `roles/frontend.md` | `roles/frontend.md` | 同上 | `templates/instance/roles/frontend.md` |
+| `roles/backend.md` | `roles/backend.md` | 同上 | `templates/instance/roles/backend.md` |
+| `roles/fullstack.md` | `roles/fullstack.md` | 同上 | `templates/instance/roles/fullstack.md` |
+| `adapters/AGENTS.md`（workspace 版） | `<workspace-root>/AGENTS.md` | 仅用户明确同意后 | — |
+| `adapters/CLAUDE.md`（workspace 版） | `<workspace-root>/CLAUDE.md` | 仅用户明确同意后 | — |
+| `templates/instance/AGENTS.md`（实例版） | `<instance-root>/AGENTS.md` | 实例创建时 | 即模板本身 |
+| `templates/instance/CLAUDE.md`（实例版） | `<instance-root>/CLAUDE.md` | 实例创建时 | 即模板本身 |
+
+### 2.2 记录模板（实例按需复制，复制后为 User-owned 工作记录）
+
+| Product Source | Instance Destination | 创建时机 |
+|---|---|---|
+| `templates/BUG-TEMPLATE.md` | `work/bugs/<BUG-ID>-<slug>.md`（按模板） | 正式 BUG 创建时 |
+| `templates/FEATURE-TEMPLATE.md` | `work/features/<FEAT-ID>-<slug>/FEATURE.md`（按模板） | Feature 创建时 |
+| `templates/TASKS-TEMPLATE.md` | `work/features/<FEAT-ID>-<slug>/TASKS.md`（按模板） | Feature 创建时 |
+| `templates/API-CONTRACT-TEMPLATE.md` | `work/api-contracts/<API-ID>-<slug>.md` | 有共享接口约定时 |
+| `templates/ADR-TEMPLATE.md` | `work/decisions/<ADR-ID>-<slug>.md` | 有长期决策时 |
+| `templates/INTEGRATION-TEMPLATE.md` | `work/integration/<INT-ID>-<slug>.md` | 真实联调时 |
+| `templates/HANDOFF-TEMPLATE.md` | `work/handoffs/<HANDOFF-ID>-<slug>.md` | 独立 L2 / 跨任务交接时 |
+| `templates/KNOWLEDGE-TEMPLATE.md` | `knowledge/domains/<domain-id>/<KNOW-ID>-<slug>.md` | 首条 Canonical Knowledge 时 |
+| `templates/CANDIDATE-TEMPLATE.md` | `knowledge/candidates/<KC-ID>-<slug>.md` | 满足 Candidate 准入四条件时 |
+
+### 2.3 机器 Schema（实例引用，不复制）
+
+| Product Source | 用途 |
+|---|---|
+| `schemas/*.schema.json`（9 个） | 结构校验的唯一权威；实例和检查器按版本引用，不在实例内复制副本 |
+
+### 2.4 User-owned 文件（实例创建，产品永不覆盖）
+
+| Instance Path | 创建时机 | 内容 |
+|---|---|---|
+| `.pks/config.yaml` | B0 | 本地仓库路径映射 |
+| `.pks/bootstrap-state.yaml` | B0 | 初始化里程碑 |
+| `project/PROFILE.yaml` | B1 | 唯一项目档案 |
+| `work/`、`knowledge/`、`memory/` 下全部记录 | 真实任务 | BUG / Feature / Knowledge / Candidate 等 |
+| `knowledge/INDEX.md` | 首条 Canonical Knowledge | 只索引 Canonical Owner |
+| `.pks/id-sequences.yaml`（可选） | 需要本地序号计数时 | 无中央服务的轻量辅助 |
+
+### 2.5 Generated 文件
+
+| Instance Path | 生成器 | 规则 |
+|---|---|---|
+| `state/ACTIVE-BUGS.md` | 索引生成器（Batch 07 交付） | 只读投影；处理中与处置/重复引用分区 |
+| `state/ACTIVE-FEATURES.md` | 索引生成器（Batch 07 交付） | 只读投影 |
+
+## 3. 升级安全规则
+
+1. 升级前列出所有受影响的 Managed 文件及 diff，不静默覆盖。
+2. 实例内 Managed 副本与上游源不一致时，先报告差异，由用户决定接受升级或保留本地说明。
+3. User-owned 与 Generated 文件不参与 Managed 升级。
+4. 当前版本不提供自动升级 CLI；人工流程即可完成上述步骤。
