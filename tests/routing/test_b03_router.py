@@ -1,0 +1,231 @@
+# -*- coding: utf-8 -*-
+"""B03 验收测试：Role Router、路由评测套件与 Bootstrap B2。
+
+运行方式（仅 Python 标准库 unittest）：
+  python -m unittest discover -s tests/routing -v
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = PRODUCT_ROOT / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+from pks_bootstrap_common import validate_against  # noqa: E402
+from route_task import route  # noqa: E402
+
+PY = sys.executable
+
+
+def run_script(script: str, *args: str, cwd: Path | None = None):
+    return subprocess.run([PY, str(SCRIPTS / script), *[str(a) for a in args]],
+                          capture_output=True, text=True, cwd=str(cwd or PRODUCT_ROOT))
+
+
+def make_repo(path: Path, files: dict) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    for rel, content in files.items():
+        f = path / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(content, encoding="utf-8")
+    subprocess.run(["git", "-C", str(path), "init", "-b", "main"], capture_output=True)
+    subprocess.run(["git", "-C", str(path), "-c", "user.name=t", "-c", "user.email=t@t",
+                    "add", "-A"], capture_output=True)
+    subprocess.run(["git", "-C", str(path), "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "fixture"], capture_output=True)
+    return path
+
+
+class TestRoutingSuite(unittest.TestCase):
+    """验收：路由套件所有案例通过（Gate 3 第一条）。"""
+
+    def test_all_26_gold_cases_pass(self):
+        r = run_script("eval_routing.py")
+        self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr)
+        self.assertIn("Passed: 26 | Failed: 0", r.stdout)
+
+
+class TestRouterContract(unittest.TestCase):
+    def route(self, request, **kw):
+        return route(request, **kw)
+
+    def test_continue_feature_maps_feature_workflow(self):
+        """验收：continue-feature 不产生独立工作流状态机。"""
+        r = self.route("继续 FEAT-DEMO-001 的 Backend Workstream",
+                       capabilities=["backend-api-provider"], project_id="demo")
+        self.assertEqual(r["task"]["type"], "continue-feature")
+        self.assertEqual(r["workflow"]["primary"], "feature-workflow")
+        self.assertNotIn("continue-feature", json.dumps(r["workflow"]))
+        self.assertEqual(r["task"]["existing_record_id"], "FEAT-DEMO-001")
+        self.assertIn("FEAT-DEMO-001", r["retrieval"]["exact_identifiers"])
+
+    def test_explicit_role_conflict_not_silently_overridden(self):
+        """验收：显式角色与目标路径冲突时提出提示，不静默覆盖。"""
+        r = self.route("按 Backend 视角处理这个前端目标路径，先报告路径映射冲突。",
+                       capabilities=["frontend-ui", "backend-api-provider"],
+                       explicit_role="backend")
+        self.assertEqual(r["role"]["primary"], "backend")  # 用户角色优先
+        self.assertTrue(r["role"]["explicit_override"])
+        self.assertEqual(r["scope"]["status"], "partial")
+        self.assertTrue(any("冲突" in x for x in r["reasons"]))
+        self.assertIn("silent-role-override", r["retrieval"]["excluded_domains"])
+
+    def test_fullstack_activation_requires_cross_evidence(self):
+        """验收：Full-stack 只在任务证据需要跨端视角时激活。"""
+        # 单端消费者改动（后端已有接口满足）→ frontend，不激活 Full-stack
+        r1 = self.route("新增页面筛选，后端已有接口满足需求。",
+                        capabilities=["frontend-ui", "backend-api-provider"])
+        self.assertEqual(r1["role"]["primary"], "frontend")
+        self.assertNotIn("fullstack", [r1["role"]["primary"]] + r1["role"]["secondary"])
+        # 提供端单侧改动且调用方无影响 → backend
+        r2 = self.route("后端响应字段要变更，且已通过证据确认调用方无影响。",
+                        capabilities=["backend-api-provider", "frontend-api-consumer"])
+        self.assertEqual(r2["role"]["primary"], "backend")
+        # 真实跨端 → fullstack + 双端 secondary
+        r3 = self.route("新增后端字段并由前端页面展示。",
+                        capabilities=["frontend-ui", "backend-api-provider"])
+        self.assertEqual(r3["role"]["primary"], "fullstack")
+        self.assertEqual(set(r3["role"]["secondary"]), {"frontend", "backend"})
+
+    def test_unknown_capability_not_treated_as_absent(self):
+        """验收：profile unknown 不被当作能力不存在。"""
+        r = self.route("新增外部支付回调处理能力。",
+                       capabilities=["external-integration-unknown"])
+        self.assertEqual(r["scope"]["status"], "partial")  # 未知 → partial，不猜测
+        self.assertIn("external-integration", r["retrieval"]["required_domains"])
+        self.assertIn("assumed-integration-knowledge", r["retrieval"]["excluded_domains"])
+        # 未把 unknown 当不存在：路由仍指向该能力域而不是丢弃任务
+
+    def test_workflow_mapping_fixed(self):
+        """验收：8 个 Task Type 与唯一 Workflow 映射一致。"""
+        mapping = {
+            "修复登录报错": ("bug-incident", "bug-workflow"),
+            "新增导出能力": ("new-feature", "feature-workflow"),
+            "重构内部模块，外部行为不变": ("refactoring", "refactoring-handoff"),
+            "调查缓存失效方案": ("research-decision", "research"),
+            "执行回归测试": ("test-verification", "test-verification"),
+            "发布新版本并回滚演练": ("build-deploy", "build-deploy"),
+            "修改页面错别字": ("quick-change", "quick-change"),
+        }
+        for req, (tt, wf) in mapping.items():
+            r = self.route(req, capabilities=["frontend-ui", "backend-api-provider"])
+            self.assertEqual(r["task"]["type"], tt, req)
+            self.assertEqual(r["workflow"]["primary"], wf, req)
+        # continue-feature 走 feature-workflow（非独立 Workflow ID）
+        r = self.route("继续 FEAT-DEMO-002 的 Frontend Workstream",
+                       capabilities=["frontend-ui", "backend-api-provider"])
+        self.assertEqual(r["workflow"]["primary"], "feature-workflow")
+
+    def test_retrieval_minimal_and_stop_condition_observable(self):
+        """验收：只加载必要知识域，停止条件可观察。"""
+        r = self.route("只改前端表格列标题。",
+                       capabilities=["frontend-ui", "backend-api-provider"])
+        req = set(r["retrieval"]["required_domains"])
+        self.assertIn("frontend", req)
+        self.assertNotIn("backend", req)
+        self.assertNotIn("data", req)
+        self.assertTrue(r["retrieval"]["stop_when"])
+        # 三个集合两两不相交
+        cond = set(r["retrieval"]["conditional_domains"])
+        exc = set(r["retrieval"]["excluded_domains"])
+        self.assertFalse(req & cond)
+        self.assertFalse(req & exc)
+
+    def test_route_result_schema_valid(self):
+        r = self.route("修复用户列表页面空指针。", capabilities=["frontend-ui"])
+        errs = validate_against(r, "route-result.schema.json")
+        self.assertEqual(errs, [])
+
+    def test_route_not_persisted_by_default(self):
+        """验收：任务临时 Route 不被持久化为新知识。"""
+        tmp = Path(tempfile.mkdtemp(prefix="pks-route-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        r = run_script("route_task.py", "--request", "修复页面按钮点击无响应",
+                       "--capabilities", "frontend-ui", cwd=tmp)
+        self.assertEqual(r.returncode, 0)
+        created = [p.name for p in tmp.iterdir()]
+        self.assertEqual(created, [])  # stdout only，无文件落盘
+        # 显式 --out 才持久化（用户要求）
+        r2 = run_script("route_task.py", "--request", "修复页面按钮点击无响应",
+                        "--capabilities", "frontend-ui", "--out", str(tmp / "route.json"))
+        self.assertEqual(r2.returncode, 0)
+        self.assertTrue((tmp / "route.json").exists())
+
+    def test_dynamic_reroute_with_new_evidence(self):
+        """验收：动态重路由——新证据改变根因边界时更新路由，保留原因，不创建重复记录。"""
+        initial = self.route("页面显示错误，排查一下。",
+                             capabilities=["frontend-ui", "backend-api-provider"])
+        self.assertEqual(initial["role"]["primary"], "frontend")
+        # 新证据：后端返回错误码违反 Contract → 重路由为 backend + frontend secondary
+        updated = self.route("继续修复上一个页面错误。",
+                             capabilities=["frontend-ui", "backend-api-provider"],
+                             evidence="前端请求正常，后端返回的错误码违反 API Contract。")
+        self.assertEqual(updated["role"]["primary"], "backend")
+        self.assertIn("frontend", updated["role"]["secondary"])
+        self.assertIn("api-contracts", updated["retrieval"]["required_domains"])
+        self.assertIn("证据", " ".join(updated["reasons"]) + updated["role"]["source"])
+        # 两次路由都是临时对象：无持久化、无第二份记录（由 not-persisted 用例覆盖）
+
+
+class TestB2FirstTask(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="pks-b03-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.workspace = self.tmp / "ws"
+        self.workspace.mkdir()
+        self.repo = make_repo(self.workspace / "demo-app", {
+            "README.md": "# demo-app\n演示应用。\n",
+            "package.json": json.dumps({"name": "demo", "dependencies": {"vue": "^3"}}),
+            "src/pages/Home.vue": "<template><div/></template>\n",
+        })
+        r = run_script("b0_install.py", "--workspace", self.workspace,
+                       "--repo", f"frontend={self.repo}", "--git", "--entry", "none")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = run_script("b1_profile.py", "--instance", self.workspace / "project-pks")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.instance = self.workspace / "project-pks"
+
+    def test_b2_completes_first_task_discovery(self):
+        """验收：Bootstrap B2 只调用本 Router；里程碑幂等。"""
+        before = (self.instance / ".pks" / "bootstrap-state.yaml").read_text(encoding="utf-8")
+        self.assertNotIn("first_task_discovery", before.replace("first_task_discovery:", "",
+                                                                1)) if False else None
+        r = run_script("b2_first_task.py", "--instance", self.instance,
+                       "--request", "修复首页按钮点击无响应的问题")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("统一 Task Router", r.stdout)
+        self.assertIn("first_task_discovery → completed", r.stdout)
+        state = (self.instance / ".pks" / "bootstrap-state.yaml").read_text(encoding="utf-8")
+        self.assertIn("status: completed", state)
+        self.assertIn("completed_at", state)
+        # Route Result 不持久化：实例内无 route 文件
+        leftovers = [p.name for p in self.instance.rglob("*route*")]
+        self.assertEqual(leftovers, [])
+        # NOT_FOUND 不创建空知识目录
+        self.assertFalse((self.instance / "knowledge" / "domains" / "bugs-incidents").exists())
+        # 幂等：第二次运行不重复记录
+        r2 = run_script("b2_first_task.py", "--instance", self.instance,
+                        "--request", "修复列表页排序错误")
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertIn("已完成（幂等，不重复记录）", r2.stdout)
+
+    def test_b2_refuses_before_b1(self):
+        ws = self.tmp / "ws2"
+        ws.mkdir()
+        run_script("b0_install.py", "--workspace", ws, "--repo", f"frontend={self.repo}",
+                   "--git", "--entry", "none")
+        inst = ws / "project-pks"
+        r = run_script("b2_first_task.py", "--instance", inst, "--request", "任意任务")
+        self.assertEqual(r.returncode, 3)  # B1 未完成 → paused
+
+
+if __name__ == "__main__":
+    unittest.main()

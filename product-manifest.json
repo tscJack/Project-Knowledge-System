@@ -1,7 +1,7 @@
 {
   "product_name": "PKS - Project Knowledge System",
   "product_version": "0.1.0-dev",
-  "release_status": "bootstrap-b02-implemented",
+  "release_status": "role-router-b03-implemented",
   "repository_isolation": "B01.1",
   "default_language": "zh-CN",
   "machine_identifier_language": "en",
@@ -76,7 +76,8 @@
     "tests/config.example.yaml",
     "tests/feature-workflow-cases.yaml",
     "tests/knowledge-lifecycle-cases.yaml",
-    "tests/routing-cases.yaml"
+    "tests/routing-cases.yaml",
+    "tests/routing/test_b03_router.py"
   ],
   "examples": [
     "examples/example-instance/README.md",
@@ -112,10 +113,13 @@
   ],
   "release_packaging": "本仓库即为发行包根；不含实施报告、日志、设计过程附件或任何外部工作区文件",
   "runtime_scripts": [
-    "scripts/pks_bootstrap_common.py",
     "scripts/b0_install.py",
     "scripts/b1_profile.py",
-    "scripts/validate_instance.py",
-    "scripts/next_id.py"
+    "scripts/b2_first_task.py",
+    "scripts/eval_routing.py",
+    "scripts/next_id.py",
+    "scripts/pks_bootstrap_common.py",
+    "scripts/route_task.py",
+    "scripts/validate_instance.py"
   ]
 }

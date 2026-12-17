@@ -18,11 +18,18 @@
 - B1 绝不读取凭据文件内容（`.env`/`*.pem`/`*.key`/`gradle.properties` 等只记录存在）、不运行构建/测试、不安装依赖、不递归源码树；
 - 所有写入采用独占创建，绝不覆盖用户文件；重复执行幂等。
 
+## Batch 03 交付（路由与 B2）
+
+| 脚本 | 职责 | 对应设计 |
+|---|---|---|
+| `route_task.py` | 确定性任务路由：Task Type 判定、角色选择、固定 Workflow 映射、最小检索计划与停止条件；产出符合 route-result.schema.json 的临时 Route Result（默认不持久化） | Role Router §3–§10 |
+| `b2_first_task.py` | Bootstrap B2：首个真实任务发现——只调用统一 Router，有限发现知识域/记录/路径（不创建空目录），里程碑写入 bootstrap-state | Bootstrap §7 |
+| `eval_routing.py` | 路由评测：对 `tests/routing-cases.yaml` 26 个固定案例批量回归 | Role Router §16 |
+
 ## 后续批次
 
 | 计划能力 | 交付批次 | 说明 |
 |---|---|---|
-| 路由评测工具（对固定案例批量检查） | B03 | 输入 `tests/routing-cases.yaml` |
 | 知识生命周期校验（Candidate 三态、验证证据） | B04 | 独立、可组合的检查器 |
 | 记录 Schema 校验、任务依赖/无环检查、状态门禁检查 | B05–B07 | 可在无 CLI 环境调用的检查器 |
 | `state/ACTIVE-BUGS.md` / `ACTIVE-FEATURES.md` 索引生成（含处置分区） | B07 | 只重建生成区域，不覆盖用户维护区 |
