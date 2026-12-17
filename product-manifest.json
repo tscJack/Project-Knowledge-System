@@ -1,7 +1,7 @@
 {
   "product_name": "PKS - Project Knowledge System",
   "product_version": "0.1.0-dev",
-  "release_status": "role-router-b03-implemented",
+  "release_status": "knowledge-lifecycle-b04-implemented",
   "repository_isolation": "B01.1",
   "default_language": "zh-CN",
   "machine_identifier_language": "en",
@@ -76,6 +76,7 @@
     "tests/config.example.yaml",
     "tests/feature-workflow-cases.yaml",
     "tests/knowledge-lifecycle-cases.yaml",
+    "tests/knowledge/test_b04_knowledge.py",
     "tests/routing-cases.yaml",
     "tests/routing/test_b03_router.py"
   ],
@@ -117,8 +118,12 @@
     "scripts/b1_profile.py",
     "scripts/b2_first_task.py",
     "scripts/eval_routing.py",
+    "scripts/knowledge_check.py",
+    "scripts/knowledge_closeout.py",
+    "scripts/knowledge_evolve.py",
     "scripts/next_id.py",
     "scripts/pks_bootstrap_common.py",
+    "scripts/promote_candidate.py",
     "scripts/route_task.py",
     "scripts/validate_instance.py"
   ]
