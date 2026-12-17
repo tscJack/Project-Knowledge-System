@@ -173,6 +173,17 @@ class TestCreateGates(B05TestBase):
                         "--reporter", "dev-a", "--confirmed-deviation", "--redacted")
         self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
 
+    def test_created_record_heading_uses_title(self):
+        """B08 实测发现：创建 BUG 后正文标题不得残留模板占位。"""
+        r = run_script("bug_workflow.py", "create", "--instance", self.instance,
+                       "--title", "分页链接丢失过滤参数", "--slug", "heading",
+                       "--symptom", "翻页后过滤失效", "--reporter", "dev-a",
+                       "--confirmed-deviation")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        text = (self.instance / "work" / "bugs" / "BUG-DEMO-001-heading.md").read_text(encoding="utf-8")
+        self.assertIn("# BUG-DEMO-001：分页链接丢失过滤参数", text)
+        self.assertNotIn("缺陷现象标题", text)
+
     def test_t29_invalid_feature_ref_rejected(self):
         r = run_script("bug_workflow.py", "create", "--instance", self.instance,
                        "--title", "关联不存在 Feature", "--slug", "bad-feat",

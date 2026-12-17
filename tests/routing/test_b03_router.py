@@ -104,6 +104,21 @@ class TestRouterContract(unittest.TestCase):
         self.assertIn("assumed-integration-knowledge", r["retrieval"]["excluded_domains"])
         # 未把 unknown 当不存在：路由仍指向该能力域而不是丢弃任务
 
+    def test_profile_coarse_capability_maps_to_developer_role(self):
+        """B08 真实项目验证：Profile 的粗粒度 capability 也能判定 Developer Role。"""
+        r = self.route("修复 /owners 搜索按姓氏分页时丢失 lastName 过滤条件的缺陷，并补充回归测试",
+                       capabilities=["backend"], project_id="petclinic")
+        self.assertEqual(r["task"]["type"], "bug-incident")
+        self.assertEqual(r["role"]["primary"], "backend")
+        self.assertEqual(r["workflow"]["primary"], "bug-workflow")
+        # frontend 粗粒度能力同样可判定
+        r2 = self.route("修复分页后姓氏过滤条件丢失的展示问题",
+                        capabilities=["frontend"], project_id="petclinic")
+        self.assertEqual(r2["role"]["primary"], "frontend")
+        # 缺少任何边界/能力信息时仍为待路由，不猜角色
+        r3 = self.route("修复分页后姓氏过滤条件丢失的问题", project_id="petclinic")
+        self.assertIsNone(r3["role"]["primary"])
+
     def test_workflow_mapping_fixed(self):
         """验收：8 个 Task Type 与唯一 Workflow 映射一致。"""
         mapping = {

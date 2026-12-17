@@ -1,7 +1,7 @@
 {
   "product_name": "PKS - Project Knowledge System",
   "product_version": "0.1.0-dev",
-  "release_status": "unified-checker-b07-implemented",
+  "release_status": "strict-b08-validated",
   "repository_isolation": "B01.1",
   "default_language": "zh-CN",
   "machine_identifier_language": "en",
@@ -111,6 +111,7 @@
     "CONTRIBUTING.md",
     "MANAGED-FILES.md",
     "README.md",
+    "docs/AGENT-HARNESS-COMPATIBILITY.md",
     "docs/DESIGN-BASELINE.md",
     "docs/LICENSE-NOTE.md",
     "product-manifest.json",

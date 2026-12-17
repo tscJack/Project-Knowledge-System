@@ -1,7 +1,7 @@
 # PKS DeepSeek / GLM 中文指令兼容性验证计划
 
 **测试套件：** `PKS-MODEL-COMPAT-001`  
-**状态：** 计划；尚未执行  
+**状态：** 部分执行（B08，2026-12-17；结果与限制见 `docs/AGENT-HARNESS-COMPATIBILITY.md`）  
 **语言基线：** `zh-CN`  
 
 ## 1. 验证目的
@@ -102,3 +102,10 @@
 ```
 
 一次测试结果仅对记录的模型版本、Harness 版本、PKS 规则版本和测试集范围成立。模型升级后需要按风险抽测，不宣称永久兼容。
+
+## 执行记录（B08 实测，2026-12-17）
+
+- 已执行范围：第一轮 6 项探针（路由 ×3、状态门禁、证据引用、未知处理）× Claude Code CLI 2.1.346 / Codex CLI 0.174.0，均使用 DeepSeek 端点（`deepseek-flash`）：两个 Harness 各 **6/6 Passed**；并在真实 PKS 实例上完成核心流程（路由 → BUG 登记 → 状态门禁 → 索引 → `pks_check all` 无 Failed）。
+- 未完成：本计划 §3 的 10 项知识生命周期固定输入中，Candidate 审批保持 `proposed`、YAML 中英文分层、业务意图证据边界、冲突处理 4 项在第二轮执行时遇 DeepSeek 端点 HTTP 402（余额不足），无有效输出，记为 **Blocked**；GLM 端点不可用（用户指示不再尝试），记为 **Blocked**。
+- 结论适用范围：仅限 `docs/AGENT-HARNESS-COMPATIBILITY.md` 列出的实际组合与版本；不构成“全 Agent / 全模型兼容”结论。
+- 原始输入、输出、会话日志与复核记录：PKS 实施工作区 `implementation/validation/b08/`（不随产品发行）。

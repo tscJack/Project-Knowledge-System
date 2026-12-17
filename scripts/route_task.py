@@ -136,12 +136,13 @@ def select_role(request: str, evidence: str, explicit_role: str | None,
                 task_type: str, capabilities: list,
                 consumer_only: bool, provider_only: bool) -> tuple:
     """按 §5.1 确定性优先级；返回 (primary, secondary, source, conflict)。"""
+    capability_ids = normalize_capabilities(capabilities)
     hit = boundary_hits(request)
     # 单端裁剪：provider/consumer-only 时另一端不算目标边界（跨端词不算）
     has_frontend = hit["frontend"] and not (provider_only or (consumer_only and not RE_CROSS.search(request)))
     has_backend = hit["backend"] and not (consumer_only or (provider_only and not RE_CROSS.search(request)))
-    both_caps = bool({"frontend-ui", "frontend-api-consumer"} & set(capabilities)) and \
-        bool({"backend-api-provider"} & set(capabilities))
+    both_caps = bool({"frontend-ui", "frontend-api-consumer"} & capability_ids) and \
+        bool({"backend-api-provider"} & capability_ids)
     cross = (bool(RE_CROSS.search(request)) or (RE_FIELD.search(request) and both_caps)) \
         and not provider_only and not consumer_only
     # Full-stack 激活条件（§5.2）：端到端验收 / 跨端执行证据，先于单端边界判定
@@ -191,10 +192,10 @@ def select_role(request: str, evidence: str, explicit_role: str | None,
         return "frontend", [], "task_intent", False
 
     # 5. 兜底：关键词 / 能力存在性（不凭目录名，§4.2）
-    if has_frontend or "frontend-ui" in capabilities:
+    if has_frontend or "frontend-ui" in capability_ids:
         return "frontend", [], "fallback", False
     if has_backend or RE_EXTERNAL.search(request) or RE_DATA.search(request) or \
-            "backend-api-provider" in capabilities:
+            "backend-api-provider" in capability_ids:
         return "backend", [], "fallback", False
     return None, [], "not_applicable", False
 
@@ -314,8 +315,22 @@ def detect_domains(request: str, evidence: str, task_type: str, primary, explici
     return required, conditional, excluded, uniq
 
 
+def normalize_capabilities(capabilities) -> set:
+    """Profile 的粗粒度 capability（backend/frontend）等价于对应的能力标识。
+
+    B1 Profile 可能只观察到 'backend' / 'frontend'；路由应据此仍能判定 Developer Role，
+    不做目录名推断，仅做已知能力键的等价映射。
+    """
+    caps = set(capabilities or [])
+    if "backend" in caps:
+        caps.add("backend-api-provider")
+    if "frontend" in caps:
+        caps.add("frontend-ui")
+    return caps
+
+
 def both_caps(capabilities: list) -> bool:
-    caps = set(capabilities)
+    caps = normalize_capabilities(capabilities)
     return bool({"frontend-ui", "frontend-api-consumer"} & caps) and \
         bool({"backend-api-provider"} & caps)
 
@@ -426,7 +441,10 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
         reasons.append(f"用户显式指定角色 {explicit_role}" +
                        ("；与目标边界冲突，按用户角色为主视角，冲突已标记 partial" if conflict else ""))
     elif primary is None:
-        reasons.append("任务无实质工程视角（纯产品文档维护），Developer Role 不适用")
+        if doc_only:
+            reasons.append("任务无实质工程视角（纯产品文档维护），Developer Role 不适用")
+        else:
+            reasons.append("缺少可判定角色边界的证据与能力信息，角色待补充后再路由")
     elif source == "evidence":
         reasons.append("证据显示根因边界，角色按证据定位")
     else:

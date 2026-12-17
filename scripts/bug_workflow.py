@@ -247,6 +247,7 @@ def cmd_create(args) -> int:
         related = [x.strip() for x in args.related.split(",") if x.strip()]
         set_fm(fm, "related", related)
     # 正文锚点填充
+    body = body.replace(f"# {bug_id}：缺陷现象标题", f"# {bug_id}：{args.title}", 1)
     body = re.sub(r"(- 期望行为：).*", rf"\g<1>{args.expected or '待确认'}", body, count=1)
     body = re.sub(r"(- 实际行为：).*", rf"\g<1>{args.actual or '待确认'}", body, count=1)
     body = re.sub(r"(- 影响范围：).*", rf"\g<1>{args.impact or '待确认'}", body, count=1)
