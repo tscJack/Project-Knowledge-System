@@ -437,3 +437,17 @@ cases:
     role_profiles: []
     overlays:
     - documentation
+- id: RT-027
+  project_shape: single-repo
+  capabilities:
+  - backend-api-provider
+  request: 构建后端服务并部署新版本到预发布环境。
+  expected:
+    task_type: build-deploy
+    primary_role: backend
+    secondary_roles: []
+    required_domains:
+    - backend
+    - build-deployment
+    forbidden_domains:
+    - bugs-incidents

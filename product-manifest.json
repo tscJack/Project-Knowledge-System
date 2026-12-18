@@ -91,7 +91,8 @@
     "tests/knowledge-lifecycle-cases.yaml",
     "tests/knowledge/test_b04_knowledge.py",
     "tests/routing-cases.yaml",
-    "tests/routing/test_b03_router.py"
+    "tests/routing/test_b03_router.py",
+    "tests/workflow-sync/test_workflow_sync_regression.py"
   ],
   "examples": [
     "examples/example-instance/README.md",

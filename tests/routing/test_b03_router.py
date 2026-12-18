@@ -50,7 +50,7 @@ class TestRoutingSuite(unittest.TestCase):
     def test_all_26_gold_cases_pass(self):
         r = run_script("eval_routing.py")
         self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr)
-        self.assertIn("Passed: 26 | Failed: 0", r.stdout)
+        self.assertIn("Passed: 27 | Failed: 0", r.stdout)
 
 
 class TestRouterContract(unittest.TestCase):
