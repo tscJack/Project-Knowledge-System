@@ -15,7 +15,7 @@
 | `task.type` | `workflow.primary` | 记录 / 入口 |
 |---|---|---|
 | `quick-change` | `quick-change` | 直接修改 + 必要验证；按实际变更级别记录 |
-| `bug-incident` | `bug-workflow` | `work/bugs/`；规则见 BUG Workflow 设计 |
+| `bug-incident` | `bug-workflow` | `work/bugs/`；正式 BUG 记录是工作流必要产出（执行入口见 §2.1） |
 | `new-feature` | `feature-workflow` | `work/features/`；规则见 Feature Workflow 设计 |
 | `continue-feature` | `feature-workflow` | 续作既有 Feature；Task Type 携带目标 Feature ID，沿用其当前阶段和 Workstream，不是第二套工作流 |
 | `refactoring` | `refactoring-handoff` | L2 / Handoff 与行为保持验证；必要时 ADR |
@@ -24,6 +24,30 @@
 | `build-deploy` | `build-deploy` | 构建、部署、发布和回滚 |
 
 API Contract、Integration、Documentation 是条件 Overlay，不是主 Task Type。一个任务只有一个主工作流；组合角色不启动重复工作流或生成重复记录。
+
+### 2.1 bug-workflow 执行入口与正式记录保障
+
+路由到 `bug-workflow` 后，按 PKS 产品受管资产执行（资产位于产品仓库，由 Manifest 登记，不由实例复制正文）：
+
+| 步骤 | 资产 |
+|---|---|
+| 分流准入（B-01/B-02） | `scripts/bug_workflow.py intake` |
+| 正式记录创建（B-03，含 ID 独占分配） | `scripts/bug_workflow.py create` + `scripts/next_id.py` + `templates/BUG-TEMPLATE.md` |
+| 记录 Schema | `schemas/bug.schema.json` |
+| 证据 / 根因 / 状态机 / Closeout | `scripts/bug_workflow.py evidence / root-cause / transition / closeout` |
+| ACTIVE-BUGS 投影 | `scripts/bug_workflow.py index`（`state/ACTIVE-BUGS.md` 只由索引生成器维护） |
+| 完整性检查 | `scripts/bug_workflow.py integrity`；`scripts/pks_check.py`（bugs / status 域） |
+
+保障条款（路由完成不等于工作流完成）：
+
+1. `bug-incident` 必须执行 `bug-workflow`；已确认既有行为偏离且无可复用主记录时，必须创建正式 BUG 记录——这是工作流的必要产出，不是可选文档。
+2. 已存在同一缺陷记录时更新原记录（`--similar-bug` / duplicate 处置），不新建重复记录。
+3. 未确认疑点按 intake 分流处理，不创建正式记录。
+4. 不得因用户未单独要求"创建文档"而跳过正式记录；正式工作记录不属于普通文档，普通文档创建限制不适用于它。
+5. 记录创建或写入失败必须报告 `Blocked` 并保留现场；禁止在正式记录缺失时报告 bug-workflow 已完成。
+6. Route Result 是临时计划不持久化；正式工作记录按本节创建，两者互不替代。
+
+工作流资产缺失时按 `agent-system/CONTEXT-POLICY.md` §3.4 降级矩阵执行，不因规范文档缺失而进入只读模式中止正式记录创建。
 
 ## 3. Developer Role 判定
 
@@ -57,7 +81,7 @@ API Contract、Integration、Documentation 是条件 Overlay，不是主 Task Ty
 
 ## 6. 输出与重路由
 
-1. 路由产出符合 `schemas/route-result.schema.json` 的 Route Result；它是当前任务临时计划，不默认持久化，不写入路由数据库。
+1. 路由产出符合 `schemas/route-result.schema.json` 的 Route Result；它是当前任务临时计划，不默认持久化，不写入路由数据库。"不持久化"仅约束 Route Result 本身，正式工作记录按 §2.1 照常创建。
 2. 输出给用户的是简短路由摘要（Task Type、主工作流、角色、检索范围）；不输出冗长内部报告。
 3. 动态重路由触发条件（局部更新，不重启工作流）：
    - 新证据表明根因/影响面在另一端或另一仓库；

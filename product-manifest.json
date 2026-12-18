@@ -78,6 +78,7 @@
     "tests/bootstrap/test_b02_instance_path.py",
     "tests/bug-workflow-cases.yaml",
     "tests/bug/test_b05_bug_workflow.py",
+    "tests/bug/test_bug_record_rule_chain.py",
     "tests/checker/test_b07_checker.py",
     "tests/cli/test_b09_cli.py",
     "tests/cli/test_b09_resume_bug.py",
