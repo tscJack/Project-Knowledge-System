@@ -675,12 +675,36 @@ def classify_git_failure(stderr: str, rc: int) -> tuple[str, str]:
 
 
 def git_clone(url: str, target: Path) -> tuple[int, str]:
-    """git clone -- <url> <target>（完整历史，跟随远端默认分支，不拉 submodule）。"""
+    """git clone -- <url> <target>（完整历史，跟随远端默认分支，不拉 submodule）。
+
+    Windows：通过 `git clone -c core.longpaths=true` 仅对本次 Clone 启用长路径
+    支持（不写全局 / 系统 Git 配置，不影响其他操作系统与其他仓库）。
+    """
+    cmd = ["git"]
+    if os.name == "nt":
+        cmd += ["-c", "core.longpaths=true"]
+    cmd += ["clone", "--", url, str(target)]
     r = subprocess.run(
-        ["git", "clone", "--", url, str(target)],
-        capture_output=True, shell=False, encoding="utf-8", errors="replace",
+        cmd, capture_output=True, shell=False, encoding="utf-8", errors="replace",
         timeout=3600)
+    if r.returncode == 0 and os.name == "nt" and (target / ".git").is_dir():
+        # 仅在本次 staging 仓库本地启用（写入 target/.git/config），
+        # 让后续 git status / checkout 也能识别 >260 字符路径；
+        # 不写全局 / 系统配置，不影响用户其他仓库与其他操作系统。
+        subprocess.run(
+            ["git", "-C", str(target), "config", "core.longpaths", "true"],
+            capture_output=True, shell=False, encoding="utf-8", errors="replace")
     return r.returncode, sanitize_git_output(r.stderr or "")
+
+
+def staging_root_for(workspace: Path, run_id: str) -> Path:
+    """隐藏 staging 根：Windows 上用最短目录名（wp）降低 MAX_PATH 风险。
+
+    形如 `<workspace>/.pks-init/staging/<短 run>/<repo_id>`；
+    run_id 保留前 12 位（仍足够区分本次 run，且完整 run_id 记在 state.json）。
+    """
+    folder = run_id[:12] if os.name == "nt" else run_id
+    return state_dir(workspace) / "staging" / folder
 
 
 def git_remote_url(repo: Path) -> Optional[str]:
@@ -1081,7 +1105,7 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
 
     # ---- preparing：创建 workspace 与 staging（确认已取得）----
     workspace.mkdir(parents=True, exist_ok=True)
-    staging_root = state_dir(workspace) / "staging" / state["run_id"]
+    staging_root = staging_root_for(workspace, state["run_id"])
     staging_root.mkdir(parents=True, exist_ok=True)
 
     # ---- staging reconciliation（BUG-B09-RESUME-001）：状态字段不单独作为权威 ----
@@ -1392,13 +1416,17 @@ def cleanup_run_state(workspace: Path, state: dict) -> None:
     if on_disk.get("run_id") != state["run_id"]:
         out("[提示] 磁盘状态 run_id 与本次执行不一致，保留 .pks-init（不删除）。")
         return
-    staging_root = sdir / "staging" / state["run_id"]
-    if staging_root.exists():
-        shutil.rmtree(staging_root, ignore_errors=True)
+    # 仅清理明确由本 run 创建的 staging：短 run 目录（Windows）+ 完整 run 目录（旧版）；
+    # 不递归删除 staging 父目录，避免误删其他 run / reconf 的临时内容
+    for staging_dir in {staging_root_for(workspace, state["run_id"]),
+                        sdir / "staging" / state["run_id"]}:
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
     staging_parent = sdir / "staging"
     if staging_parent.is_dir() and not any(staging_parent.iterdir()):
         staging_parent.rmdir()
-    # 只删除本 run 明确拥有的状态文件；备份（state.json.bak*）必须保留供用户核查
+    # 只删除本 run 明确拥有的状态文件；所有用户备份 / 历史备份 / 取证文件保留：
+    # state.json.bak*、*.bak、*backup*、*forensic* 等均不在白名单内，绝不删除。
     for f in sorted(sdir.iterdir()):
         if f.is_file() and (f.name == "state.json"
                             or f.name.startswith("state.json.tmp.")):
@@ -1902,7 +1930,10 @@ def cmd_reconfigure(args, interactive: bool, deps_missing: list[str]) -> int:
 
     # 逐个新增：验证 → staging clone → 放置 → 追加 config
     added: list[RepositorySpec] = []
-    staging_root = ws / STATE_DIRNAME / "staging" / ("reconf-" + uuid.uuid4().hex)
+    reconf_token = uuid.uuid4().hex
+    reconf_folder = ("rc-" + reconf_token[:10]) if os.name == "nt" \
+        else ("reconf-" + reconf_token)
+    staging_root = ws / STATE_DIRNAME / "staging" / reconf_folder
     staging_root.mkdir(parents=True, exist_ok=True)
     for s in to_add:
         target = ws / s.target_name

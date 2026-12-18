@@ -411,16 +411,26 @@ class TestAtomicState(unittest.TestCase):
         self.assertTrue(all("at" in t for t in data["transitions"]))
 
     def test_backup_preserved_on_success_cleanup(self):
-        """§11：成功后清理不得删除用户 state 备份（BUG-B09-RESUME-001 现场回归）。"""
+        """§11 / B09F-3：成功后清理不得删除任何用户备份 / 历史备份 / 取证文件。"""
         ws = self.tmp / "ws-clean"
         sdir = ws / pks.STATE_DIRNAME
         sdir.mkdir(parents=True)
         state = {"schema_version": 1, "run_id": "r-clean", "phase": "completed",
                  "repositories": [], "transitions": []}
         pks.save_state(ws, state)
-        (sdir / "state.json.bak-before-resume-fix").write_text("{}", encoding="utf-8")
+        backups = ["state.json.bak-before-resume-fix", "state.json.bak",
+                   "state.json.backup-2026-12-18", "state-forensic-2026-12-18.json",
+                   "notes.bak", "state.json.history.v1"]
+        for name in backups:
+            (sdir / name).write_text("{}", encoding="utf-8")
+        # 其他 run 的 staging 也保留（不属于本 run）
+        other = sdir / "staging" / "other-run-id"
+        other.mkdir(parents=True)
+        (other / "keep.txt").write_text("keep", encoding="utf-8")
         pks.cleanup_run_state(ws, state)
-        self.assertTrue((sdir / "state.json.bak-before-resume-fix").exists())
+        for name in backups:
+            self.assertTrue((sdir / name).exists(), name)
+        self.assertTrue((other / "keep.txt").exists())
         self.assertFalse(pks.state_file(ws).exists())
 
 
