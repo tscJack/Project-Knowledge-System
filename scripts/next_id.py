@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """最小 ID 创建辅助（供 B04–B06 的知识 / BUG / Feature 记录使用）。
 
-实现统一实施基线 §6.3：
+实现统一 ID 分配规则（运行时权威：agent-system/CORE-RULES.md §1.3；
+历史出处：统一实施基线 §6.3，仅追溯）：
   1. 从对应 Canonical Path 扫描现有记录的最大序号；
   2. 目标文件/目录采用独占创建（open "x" / mkdir exist_ok=False）；
   3. 发现冲突则重新扫描并尝试下一个序号；绝不覆盖；

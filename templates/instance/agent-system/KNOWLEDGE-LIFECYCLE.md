@@ -1,6 +1,6 @@
 # KNOWLEDGE-LIFECYCLE（知识生命周期入口）
 
-> 本文件是实例内知识生命周期行为的唯一入口；完整行为规范见功能设计 `PKS-FD-KNOW-001`（设计包 v0.6）。完整校验、演进和 Freshness 机制由 Batch 04 实现；本入口先行冻结核心门禁，防止各 Agent 自行发明知识流程。
+> 本文件是实例内知识生命周期行为的唯一入口，运行时规则以本文件与 knowledge 工具（`scripts/knowledge_check.py` 等）、`schemas/knowledge.schema.json` 为准；设计出处（功能设计 `PKS-FD-KNOW-001`，设计包 v0.6）仅作历史追溯，经 `docs/DESIGN-BASELINE.md` 定位，不构成运行时可定位文件。完整校验、演进和 Freshness 机制由 Batch 04 实现；本入口先行冻结核心门禁，防止各 Agent 自行发明知识流程。
 
 ## 1. 何时触发知识处置
 

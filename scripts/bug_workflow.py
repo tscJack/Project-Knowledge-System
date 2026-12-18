@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
 """BUG Workflow（L1 缺陷工作流）。
 
-实现 BUG Workflow 设计 v0.2 §3（分流准入）、§6（状态机）、§7（B-01～B-12）、
-§9（ACTIVE-BUGS 分区投影）：
+运行时规则依据（产品受管资产）：retrieval/TASK-ROUTING.md §2.1（bug-workflow
+执行入口与正式记录保障条款）、agent-system/CORE-RULES.md §1/§2（Canonical
+Path、分轴原则与验收四态）、schemas/bug.schema.json（记录机器契约）。历史
+设计出处（Bug Workflow 设计 v0.2）仅作追溯，不构成运行时依赖。实现范围
+（对应历史设计 §3/§6/§7/§9，仅追溯）：
   - intake：先判定是不是 Bug（未确认疑点/新需求/重构/文档 → 不建 BUG）；
   - create：已确认偏离才创建，ID 由 Canonical Path 扫描分配，feature_id 必须真实存在；
   - evidence：回归证据行（真实运行 Passed 才可用于 fixed；静态阅读只是静态证据）；

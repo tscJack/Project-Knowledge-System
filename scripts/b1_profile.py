@@ -73,7 +73,8 @@ def git_read(repo: Path, *args: str) -> str | None:
 def ev(kind: str, repo_id: str, path: str, note: str = "", locator: str = "") -> dict:
     """构造符合 project-profile.schema.json $defs/evidence 的证据对象。
 
-    path 为相对 Source Repository 根目录的路径（CANONICAL-PATH-MAP 规则 6）。
+    path 为相对 Source Repository 根目录的路径（相对路径规则见
+    agent-system/CORE-RULES.md §1 与 SOURCE-BASIS 历史出处：CANONICAL-PATH-MAP 规则 6）。
     """
     e: dict = {"kind": kind, "repository_id": repo_id, "path": path,
                "observed_at": today()}

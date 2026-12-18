@@ -2,7 +2,7 @@
 
 > 本文件是 Project PKS Instance 的通用执行边界，属于固定启动集。正文简体中文；机器字段、状态枚举、ID、路径和命令保持英文。语言规则见 `LANGUAGE-POLICY.md`；任务路由见 `retrieval/TASK-ROUTING.md`；上下文加载见 `CONTEXT-POLICY.md`。
 >
-> 权威顺序：产品 `PRODUCT-DECISIONS.md` > 跨领域实施基线 > 六份功能设计 > 对应 JSON Schema / 模板 / 验收用例。本文件只声明边界，不复制各工作流的详细规则。
+> 权威顺序：运行时规则以本文件与各工作流执行入口、JSON Schema、模板、Checker 和工具为准——Schema / 模板 / Checker 负责机器结构与自动化契约校验，语义规则以规则文件为权威，二者互补、不互替。设计来源（产品决策、跨领域实施基线、六份功能设计）属独立维护的历史设计包，经 `docs/DESIGN-BASELINE.md` 追溯，不作为运行时可定位文件。本文件只声明边界，不复制各工作流的详细规则。
 
 ## 1. 单一事实来源
 
