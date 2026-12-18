@@ -20,7 +20,8 @@ scripts/validate_instance.py、scripts/pks_check.py，不复制其核心业务�
 - 用户最终确认前不执行 pip 安装、远端探测、Clone、Git init 或任何写入；
 - 依赖只安装到产品仓库本地 .venv，不写全局环境、不改 PATH；
 - 所有外部命令使用参数数组且 shell=False；
-- URL 仅接受安全的 SSH / HTTPS 形式，拒绝 userinfo 与凭据参数；
+- URL 支持 http/https/ssh:// 与 SSH SCP（内网 IP/域名、自定义端口、多级 Group、
+  Host Alias、IPv6）；HTTP 需用户确认未加密风险；拒绝 userinfo 凭据与凭据参数；
 - 不覆盖任何已有目录 / 文件；运行状态只记录脱敏信息。
 """
 from __future__ import annotations
@@ -35,7 +36,6 @@ import re
 import shutil
 import subprocess
 import sys
-import urllib.parse
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -73,10 +73,6 @@ REQUIRED_PRODUCT_FILES = [
 ]
 
 REPO_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-SCP_URL_RE = re.compile(r"^([A-Za-z0-9._~-]+)@([A-Za-z0-9._-]+):(.+)$")
-CRED_QUERY_KEY_RE = re.compile(
-    r"^(token|access[_-]?token|api[_-]?key|apikey|secret|password|passwd|"
-    r"private[_-]?token|pat|auth|credential[s]?|key|session|sid|sig|sign)$", re.I)
 
 REPO_STATUS = ("planned", "validated", "cloning", "staged", "placed", "failed")
 RUN_PHASES = ("planned", "preparing", "cloning", "placing", "b0_running",
@@ -109,72 +105,49 @@ def err(*args) -> None:
 
 
 # ---------------------------------------------------------------- URL 校验与脱敏
+#
+# B09 增量修正：URL 语法解析/校验/脱敏/错误分类委托给独立模块 scripts/git_url.py
+# （支持 http / https / ssh:// / SSH SCP、内网 IP 与域名、自定义端口、多级 Group、
+# 反向代理子路径、URL 编码路径、SSH Host Alias、IPv6 标准形式、.git 可选）。
+# 本文件仅保留兼容包装与编排层专用逻辑。
+
+sys.path.insert(0, str(PRODUCT_ROOT / "scripts"))
+from git_url import (  # noqa: E402  标准库实现，无第三方依赖
+    classify_git_failure as _git_classify_failure,
+    redact_git_url,
+    validate_git_url_syntax as _git_validate_syntax,
+)
+
 
 def sanitize_url(url: str) -> str:
-    """防御性脱敏：去除 userinfo、query、fragment；scp 形式原样保留（不含凭据）。"""
-    url = (url or "").strip()
-    if "://" not in url:
-        return url
-    sp = urllib.parse.urlsplit(url)
-    netloc = sp.netloc
-    if "@" in netloc:
-        netloc = netloc.rsplit("@", 1)[1]
-    return urllib.parse.urlunsplit((sp.scheme, netloc, sp.path, "", ""))
+    """日志脱敏：去除 userinfo、疑似凭据查询参数与 fragment；SCP 形式原样保留。"""
+    return redact_git_url(url)
 
 
 def sanitize_git_output(text: str) -> str:
-    """子进程输出脱敏：抹掉嵌入凭据的 URL（防御性；输入校验已拒绝凭据 URL）。"""
-    return re.sub(r"(https?|ssh)://[^/@\s]+:[^@\s]+@", r"\1://***@", text or "")
+    """子进程输出脱敏：抹掉嵌入凭据 / userinfo 的 URL（防御性；输入校验已拒绝凭据 URL）。"""
+    text = re.sub(r"(https?|ssh)://[^/@\s]+:[^@\s]+@", r"\1://***@", text or "")
+    return re.sub(r"(https?|ssh)://[^/@\s]+@", r"\1://***@", text)
+
+
+def validate_git_url_detailed(raw: str) -> tuple[bool, str, str, dict]:
+    """第一层语法校验（无网络）。返回 (ok, 中文错误, clone_url, info)。
+
+    info 含 kind（http/https/ssh_uri/scp）与 insecure_http 标记。
+    第二层可达性/认证/仓库存在性由 execute_plan 用 git ls-remote --heads 验证。
+    """
+    ok, msg, info = _git_validate_syntax(raw)
+    if not ok:
+        return False, msg, "", {}
+    return True, "", info["clone_url"], {"kind": info.get("kind", ""),
+                                         "insecure_http": info.get("kind") == "http",
+                                         "warnings": info.get("warnings", [])}
 
 
 def validate_git_url(raw: str) -> tuple[bool, str, str]:
-    """校验 Git URL。返回 (ok, 中文错误说明, 脱敏后的 URL)。
-
-    规则（设计 §10 / 任务包 B09-C）：
-    - 允许：SCP 形式 SSH（git@host:path，user 为传输用户名而非密码）与 ssh://；
-    - 允许：HTTPS；拒绝 HTTPS 任何 userinfo；
-    - 拒绝：URL 查询参数携带疑似凭据、HTTP / file:// / git:// 等其他协议。
-    """
-    url = (raw or "").strip()
-    if not url:
-        return False, "Git URL 不能为空", ""
-    if any(c.isspace() for c in url):
-        return False, "Git URL 不能包含空白字符", ""
-    if "\x00" in url:
-        return False, "Git URL 含非法字符", ""
-
-    m = SCP_URL_RE.match(url)
-    if m:
-        path = m.group(3)
-        if "\\" in path:
-            return False, "SSH 路径不能包含反斜杠（疑似本地路径，请提供 Git URL）", ""
-        if path.startswith("-") or not re.match(r"^[\w./~+-]+$", path):
-            return False, "SSH 仓库路径含非法字符", ""
-        return True, "", url  # git@ 是传输用户名，不是凭据
-
-    sp = urllib.parse.urlsplit(url)
-    scheme = sp.scheme.lower()
-    if scheme == "https":
-        if not sp.netloc:
-            return False, "HTTPS URL 缺少主机名", ""
-        if "@" in sp.netloc:
-            return False, ("HTTPS URL 不允许携带 userinfo（用户名 / 密码 / PAT / Token）；"
-                           "请使用系统 Git 凭据管理器认证"), ""
-        for key in urllib.parse.parse_qs(sp.query):
-            if CRED_QUERY_KEY_RE.match(key):
-                return False, f"URL 查询参数疑似携带凭据（{key}=），已拒绝", ""
-        return True, "", sanitize_url(url)
-    if scheme == "ssh":
-        if not sp.hostname:
-            return False, "ssh:// URL 缺少主机名", ""
-        if "@" in sp.netloc and ":" in sp.netloc.rsplit("@", 1)[0]:
-            return False, "ssh:// URL 的 userinfo 不允许携带密码", ""
-        return True, "", sanitize_url(url)
-    if scheme in ("http", "git", "ftp", "ftps", "rsync"):
-        return False, f"不接受 {scheme}:// 协议；仅允许 SSH 与 HTTPS Git URL", ""
-    if scheme == "file":
-        return False, "不接受 file:// 本地地址；仅允许 SSH 与 HTTPS Git URL", ""
-    return False, "仅支持 SSH（git@host:path 或 ssh://）与 HTTPS Git URL", ""
+    """兼容包装：返回 (ok, 中文错误说明, 校验通过的 URL)。"""
+    ok, msg, clean, _info = validate_git_url_detailed(raw)
+    return ok, msg, clean
 
 
 # ---------------------------------------------------------------- slug / 项目 ID
@@ -280,6 +253,7 @@ class RepositorySpec:
     id: str
     clone_url: str          # 用户输入的 Git URL（已通过 validate_git_url 校验）
     target_name: str        # workspace 下最终目录名（首版固定 = id）
+    insecure_http: bool = False   # HTTP 传输未加密（向导已确认或参数模式 --yes 授权）
 
     def sanitized_url(self) -> str:
         return sanitize_url(self.clone_url)
@@ -545,6 +519,10 @@ def render_plan(plan: InitPlan, entry: str, entry_status: str,
     for r in plan.repositories:
         lines.append(f"    - {r.id:<10} {r.sanitized_url()}")
         lines.append(f"{'':>15}-> {plan.repo_final_dir(r)}")
+    http_repos = [r.id for r in plan.repositories if getattr(r, "insecure_http", False)]
+    if http_repos:
+        lines.append(f"  HTTP 警告   : {', '.join(http_repos)} 使用 HTTP 明文传输"
+                     "（内网 Git 服务可用；传输未加密，建议 SSH / HTTPS）")
     lines += [
         f"  Agent 入口 : AGENTS.md 策略={entry_status}"
         + (f"（--entry {entry}）" if entry else "（不传入口）"),
@@ -576,13 +554,26 @@ def ask_confirm(prompt: str = "确认继续？[y/N]: ") -> bool:
 
 # ---------------------------------------------------------------- Git 操作（参数数组，shell=False）
 
-def git_ls_remote(url: str) -> tuple[int, str, str]:
-    """git ls-remote --symref <url> HEAD；返回 (rc, stdout, 脱敏 stderr)。"""
-    r = subprocess.run(
-        ["git", "ls-remote", "--symref", url, "HEAD"],
-        capture_output=True, shell=False, encoding="utf-8", errors="replace",
-        timeout=180)
-    return r.returncode, r.stdout or "", sanitize_git_output(r.stderr or "")
+def git_ls_remote(url: str) -> tuple[int, str, str, bool]:
+    """第二层：git ls-remote --heads <url> 验证真实可达性（参数数组，shell=False）。
+
+    使用 --heads 而非 --symref HEAD：空仓库合法且可识别（rc=0、无输出），
+    不要求仓库必须已有分支。返回 (rc, stdout, 脱敏 stderr, timed_out)。
+    认证走系统 SSH Agent / ~/.ssh/config / Git Credential Manager，PKS 不收集凭据。
+    """
+    try:
+        r = subprocess.run(
+            ["git", "ls-remote", "--heads", url],
+            capture_output=True, shell=False, encoding="utf-8", errors="replace",
+            timeout=180)
+    except subprocess.TimeoutExpired:
+        return 124, "", "git ls-remote 超时（180 秒无响应）", True
+    return r.returncode, r.stdout or "", sanitize_git_output(r.stderr or ""), False
+
+
+def classify_git_failure(stderr: str, rc: int) -> tuple[str, str]:
+    """对 git 访问失败输出分类（DNS/连接/超时/认证/TLS/仓库不存在等），见 git_url 模块。"""
+    return _git_classify_failure(stderr, rc)
 
 
 def git_clone(url: str, target: Path) -> tuple[int, str]:
@@ -773,19 +764,32 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
     for rstate in pending_clone:
         spec = spec_by_id[rstate["id"]]
         if rstate["status"] == "planned":
-            rc, _so, se = git_ls_remote(spec.clone_url)
+            rc, _so, se, timed_out = git_ls_remote(spec.clone_url)
             if rc != 0:
+                if timed_out:
+                    code = "timeout"
+                    zh = "连接超时：git ls-remote 180 秒无响应"
+                else:
+                    code, zh = classify_git_failure(se, rc)
                 rstate["status"] = "failed"
                 rstate["last_error_code"] = rc
+                rstate["last_error_kind"] = code
                 state["phase"] = "paused"
-                state["last_error"] = f"ls-remote failed: {rstate['id']}"
+                state["last_error"] = f"ls-remote {code}: {rstate['id']}"
                 save_state(workspace, state)
                 out(f"[暂停] 远端验证失败：{rstate['id']} ← {spec.sanitized_url()}")
+                out(f"       原因分类：{zh}")
                 if se:
-                    out(f"       git 输出：{se.strip().splitlines()[-1] if se.strip() else ''}")
+                    out(f"       git 输出（已脱敏）："
+                        f"{se.strip().splitlines()[-1] if se.strip() else ''}")
                 out("       已保留运行状态；修复网络/凭据后运行："
                     "python pks.py init --resume")
                 return EXIT_PAUSED
+            if not _so.strip():
+                # 空仓库：合法情况，单独识别，不判为 URL 无效
+                rstate["note"] = "empty_repository"
+                out(f"[提示] {rstate['id']} 是空仓库（尚无分支）；将按空仓库接入，"
+                    "不影响后续 B0/B1。")
             rstate["status"] = "validated"
             save_state(workspace, state)
 
@@ -1101,7 +1105,7 @@ def collect_repos_from_args(args) -> list[RepositorySpec]:
     seen_urls: dict[str, str] = {}
 
     def add(rid: str, raw_url: str, *, interactive: bool) -> None:
-        ok, msg, clean = validate_git_url(raw_url)
+        ok, msg, clean, info = validate_git_url_detailed(raw_url)
         if not ok:
             raise SystemExitWithCode(EXIT_USAGE, f"[参数错误] 仓库 {rid}：{msg}")
         if rid in seen_ids:
@@ -1117,7 +1121,8 @@ def collect_repos_from_args(args) -> list[RepositorySpec]:
                 f"不得无提示重复注册（{rid}）")
         seen_ids[rid] = raw_url
         seen_urls[sanitized] = rid
-        specs.append(RepositorySpec(id=rid, clone_url=clean, target_name=rid))
+        specs.append(RepositorySpec(id=rid, clone_url=clean, target_name=rid,
+                                    insecure_http=bool(info.get("insecure_http"))))
 
     if args.backend:
         add("backend", args.backend, interactive=True)
@@ -1136,20 +1141,30 @@ def collect_repos_from_args(args) -> list[RepositorySpec]:
 
 
 def wizard_collect(args) -> None:
-    """交互向导：就地填充 args 的 backend/frontend/app/repo/project_* 字段。
+    """交互向导：就地填充 args 的 project_name/workspace/backend/frontend/app/repo 字段。
 
+    顺序（B09 增量修正）：先问项目名称，再显示 Workspace 默认路径（回车接受默认
+    或输入自定义绝对路径）——避免把项目中文名称误当作完整路径处理。
     普通流程不询问模型、Harness、Role、用途、生命周期或技术栈。
     """
     out("== PKS 项目初始化 ==")
     out("（直接回车接受 [方括号] 内默认值；两端都留空时需填写单仓库 / Monorepo 地址）")
     out("")
 
-    # Workspace：自动 = ~/Projects/<项目 slug>（slug 由仓库地址推导后确定）
+    # 1) 项目名称（纯名称，不是路径；中文名称合法，Project ID 会自动推导）
+    if not getattr(args, "project_name", None):
+        name_raw = ask_input("项目名称 [可留空，自动从 Workspace / 仓库名推导]: ").strip()
+        if name_raw:
+            args.project_name = name_raw
+
+    # 2) Workspace：回车接受默认（自动 = ~/Projects/<项目 slug>），或输入自定义绝对路径
     if not args.workspace:
         ws_raw = ask_input("Workspace 路径 [自动: ~/Projects/<项目名>]: ").strip()
-        args.workspace = ws_raw or None
+        if ws_raw:
+            args.workspace = ws_raw
+        # 回车 = 接受自动路径（保持 None，由 build_init_plan 按项目名推导）
 
-    # 仓库地址（即时语法校验，无效重问）；已通过命令行提供的参数不再重复询问
+    # 3) 仓库地址（即时语法校验，无效重问）；已通过命令行提供的参数不再重复询问
     if not args.backend:
         args.backend = ask_url("后端 Git 地址（可留空）: ")
     if not args.frontend:
@@ -1180,11 +1195,7 @@ def wizard_collect(args) -> None:
             continue
         args.repo.append(f"{rid.strip()}={url.strip()}")
 
-    # 项目名称与 ID：仅未提供时询问
-    if not getattr(args, "project_name", None):
-        name_raw = ask_input("项目名称 [自动从 Workspace / 仓库名推导]: ").strip()
-        if name_raw:
-            args.project_name = name_raw
+    # Project ID：仅未提供时询问（项目名称已在向导开头询问）
     if not getattr(args, "project_id", None):
         id_raw = ask_input("Project ID [自动生成，可留空]: ").strip()
         if id_raw:
@@ -1192,14 +1203,21 @@ def wizard_collect(args) -> None:
 
 
 def ask_url(prompt: str) -> str:
+    """向导收集 Git URL：语法无效时按分类重问；HTTP 需用户确认传输未加密风险。"""
     while True:
         raw = ask_input(prompt).strip()
         if not raw:
             return ""
-        ok, msg, clean = validate_git_url(raw)
-        if ok:
-            return clean
-        out(f"URL 无效：{msg}")
+        ok, msg, clean, info = validate_git_url_detailed(raw)
+        if not ok:
+            out(f"URL 无效：{msg}")
+            continue
+        if info.get("insecure_http"):
+            out("检测到 HTTP Git 地址。该地址可以用于内网 Git 服务，但传输未加密。"
+                "建议优先使用 SSH 或 HTTPS。是否继续使用此地址？")
+            if not ask_confirm("是否继续使用此地址？[y/N]: "):
+                continue
+        return clean
 
 
 def build_init_plan(args, interactive: bool) -> tuple[InitPlan, str]:
@@ -1221,25 +1239,28 @@ def build_init_plan(args, interactive: bool) -> tuple[InitPlan, str]:
             EXIT_USAGE,
             f"[参数错误] --project-id 必须匹配 slug 规则（小写字母/数字/连字符）：{explicit_id}")
 
-    # project id 推导：显式 > workspace 文件夹名 > 第一个仓库 URL 名
+    # 种子推导（B09 增量：项目名称优先，中文名称走稳定哈希后备，不误当作路径）：
+    #   显式项目名称 > 自定义 Workspace 文件夹名 > 第一个仓库 URL 名
     used_hash = False
+    if explicit_name:
+        seed_source = explicit_name
+    elif explicit_ws:
+        ws = Path(explicit_ws).expanduser()
+        seed_source = Path(ws).name or Path(ws).anchor
+    else:
+        seed_source = url_repo_name(specs[0].clone_url)
+
+    project_id, used_hash = make_project_id(seed_source)
+    if explicit_id:
+        project_id, used_hash = explicit_id, False
+
     if explicit_ws:
         ws = Path(explicit_ws).expanduser()
         ws_abs = str(Path(ws.absolute()))
-        seed_source = Path(ws).name or Path(ws).anchor
-        project_id, used_hash = make_project_id(explicit_id or seed_source)
-        if explicit_id:
-            project_id, used_hash = explicit_id, False
-        default_name = seed_source
     else:
-        seed_source = url_repo_name(specs[0].clone_url)
-        project_id, used_hash = make_project_id(explicit_id or seed_source)
-        if explicit_id:
-            project_id, used_hash = explicit_id, False
         ws_abs = str((Path.home() / "Projects" / project_id).absolute())
-        default_name = seed_source
 
-    project_name = explicit_name or default_name
+    project_name = explicit_name or seed_source
 
     plan = InitPlan(project_name=project_name, project_id=project_id,
                     workspace=ws_abs, instance_name=INSTANCE_NAME,

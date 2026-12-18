@@ -168,13 +168,19 @@ class TestURLValidation(B09TestBase):
         self.assertFalse(ok)
         self.assertIn("凭据", msg)
 
-    def test_http_and_other_schemes_rejected(self):
-        for url in ("http://github.com/org/repo.git",
-                    "git://github.com/org/repo.git",
+    def test_other_schemes_rejected(self):
+        # B09 增量：http:// 已受支持（内网 HTTP + 用户确认），不再整体拒绝；
+        # git:// 与 file:// 仍拒绝且给出明确原因（详细矩阵见 test_git_url.py）。
+        for url in ("git://github.com/org/repo.git",
                     "file:///tmp/repo.git",
                     "ftp://github.com/org/repo.git"):
-            ok, _, _ = pks.validate_git_url(url)
+            ok, msg, _ = pks.validate_git_url(url)
             self.assertFalse(ok, url)
+
+    def test_http_intranet_accepted(self):
+        ok, msg, clean = pks.validate_git_url("http://192.168.1.100/group/repo.git")
+        self.assertTrue(ok, msg)
+        self.assertEqual(clean, "http://192.168.1.100/group/repo.git")
 
     def test_local_path_rejected(self):
         for url in ("C:\\Users\\me\\repo", "C:/Users/me/repo",
@@ -361,12 +367,13 @@ class TestWizard(B09TestBase):
                                   project_id=None)
 
     def test_wizard_full_flow_backend_frontend(self):
+        # B09 增量：向导顺序改为 项目名称 → Workspace → 仓库地址 → 附加仓库 → ID
         answers = iter([
+            "",                                            # 项目名称（自动）
             "",                                            # Workspace（自动）
             "git@github.com:company/api.git",              # 后端
             "https://github.com/company/web.git",          # 前端
             "",                                            # 附加仓库结束
-            "",                                            # 项目名称（自动）
             "",                                            # Project ID（自动）
         ])
         with mock.patch.object(pks, "ask_input",
@@ -379,12 +386,12 @@ class TestWizard(B09TestBase):
 
     def test_wizard_app_required_when_both_empty(self):
         answers = iter([
+            "",                                        # 项目名称
             "",                                        # Workspace
             "",                                        # 后端（空）
             "",                                        # 前端（空）
             "git@github.com:company/mono.git",         # Monorepo（必填）
             "",                                        # 附加仓库结束
-            "",                                        # 名称
             "",                                        # ID
         ])
         with mock.patch.object(pks, "ask_input",
@@ -394,12 +401,13 @@ class TestWizard(B09TestBase):
         self.assertEqual(plan.project_id, "mono")
 
     def test_wizard_chinese_name_hash_fallback(self):
+        # 名称留空时 ID 从第一个仓库 URL 名推导（本例仓库名为中文 → 哈希后备）
         answers = iter([
+            "",                                        # 项目名称
             "",                                        # Workspace（自动）
             "git@github.com:company/智慧业务系统.git",  # 后端
             "",                                        # 前端
             "",                                        # 附加仓库
-            "",                                        # 名称
             "",                                        # ID
         ])
         with mock.patch.object(pks, "ask_input",
@@ -411,10 +419,13 @@ class TestWizard(B09TestBase):
 
     def test_wizard_invalid_url_re_asked(self):
         answers = iter([
+            "",                                        # 项目名称
             "",                                        # Workspace
             "https://u:p@bad.org/x.git",               # 首次非法
             "git@github.com:company/api.git",          # 重问后合法
-            "", "", "", "",
+            "",                                        # 前端
+            "",                                        # 附加仓库
+            "",                                        # ID
         ])
         with mock.patch.object(pks, "ask_input",
                                side_effect=lambda *a, **k: next(answers)):

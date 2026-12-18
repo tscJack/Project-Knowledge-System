@@ -285,7 +285,7 @@ python scripts/pks_check.py product
 python pks.py init
 ```
 
-简体中文向导依次收集：Workspace 路径（可回车自动取 `~/Projects/<项目名>`）、后端 Git 地址（可留空）、前端 Git 地址（可留空）、两端都留空时的单仓库 / Monorepo Git 地址、可选附加仓库（`id=url`）、项目名称与 Project ID（可全部回车自动推导）。确认初始化计划后，CLI 自动完成：
+简体中文向导依次收集：项目名称（先问名称，避免与路径混淆）、Workspace 路径（回车自动取 `~/Projects/<项目名>`，或输入自定义绝对路径）、后端 Git 地址（可留空）、前端 Git 地址（可留空）、两端都留空时的单仓库 / Monorepo Git 地址、可选附加仓库（`id=url`）、Project ID（可全部回车自动推导）。确认初始化计划后，CLI 自动完成：
 
 1. `git ls-remote` 验证所有远端可达；
 2. Clone 到 Workspace 内隐藏 staging 目录，全部成功后移动到 `backend/`、`frontend/`、`app/` 或 `<id>/` 最终目录；
@@ -295,7 +295,9 @@ python pks.py init
 
 成功时显示 `ready_for_first_task` 与目录布局；随后在 Workspace 中打开受支持的 Agent，直接描述第一个真实任务即可（不需要手工执行 B0/B1/B2 命令）。
 
-**安全约定（向导自动遵守）：** 计划确认前不访问网络、不安装依赖、不写入任何文件；仅接受 SSH / HTTPS Git URL（拒绝 URL 内嵌密码 / PAT / Token）；不覆盖任何已有目录和文件；不自动安装源码依赖、不运行 Build/Test、不迁移数据库；日志与运行状态脱敏。
+**安全约定（向导自动遵守）：** 计划确认前不访问网络、不安装依赖、不写入任何文件；支持 HTTP / HTTPS / SSH（`ssh://` 与 `git@host:path`，含 Host Alias、自定义端口、多级 Group、内网 IP / 域名、IPv6 标准形式，`.git` 后缀可选）——检测到 HTTP 时提示传输未加密并需用户明确确认；URL 内嵌密码 / PAT / Token 一律拒绝（认证走系统 SSH Key / SSH Agent / Git Credential Manager）；保持默认 TLS 证书校验（企业 CA 请导入系统信任，不提供全局关闭 sslVerify 的选项）；`git://` 明文协议默认不支持并给出明确原因；不覆盖任何已有目录和文件；不自动安装源码依赖、不运行 Build/Test、不迁移数据库；日志与运行状态脱敏。
+
+**错误分类（不与"URL 无效"混为一谈）：** URL 格式错误、DNS 解析失败、连接被拒绝 / 超时、认证失败、TLS 证书错误、仓库不存在或无权限、空仓库由语法校验与 `git ls-remote --heads` 分层区分；空仓库属合法情况（无分支也能完成接入）；认证失败等访问类错误会给出对应中文修复建议，不会提示"URL 无效"。
 
 **失败与恢复：** 任一仓库验证或 Clone 失败时初始化暂停，已成功的仓库与运行状态保留在 `<workspace>/.pks-init/state.json`；修复网络或凭据后运行 `python pks.py init --resume` 从断点继续（已放置仓库不重复 Clone，B0/B1 已完成阶段不重复执行）。`--resume` 会校验 run_id、计划 hash 与各仓库 Git Root / remote；与原计划不一致时暂停并要求重新确认。
 

@@ -32,9 +32,36 @@
 
 - 至少提供一个仓库（`--backend` / `--frontend` / `--app` / `--repo`）；
 - 仓库 ID 不得重复；相同 Git URL 不得无提示重复注册；
-- 默认完整历史 Clone，跟随远端默认分支；首版不提供每仓库分支参数；
+- 默认完整历史 Clone，跟随远端默认分支；空仓库合法（无分支亦可完成接入）；
 - 普通流程不询问模型、Harness、Role、用途、生命周期或技术栈；
 - 非交互模式缺少任一要素时返回参数错误（退出码 2）。
+
+### 2.1 支持的 Git URL 格式（三层验证的第一层）
+
+| 形式 | 示例 | 说明 |
+|---|---|---|
+| HTTP | `http://192.168.1.100/group/repo.git`、`http://10.10.10.20:8080/group/repo.git`、`http://gitlab.intranet/gitlab/group/subgroup/repo.git` | 内网 Git 服务可用；传输未加密，向导会提示并要求确认（参数模式由 `--yes` 授权） |
+| HTTPS | `https://gitlab.company.com/group/subgroup/repo.git`、`https://gitlab.company.com:8443/...` | 保持默认 TLS 证书校验；企业自签名 CA 请导入系统信任，不支持全局关闭 sslVerify |
+| SSH URI | `ssh://git@host/group/repo.git`、`ssh://git@host:2222/...` | 复用系统 SSH Key / SSH Agent / `~/.ssh/config` |
+| SSH SCP | `git@host:group/repo.git`、`git@192.168.1.100:group/repo.git`、`alias:group/repo.git` | Host Alias 可省略 user@；IPv6 请使用 `ssh://` 标准形式 |
+
+附加规则：`.git` 后缀可选；任意层级 Group / 反向代理子路径均可；合法 URL 编码路径原样保留（不改写、不转大小写）；不限制 Git 服务品牌；`git://` 明文协议默认不支持并给出明确原因；`file://` 与本地路径不是 Git URL（本地已有仓库请直接用 `b0_install.py --repo id=本地路径`）。
+
+### 2.2 访问错误分类（三层验证的第二层）
+
+语法校验通过后，用 `git ls-remote --heads <url>`（参数数组、shell=False、180 秒超时）验证真实可达性，失败时按 git 输出分类并以中文说明原因，不与"URL 无效"混为一谈：
+
+| 错误类别 | 典型原因 / 建议 |
+|---|---|
+| `dns_failure` | 无法解析主机名：检查内网 DNS / VPN / 代理 |
+| `timeout` | 连接超时：检查网络可达性、防火墙 |
+| `connection_refused` | 端口未开放或服务未监听 |
+| `tls_error` | TLS 证书校验失败：导入企业 CA（不关闭 sslVerify） |
+| `auth_failure` | 认证失败：检查凭据管理器 / SSH Key / Token 权限 |
+| `ssh_host_key` | 首次连接请在终端确认 known_hosts |
+| `ssh_connect` | SSH 连接中断：检查 SSH 服务与端口 |
+| `repo_not_found` | 仓库不存在或无权限（部分服务对无权限仓库同样返回不存在） |
+| 空仓库 | rc=0 且无分支输出：合法情况，单独提示后正常接入 |
 
 ## 3. 退出码
 
@@ -127,7 +154,7 @@ python pks.py doctor
 
 1. 确认前不执行 pip 安装、远端探测、Clone、Git init 或任何写入；`--dry-run` 完全无副作用。
 2. 所有外部命令使用参数数组调用（`shell=False`），不拼接用户输入。
-3. 仅接受 SSH（`git@host:path` / `ssh://`）与 HTTPS Git URL；拒绝 HTTP / `file://` / 其他协议；拒绝 HTTPS userinfo 与疑似凭据的查询参数；SSH 的 `git@` 是传输用户名，不视为凭据。
+3. 接受 HTTP / HTTPS / SSH（`git@host:path`、`ssh://`、Host Alias）Git URL；HTTP 仅用于内网并需用户明确确认传输未加密；拒绝 `git://`（明文无认证，默认不支持）、`file://` 与其他协议；URL 内嵌密码 / Token（userinfo）、疑似凭据查询参数一律拒绝；SSH 的 `git@` 是传输用户名，不视为凭据；保持默认 TLS 证书校验，不支持全局关闭 sslVerify。
 4. 不读取 `.env`、私钥、凭据文件内容；不收集、不保存 Git 凭据（复用系统 SSH Agent / Git Credential Manager）。
 5. Workspace 不得位于 PKS 产品仓库或任何源码 Git Root 内（含 Workspace 尚不存在时沿最近存在祖先向上检查）。
 6. Project PKS Instance 与所有源码仓库是同 Workspace 下彼此独立的 sibling 目录；不覆盖任何已有目录 / 文件。
