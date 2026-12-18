@@ -523,8 +523,8 @@ class TestE2EExecute(B09TestBase):
         self.assertIsNotNone(state_on_disk)
         self.assertEqual(state_on_disk["phase"], "paused")
         by_id = {r["id"]: r for r in state_on_disk["repositories"]}
-        self.assertEqual(by_id["backend"]["status"], "validated")
-        self.assertEqual(by_id["frontend"]["status"], "failed")
+        self.assertIn(by_id["backend"]["status"], ("validated", "remote_verified"))
+        self.assertIn(by_id["frontend"]["status"], ("failed", "clone_failed"))
         self.assertFalse((ws / pks.INSTANCE_NAME).exists(), "B0 不应在 Clone 失败后运行")
 
     def test_resume_semantics_skip_placed_and_reuse_state(self):

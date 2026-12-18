@@ -80,6 +80,7 @@
     "tests/bug/test_b05_bug_workflow.py",
     "tests/checker/test_b07_checker.py",
     "tests/cli/test_b09_cli.py",
+    "tests/cli/test_b09_resume_bug.py",
     "tests/cli/test_b09c_paths.py",
     "tests/cli/test_git_url.py",
     "tests/config.example.yaml",

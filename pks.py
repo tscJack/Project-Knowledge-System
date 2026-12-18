@@ -36,6 +36,7 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.parse
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -74,7 +75,15 @@ REQUIRED_PRODUCT_FILES = [
 
 REPO_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
-REPO_STATUS = ("planned", "validated", "cloning", "staged", "placed", "failed")
+REPO_STATUS = (
+    # 旧字段（兼容未完成的旧运行状态）
+    "planned", "validated", "cloning", "staged", "placed", "failed",
+    # BUG-B09-RESUME-001：细分真实阶段（Git 对象 / Checkout / 放置 / 失败原因）
+    "remote_verified", "clone_started", "clone_failed",
+    "checkout_incomplete", "checkout_ready", "placement_started",
+)
+CHECKOUT_READY = "checkout_ready"
+UNPLACED_STATUSES = set(REPO_STATUS) - {"placed"}
 RUN_PHASES = ("planned", "preparing", "cloning", "placing", "b0_running",
               "b1_running", "validating", "completed", "paused", "blocked", "failed")
 
@@ -336,11 +345,45 @@ def load_state(workspace: Path) -> Optional[dict]:
 
 
 def save_state(workspace: Path, state: dict) -> None:
+    """原子持久化运行状态：临时文件 → 完整 JSON 校验 → replace（§9）。
+
+    失败时不写正式 state.json；临时文件保留供诊断，不写入 Git 凭据。
+    """
     state["updated_at"] = now_iso()
     p = state_file(workspace)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n",
-                 encoding="utf-8")
+    payload = json.dumps(state, ensure_ascii=False, indent=2) + "\n"
+    json.loads(payload)  # 写入前完整校验
+    tmp = p.parent / f".state.json.tmp.{uuid.uuid4().hex}"
+    try:
+        tmp.write_text(payload, encoding="utf-8")
+        json.loads(tmp.read_text(encoding="utf-8"))  # 落盘后回读校验
+        os.replace(tmp, p)
+    finally:
+        if tmp.exists():
+            tmp.unlink(missing_ok=True)
+
+
+def transition(workspace: Path, state: dict, phase: str,
+               note: str = "") -> None:
+    """阶段转换：记录时间 + 阶段（不写凭据），并原子持久化。"""
+    state["phase"] = phase
+    entries = state.setdefault("transitions", [])
+    entries.append({"at": now_iso(), "phase": phase,
+                    "note": sanitize_git_output(note)[:300]})
+    save_state(workspace, state)
+
+
+def set_repo_status(workspace: Path, state: dict, rid: str, status: str,
+                    **fields) -> None:
+    """仓库状态转换：单处写入状态与附加事实，原子持久化 + 时间记录。"""
+    rs = repo_state(state, rid)
+    rs["status"] = status
+    for key, value in fields.items():
+        rs[key] = value
+    entries = state.setdefault("transitions", [])
+    entries.append({"at": now_iso(), "repository": rid, "status": status})
+    save_state(workspace, state)
 
 
 def new_state(plan: InitPlan, entry_status: str) -> dict:
@@ -514,8 +557,16 @@ def precheck_resume_paths(plan: InitPlan, state: dict) -> list[str]:
         b0 = ((boot or {}).get("bootstrap", {}).get("stages", {})
               .get("B0", {}).get("status")) if boot else None
         if b0 is None and not (inst / ".pks").exists():
-            errors.append(
-                f"实例目录已存在但不含 PKS 结构（不自动接管）：{inst}")
+            # BUG-B09-RESUME-001：部分完成的 B0（git init + 模板，无 config/state）
+            # 是合法的恢复现场；仅当模板与产品模板无冲突时允许继续，B0 负责补齐。
+            from b0_install import check_partial_instance  # 延迟导入
+            partial, conflicts, _missing = check_partial_instance(inst)
+            if not partial or conflicts:
+                errors.append(
+                    f"实例目录已存在但不含 PKS 结构或模板有冲突（不自动接管）：{inst}"
+                    + ("；冲突：" + ", ".join(conflicts) if conflicts else ""))
+            else:
+                out(f"[恢复] 检测到部分完成的 B0 实例（模板无冲突）：{inst}")
     return errors
 
 
@@ -641,6 +692,209 @@ def git_remote_url(repo: Path) -> Optional[str]:
 
 def has_gitmodules(repo: Path) -> bool:
     return (repo / ".gitmodules").exists()
+
+
+# ---------------------------------------------------------------- Resume：staging 状态探测与放置门禁
+
+def normalize_remote_for_compare(url: str) -> str:
+    """远端地址规范化（仅用于比较）：脱敏 + 去空白/尾部斜杠；保留路径大小写。
+
+    规范化规则：scheme/host 转小写、默认端口省略、SCP 形式保持原样；
+    不做路径大小写转换（Git 路径可能区分大小写）。
+    """
+    value = sanitize_url((url or "").strip())
+    if "://" in value:
+        sp = urllib.parse.urlsplit(value)
+        host = (sp.hostname or "").lower()
+        scheme = sp.scheme.lower()
+        try:
+            port = sp.port
+        except ValueError:
+            port = None
+        netloc = host
+        if port and not ((scheme == "http" and port == 80)
+                         or (scheme == "https" and port == 443)
+                         or (scheme == "ssh" and port == 22)):
+            netloc = f"{host}:{port}"
+        return urllib.parse.urlunsplit((scheme, netloc, sp.path.rstrip("/"), "", ""))
+    return value.rstrip("/")
+
+
+def git_head(repo: Path) -> Optional[str]:
+    r = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "--verify", "HEAD"],
+        capture_output=True, shell=False, encoding="utf-8", errors="replace")
+    value = (r.stdout or "").strip() if r.returncode == 0 else ""
+    return value if re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", value) else None
+
+
+def git_tracked_count(repo: Path) -> int:
+    r = subprocess.run(
+        ["git", "-C", str(repo), "ls-files"],
+        capture_output=True, shell=False, encoding="utf-8", errors="replace")
+    return len([line for line in (r.stdout or "").splitlines() if line.strip()])
+
+
+def git_operation_in_progress(repo: Path) -> list[str]:
+    git_dir = repo / ".git"
+    markers = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG",
+               "rebase-apply", "rebase-merge", "sequencer")
+    return [m for m in markers if (git_dir / m).exists()]
+
+
+def probe_staging(rstate: dict, planned_remote: str, final: Path,
+                  empty_ok: bool = False) -> dict:
+    """基于真实文件系统与 Git 状态探测 staging（BUG-B09-RESUME-001 §4）。
+
+    返回 {"status", "detail", "head", "tracked", "remote"}；status ∈
+    checkout_ready / checkout_incomplete / repository_corrupt /
+    remote_mismatch / placement_conflict / no_staging。
+    """
+    staging_raw = rstate.get("staging_path")
+    staging = Path(staging_raw) if staging_raw else None
+    base = {"status": "no_staging", "detail": "未记录 staging 路径",
+            "head": None, "tracked": 0, "remote": None}
+    if staging is None or not staging.is_dir():
+        return base
+
+    root = git_root_of(staging)
+    if root is None or not same_path(root, staging):
+        return {**base, "status": "repository_corrupt",
+                "detail": f"staging Git Root 不合法：{root}"}
+
+    # staging 不得落入其他业务 Git 仓库（ ancestor .git 检查 ）
+    ancestor = next((p for p in staging.parents if (p / ".git").exists()), None)
+    if ancestor is not None and not same_path(ancestor, staging):
+        return {**base, "status": "repository_corrupt",
+                "detail": f"staging 位于其他 Git 仓库内部：{ancestor}"}
+
+    # HEAD / Git 对象完整性优先于远端比较：仅有 .git 的空 staging 属 checkout 未完成，
+    # 不得因缺少 origin 被误判为 remote_mismatch（BUG-B09-RESUME-001 §4）。
+    # 例外：原计划明确记录的空仓库（B09a 合法场景）无 HEAD / tracked files。
+    head = git_head(staging)
+    if head is None:
+        if empty_ok:
+            r = subprocess.run(
+                ["git", "-C", str(staging), "status", "--porcelain"],
+                capture_output=True, shell=False, encoding="utf-8", errors="replace")
+            if r.returncode == 0 and not (r.stdout or "").strip() \
+                    and not git_operation_in_progress(staging):
+                return {"status": "checkout_ready",
+                        "detail": "空仓库 staging 已就绪（无 HEAD / tracked files，"
+                                  "符合原计划的空仓库标记）",
+                        "head": None, "tracked": 0, "remote": git_remote_url(staging)}
+        return {**base, "status": "checkout_incomplete",
+                "detail": "staging 无有效 HEAD（Git 对象可能未下载完成）",
+                "remote": git_remote_url(staging)}
+
+    remote = git_remote_url(staging)
+    if remote is None or normalize_remote_for_compare(remote) != \
+            normalize_remote_for_compare(planned_remote):
+        return {**base, "status": "remote_mismatch",
+                "detail": "staging origin 与原计划不匹配（已脱敏）",
+                "head": head}
+
+    # 目标目录冲突 / 非法嵌套：final 已存在，或 final 与 staging 互相包含
+    final_abs = final.resolve() if final.exists() else Path(final.absolute())
+    if final.exists() or is_within(final_abs, staging) or is_within(staging, final_abs):
+        return {**base, "status": "placement_conflict",
+                "detail": f"目标已存在或与 staging 非法嵌套：{final_abs}",
+                "head": head, "remote": remote}
+
+    ops = git_operation_in_progress(staging)
+    if ops:
+        return {**base, "status": "checkout_incomplete",
+                "detail": f"存在未完成的 Git 操作：{', '.join(ops)}",
+                "head": head, "remote": remote}
+
+    tracked = git_tracked_count(staging)
+    if tracked == 0:
+        return {**base, "status": "checkout_incomplete",
+                "detail": "staging 无 tracked files（不能把仅有 .git 判定为 Clone 完成）",
+                "head": head, "remote": remote}
+
+    r = subprocess.run(
+        ["git", "-C", str(staging), "status", "--porcelain"],
+        capture_output=True, shell=False, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        return {**base, "status": "repository_corrupt",
+                "detail": "git status 无法执行", "head": head,
+                "tracked": tracked, "remote": remote}
+    if (r.stdout or "").strip():
+        return {**base, "status": "checkout_incomplete",
+                "detail": "staging 工作区不干净（git status --porcelain 非空）",
+                "head": head, "tracked": tracked, "remote": remote}
+
+    return {"status": "checkout_ready",
+            "detail": f"staging 已恢复：HEAD={head[:12]}，tracked={tracked}，"
+                      "工作区 clean",
+            "head": head, "tracked": tracked, "remote": remote}
+
+
+def place_staging(plan: InitPlan, rstate: dict, spec: RepositorySpec,
+                  workspace: Path) -> tuple[bool, str]:
+    """把 checkout_ready 的 staging 安全放置到最终目录（不覆盖、放置后校验）。"""
+    staging = Path(rstate["staging_path"])
+    final = plan.repo_final_dir(spec).resolve()
+    if final.exists():
+        return False, f"目标目录已存在，拒绝覆盖：{final}"
+    if is_within(final, staging) or is_within(staging, final):
+        return False, f"staging 与最终目录非法嵌套：{staging} / {final}"
+    try:
+        shutil.move(str(staging), str(final))
+    except Exception as e:  # noqa: BLE001
+        return False, f"目录迁移失败（staging 保留）：{e.__class__.__name__}: {e}"
+    root = git_root_of(final)
+    head = git_head(final)
+    empty_repo = rstate.get("note") == "empty_repository"
+    remote = git_remote_url(final)
+    if root is None or not same_path(root, final) or \
+            (head is None and not empty_repo) or remote is None or \
+            normalize_remote_for_compare(remote) != \
+            normalize_remote_for_compare(spec.clone_url):
+        return False, (f"放置后校验失败（Git Root / HEAD / origin）：{final}；"
+                       "staging 已移动，未写成功状态，请人工核实")
+    return True, f"placed: {final}"
+
+
+def b0_placement_gate(plan: InitPlan, state: dict) -> list[str]:
+    """B0 硬门禁（§7）：任何必需仓库未真正放置 → 阻断，绝不调用 B0。"""
+    errors: list[str] = []
+    inst = plan.instance_dir().resolve()
+    for rstate in state["repositories"]:
+        rid = rstate["id"]
+        spec = next(r for r in plan.repositories if r.id == rid)
+        if rstate.get("status") not in ("placed",):
+            errors.append(f"仓库 {rid} 状态为 {rstate.get('status')}（非 placed）")
+            continue
+        final_raw = rstate.get("final_path")
+        final = Path(final_raw).resolve() if final_raw else None
+        if final is None or not final.is_dir():
+            errors.append(f"仓库 {rid} final_path 不存在：{final_raw}")
+            continue
+        expected = plan.repo_final_dir(spec).resolve()
+        if not same_path(final, expected):
+            errors.append(f"仓库 {rid} 最终目录与计划不符：{final} != {expected}")
+            continue
+        root = git_root_of(final)
+        if root is None or not same_path(root, final):
+            errors.append(f"仓库 {rid} Git Root 不合法：{root}")
+        empty_repo = rstate.get("note") == "empty_repository"
+        if git_head(final) is None and not empty_repo:
+            errors.append(f"仓库 {rid} HEAD 缺失（可能是空 staging 目录）")
+        remote = git_remote_url(final)
+        if remote is None or normalize_remote_for_compare(remote) != \
+                normalize_remote_for_compare(spec.clone_url):
+            errors.append(f"仓库 {rid} origin 与原计划不匹配")
+        if git_tracked_count(final) == 0 and not empty_repo:
+            errors.append(f"仓库 {rid} 没有 tracked files（不是有效源码仓库）")
+        staging_raw = rstate.get("staging_path")
+        if staging_raw and (is_within(final, Path(staging_raw))
+                            or is_within(Path(staging_raw), final)):
+            errors.append(f"仓库 {rid} 仍处于 staging 非法嵌套关系中")
+        if is_within(final, inst) or is_within(inst, final):
+            errors.append(f"仓库 {rid} 与 PKS Instance 非法嵌套")
+    return errors
 
 
 # ---------------------------------------------------------------- B0 / B1 编排（复用现有脚本）
@@ -809,8 +1063,7 @@ def final_verification(plan: InitPlan,
 # ---------------------------------------------------------------- 执行管线
 
 def update_phase(workspace: Path, state: dict, phase: str) -> None:
-    state["phase"] = phase
-    save_state(workspace, state)
+    transition(workspace, state, phase)
 
 
 def repo_state(state: dict, rid: str) -> dict:
@@ -831,115 +1084,142 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
     staging_root = state_dir(workspace) / "staging" / state["run_id"]
     staging_root.mkdir(parents=True, exist_ok=True)
 
-    # ---- cloning：先全部远端验证，再逐个 Clone ----
+    # ---- staging reconciliation（BUG-B09-RESUME-001）：状态字段不单独作为权威 ----
     update_phase(workspace, state, "cloning")
-    pending_clone = [r for r in state["repositories"]
-                     if r["status"] in ("planned", "validated", "failed")]
     spec_by_id = {r.id: r for r in plan.repositories}
 
-    for rstate in pending_clone:
-        spec = spec_by_id[rstate["id"]]
-        if rstate["status"] == "planned":
-            rc, _so, se, timed_out = git_ls_remote(spec.clone_url)
-            if rc != 0:
-                if timed_out:
-                    code = "timeout"
-                    zh = "连接超时：git ls-remote 180 秒无响应"
-                else:
-                    code, zh = classify_git_failure(se, rc)
-                rstate["status"] = "failed"
-                rstate["last_error_code"] = rc
-                rstate["last_error_kind"] = code
-                state["phase"] = "paused"
-                state["last_error"] = f"ls-remote {code}: {rstate['id']}"
-                save_state(workspace, state)
-                out(f"[暂停] 远端验证失败：{rstate['id']} ← {spec.sanitized_url()}")
-                out(f"       原因分类：{zh}")
-                if se:
-                    out(f"       git 输出（已脱敏）："
-                        f"{se.strip().splitlines()[-1] if se.strip() else ''}")
-                out("       已保留运行状态；修复网络/凭据后运行："
-                    "python pks.py init --resume")
-                return EXIT_PAUSED
-            if not _so.strip():
-                # 空仓库：合法情况，单独识别，不判为 URL 无效
-                rstate["note"] = "empty_repository"
-                out(f"[提示] {rstate['id']} 是空仓库（尚无分支）；将按空仓库接入，"
-                    "不影响后续 B0/B1。")
-            rstate["status"] = "validated"
-            save_state(workspace, state)
-
     for rstate in state["repositories"]:
-        if rstate["status"] != "validated":
+        if rstate.get("status") == "placed":
+            continue
+        spec = spec_by_id[rstate["id"]]
+        probe = probe_staging(rstate, spec.clone_url,
+                              plan.repo_final_dir(spec),
+                              empty_ok=rstate.get("note") == "empty_repository")
+        kind = probe["status"]
+        if kind == "no_staging":
+            continue
+        if kind == "checkout_ready":
+            set_repo_status(workspace, state, rstate["id"], "checkout_ready",
+                            head=probe["head"], tracked_files=probe["tracked"],
+                            last_error_code=None, last_error_kind=None)
+            out(f"[恢复] 检测到已恢复的 staging：{rstate['id']}"
+                f"（{probe['detail']}）；不重复 Clone，直接进入放置。")
+            continue
+        # 其余分类一律不允许 Clone 覆盖；先保全现场并暂停 / 阻断
+        set_repo_status(workspace, state, rstate["id"], kind,
+                        last_error_kind=kind)
+        state["last_error"] = f"{rstate['id']}: {probe['detail']}"
+        rc_code = EXIT_BLOCKED if kind in ("repository_corrupt",
+                                            "remote_mismatch",
+                                            "placement_conflict") else EXIT_PAUSED
+        transition(workspace, state, "blocked" if rc_code == EXIT_BLOCKED
+                   else "paused", f"{kind}: {rstate['id']}")
+        out(f"[{'阻断' if rc_code == EXIT_BLOCKED else '暂停'}] "
+            f"仓库 {rstate['id']} staging 探测={kind}：{probe['detail']}")
+        out("       未执行 Clone / 放置 / B0；现场已保留，修复后运行 "
+            "python pks.py init --resume")
+        return rc_code
+
+    # ---- 远端验证：仅仍未验证的仓库（checkout_ready 不再访问网络）----
+    for rstate in state["repositories"]:
+        if rstate.get("status") not in ("planned", "validated", "failed",
+                                        "clone_failed"):
+            continue
+        spec = spec_by_id[rstate["id"]]
+        rc, _so, se, timed_out = git_ls_remote(spec.clone_url)
+        if rc != 0:
+            if timed_out:
+                code = "timeout"
+                zh = "连接超时：git ls-remote 180 秒无响应"
+            else:
+                code, zh = classify_git_failure(se, rc)
+            set_repo_status(workspace, state, rstate["id"], "clone_failed",
+                            last_error_code=rc, last_error_kind=code)
+            transition(workspace, state, "paused", f"ls-remote {code}: {rstate['id']}")
+            state["last_error"] = f"ls-remote {code}: {rstate['id']}"
+            out(f"[暂停] 远端验证失败：{rstate['id']} ← {spec.sanitized_url()}")
+            out(f"       原因分类：{zh}")
+            if se:
+                out(f"       git 输出（已脱敏）："
+                    f"{se.strip().splitlines()[-1] if se.strip() else ''}")
+            out("       已保留运行状态；修复网络/凭据后运行：python pks.py init --resume")
+            return EXIT_PAUSED
+        if not _so.strip():
+            rstate["note"] = "empty_repository"
+            out(f"[提示] {rstate['id']} 是空仓库（尚无分支）；将按空仓库接入，"
+                "不影响后续 B0/B1。")
+        set_repo_status(workspace, state, rstate["id"], "remote_verified")
+
+    # ---- Clone：仅 remote_verified / validated（staging 不存在）----
+    for rstate in state["repositories"]:
+        if rstate.get("status") not in ("remote_verified", "validated"):
             continue
         spec = spec_by_id[rstate["id"]]
         staging = staging_root / rstate["id"]
-        rstate["status"] = "cloning"
-        rstate["staging_path"] = str(staging)
-        save_state(workspace, state)
+        set_repo_status(workspace, state, rstate["id"], "clone_started",
+                        staging_path=str(staging))
         rc, se = git_clone(spec.clone_url, staging)
         if rc != 0:
-            rstate["status"] = "failed"
-            rstate["last_error_code"] = rc
-            state["phase"] = "paused"
-            state["last_error"] = f"clone failed: {rstate['id']}"
-            save_state(workspace, state)
+            set_repo_status(workspace, state, rstate["id"], "clone_failed",
+                            last_error_code=rc)
+            transition(workspace, state, "paused", f"clone failed: {rstate['id']}")
             out(f"[暂停] Clone 失败：{rstate['id']}（退出码 {rc}）")
             if se:
-                out(f"       git 输出：{se.strip().splitlines()[-1] if se.strip() else ''}")
-            out("       已 staging 的仓库与运行状态均已保留；修复后运行："
-                "python pks.py init --resume")
+                out(f"       git 输出（已脱敏）："
+                    f"{se.strip().splitlines()[-1] if se.strip() else ''}")
+            out("       staging 与运行状态均已保留；修复后运行 python pks.py init --resume")
             return EXIT_PAUSED
-        root = git_root_of(staging)
-        if root is None or not same_path(root, staging):
-            rstate["status"] = "failed"
-            state["phase"] = "paused"
-            state["last_error"] = f"staged git root mismatch: {rstate['id']}"
-            save_state(workspace, state)
-            out(f"[暂停] staging Git Root 校验失败：{rstate['id']}")
-            return EXIT_PAUSED
-        remote = git_remote_url(staging)
-        if remote is None or sanitize_url(remote) != spec.sanitized_url():
-            rstate["status"] = "failed"
-            state["phase"] = "paused"
-            state["last_error"] = f"staged remote mismatch: {rstate['id']}"
-            save_state(workspace, state)
-            out(f"[暂停] staging origin remote 与计划不符：{rstate['id']}")
+        probe = probe_staging(rstate, spec.clone_url,
+                              plan.repo_final_dir(spec),
+                              empty_ok=rstate.get("note") == "empty_repository")
+        if probe["status"] != "checkout_ready":
+            set_repo_status(workspace, state, rstate["id"],
+                            probe["status"], last_error_kind=probe["status"])
+            transition(workspace, state, "paused",
+                       f"{probe['status']}: {rstate['id']}")
+            out(f"[暂停] Clone 后校验未通过：{rstate['id']}"
+                f"（{probe['status']}：{probe['detail']}）；staging 已保留。")
             return EXIT_PAUSED
         if has_gitmodules(staging):
             out(f"[提示] {rstate['id']} 含 .gitmodules：按设计未初始化 submodule，仅报告。")
-        rstate["status"] = "staged"
-        save_state(workspace, state)
-        out(f"[完成] 已 Clone（staging）：{rstate['id']}")
+        set_repo_status(workspace, state, rstate["id"], "checkout_ready",
+                        head=probe["head"], tracked_files=probe["tracked"])
+        out(f"[完成] 已 Clone 并校验（staging）：{rstate['id']}")
 
-    # ---- placing：移动到最终目录（移动前再次确认目标不存在）----
+    # ---- placing：安全移动到最终目录（不覆盖、放置后完整校验）----
     update_phase(workspace, state, "placing")
     for rstate in state["repositories"]:
-        if rstate["status"] != "staged":
+        if rstate.get("status") not in ("staged", "checkout_ready",
+                                        "placement_started"):
             continue
         spec = spec_by_id[rstate["id"]]
-        final = plan.repo_final_dir(spec).resolve()
-        if final.exists():
-            state["phase"] = "blocked"
-            state["last_error"] = f"target exists at place time: {rstate['id']}"
-            save_state(workspace, state)
-            out(f"[阻断] 放置时目标目录已出现（不覆盖）：{final}")
+        ok, detail = place_staging(plan, rstate, spec, workspace)
+        if not ok:
+            set_repo_status(workspace, state, rstate["id"],
+                            "placement_started", last_error=detail[:300])
+            transition(workspace, state, "blocked",
+                       f"placement failed: {rstate['id']}")
+            out(f"[阻断] 仓库 {rstate['id']} 放置失败：{detail}")
             return EXIT_BLOCKED
-        staging = Path(rstate["staging_path"]).resolve()
-        shutil.move(str(staging), str(final))
-        root = git_root_of(final)
-        if root is None or not same_path(root, final):
-            state["phase"] = "blocked"
-            state["last_error"] = f"placed git root mismatch: {rstate['id']}"
-            save_state(workspace, state)
-            out(f"[阻断] 放置后 Git Root 校验失败：{rstate['id']}")
-            return EXIT_BLOCKED
-        rstate["status"] = "placed"
-        rstate["final_path"] = str(final)
-        save_state(workspace, state)
-        out(f"[完成] 已放置：{rstate['id']} → {final}")
+        set_repo_status(workspace, state, rstate["id"], "placed",
+                        final_path=str(plan.repo_final_dir(spec).resolve()),
+                        last_error=None, last_error_code=None)
+        out(f"[完成] 已放置：{rstate['id']} → {plan.repo_final_dir(spec).resolve()}")
 
-    # ---- B0：创建 Project PKS Instance（复用现有脚本，严格区分退出码）----
+    # ---- B0 硬门禁（§7）：任何必需仓库未真正放置，绝不调用 B0 ----
+    gate_errors = b0_placement_gate(plan, state)
+    if gate_errors:
+        state["last_error"] = "B0 placement gate: " + "; ".join(gate_errors[:3])
+        transition(workspace, state, "blocked", "B0 gate failed")
+        for e in gate_errors:
+            out("[阻断] B0 前置门禁：" + e)
+        out("       未调用 B0、未创建 / 修改 PKS Instance；"
+            "运行状态已保留，修复后运行 python pks.py init --resume")
+        return EXIT_BLOCKED
+    out("[完成] B0 前置门禁：所有必需仓库均已安全放置（placed + final_path + "
+        "Git Root / HEAD / origin / tracked files 校验通过）")
+
+    # ---- B0：创建 / 恢复 Project PKS Instance（复用现有脚本，严格区分退出码）----
     update_phase(workspace, state, "b0_running")
     if state["b0_status"] != "completed":
         rc, meaning = run_b0(plan, entry)
@@ -1115,8 +1395,20 @@ def cleanup_run_state(workspace: Path, state: dict) -> None:
     staging_root = sdir / "staging" / state["run_id"]
     if staging_root.exists():
         shutil.rmtree(staging_root, ignore_errors=True)
-    shutil.rmtree(sdir, ignore_errors=True)
-    out("[完成] 已清理本次初始化过程目录（.pks-init）")
+    staging_parent = sdir / "staging"
+    if staging_parent.is_dir() and not any(staging_parent.iterdir()):
+        staging_parent.rmdir()
+    # 只删除本 run 明确拥有的状态文件；备份（state.json.bak*）保留供用户核查
+    for f in sorted(sdir.glob("state.json*")):
+        if f.is_file():
+            f.unlink(missing_ok=True)
+    leftovers = [p.name for p in sdir.iterdir()] if sdir.exists() else []
+    if leftovers:
+        out(f"[完成] 已清理本次 run 的状态与 staging；保留备份 / 其他文件："
+            f"{', '.join(leftovers[:5])}")
+    else:
+        shutil.rmtree(sdir, ignore_errors=True)
+        out("[完成] 已清理本次初始化过程目录（.pks-init）")
 
 
 # ---------------------------------------------------------------- resume 校验

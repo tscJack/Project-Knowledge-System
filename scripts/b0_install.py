@@ -180,6 +180,34 @@ def ensure_workspace_pointer(workspace: Path, target: Path) -> int:
     return EXIT_OK
 
 
+def check_partial_instance(target: Path) -> tuple[bool, list[str], list[str]]:
+    """识别部分完成的 B0（已 git init + 安装部分模板，但无 config / bootstrap state）。
+
+    返回 (is_partial, conflicts, missing)：
+    - conflicts：已安装模板与产品模板逐字节不一致（用户已修改 → 停止，绝不覆盖）；
+    - missing：尚未安装的模板（可安全补齐）。
+    只有 `.git` 而无足够模板的普通非空目录不算部分实例（保持 fail-closed）。
+    """
+    if not target.is_dir() or not (target / ".git").exists():
+        return False, [], []
+    present = [rel for rel in TEMPLATE_FILES if (target / rel).exists()]
+    if len(present) < max(2, len(TEMPLATE_FILES) // 2):
+        return False, [], []
+    conflicts, missing = [], []
+    for rel in TEMPLATE_FILES:
+        dst = target / rel
+        src = TEMPLATE_DIR / rel
+        if not dst.exists():
+            missing.append(rel)
+        elif src.exists():
+            try:
+                if dst.read_bytes() != src.read_bytes():
+                    conflicts.append(rel)
+            except Exception:  # noqa: BLE001
+                conflicts.append(rel)
+    return True, conflicts, missing
+
+
 def run(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).resolve()
     instance_name = args.instance_name
@@ -219,6 +247,19 @@ def run(args: argparse.Namespace) -> int:
     if already_pks:
         # 幂等：已是有效实例 → 不重新初始化，转入验证现有配置
         return verify_existing(target, args)
+
+    partial, conflicts, missing = check_partial_instance(target)
+    if partial and conflicts:
+        # 部分实例中已有模板与产品模板不同：可能是用户修改 → 不覆盖、不猜测
+        print_zh("[阻断] 检测到部分完成的 B0 实例，但以下已安装模板与产品模板不一致：")
+        for rel in conflicts:
+            print_zh(f"       - {rel}")
+        print_zh("       按设计不覆盖用户文件；请人工确认差异后再恢复。")
+        return EXIT_BLOCKED
+    if partial:
+        resumable = True  # 允许安全补齐缺失步骤（git init / config / state）
+        print_zh(f"[B0-01] 检测到部分完成的 B0 实例（已安装 {len(TEMPLATE_FILES) - len(missing)}"
+                 f" 个模板，缺 {len(missing)} 个）；不删除、不覆盖，仅补齐缺失步骤。")
 
     if target.exists() and any(target.iterdir()) and not resumable:
         non_pks = [p.name for p in target.iterdir()]
