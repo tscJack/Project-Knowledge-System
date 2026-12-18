@@ -127,8 +127,9 @@ class TestB0Install(B02TestBase):
         gt = sh("git", "-C", str(inst), "rev-parse", "--show-toplevel").stdout.strip()
         self.assertEqual(Path(gt).resolve(), inst.resolve())
         # 薄入口已创建（用户同意）且不含 Core 正文
+        # B09 增量增强 v0.2：入口引用 Workspace 指针，不再硬编码 project-pks/
         entry = (self.workspace / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("project-pks", entry)
+        self.assertIn(".pks-workspace.yaml", entry)
         self.assertNotIn("单一事实来源", entry)
         # 仓库路径为相对路径
         cfg = (inst / ".pks" / "config.yaml").read_text(encoding="utf-8")
@@ -240,7 +241,8 @@ class TestB0Install(B02TestBase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(entry.read_bytes(), before)  # 字节级未覆盖
         self.assertIn("未做任何修改", r.stdout)
-        self.assertIn("project-pks/AGENTS.md", r.stdout)  # 合并建议给出目标路径
+        # B09 增量增强 v0.2：入口建议不再硬编码 project-pks/，改为指向 Workspace 指针
+        self.assertIn(".pks-workspace.yaml", r.stdout)
 
     def test_entry_declined(self):
         repo = self.make_backend_repo()

@@ -406,6 +406,7 @@ class TestWizardHTTPAndName(unittest.TestCase):
         inputs = iter([
             "",                                        # 项目名称
             "",                                        # Workspace（默认）
+            "",                                        # PKS 实例目录（默认）
             "http://192.168.1.100/group/repo.git",     # 后端（HTTP）
             "",                                        # 前端
             "",                                        # 附加仓库结束
@@ -423,6 +424,7 @@ class TestWizardHTTPAndName(unittest.TestCase):
         inputs = iter([
             "",                                        # 项目名称
             "",                                        # Workspace
+            "",                                        # PKS 实例目录（默认）
             "http://192.168.1.100/group/repo.git",     # 后端（HTTP，拒绝）
             "https://github.com/company/api.git",      # 重问后改用 HTTPS
             "", "", "",
@@ -440,6 +442,7 @@ class TestWizardHTTPAndName(unittest.TestCase):
         inputs = iter([
             "智慧业务系统",                             # 项目名称（第一步）
             "",                                        # Workspace（回车接受默认）
+            "",                                        # PKS 实例目录（默认）
             "git@github.com:company/api.git",          # 后端
             "", "", "",
         ])
@@ -456,6 +459,7 @@ class TestWizardHTTPAndName(unittest.TestCase):
         inputs = iter([
             "My Biz App",                              # 项目名称
             "D:\\code\\biz-app",                       # Workspace（自定义绝对路径）
+            "",                                        # PKS 实例目录（默认）
             "git@github.com:company/api.git",          # 后端
             "", "", "",
         ])

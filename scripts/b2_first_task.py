@@ -69,13 +69,19 @@ def run(args: argparse.Namespace) -> int:
                   for _ in [0]) if (instance / "work").exists() else False
         findings.append((f"record:{ident}", "AVAILABLE" if hit else "NOT_FOUND"))
     cfg = load_yaml(instance / ".pks" / "config.yaml")
+    from pks_paths import PathResolveError, resolve_repo_path
     for tp in args.target_path or []:
         rid, _, p = tp.partition("=")
         repo_entry = cfg.get("repositories", {}).get(rid)
         if not repo_entry:
             findings.append((f"path:{tp}", "NOT_FOUND（未在 config 声明）"))
             continue
-        ok = (instance / repo_entry["path"] / p).exists()
+        try:
+            repo_root = resolve_repo_path(instance, rid, repo_entry, cfg)
+            ok = (repo_root / p).exists()
+        except PathResolveError as e:
+            findings.append((f"path:{tp}", f"NOT_FOUND（路径解析失败：{e}）"))
+            continue
         findings.append((f"path:{tp}", "AVAILABLE" if ok else "NOT_FOUND"))
 
     print_zh("[B2] 发现结果（不创建空目录/占位文件）：")

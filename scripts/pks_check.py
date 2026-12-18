@@ -72,10 +72,16 @@ def check_config(instance: Path, col: Collector):
     errs = validate_against(data, "config.schema.json")
     col.emit("Failed" if errs else "Passed", "config.yaml -> config.schema.json",
              "; ".join(errs[:2]) if errs else "")
+    from pks_paths import PathResolveError, resolve_repo_path
     for rid, entry in (data.get("repositories") or {}).items():
-        rp = (instance / str(entry.get("path", ""))).resolve()
-        col.emit("Passed" if rp.is_dir() else "Failed", f"仓库路径可解析：{rid}",
-                 "" if rp.is_dir() else f"{entry.get('path')} 不存在")
+        try:
+            rp = resolve_repo_path(instance, rid, entry, data)
+            ok = rp.is_dir()
+            detail = "" if ok else f"{entry.get('path')} 不存在"
+        except PathResolveError as e:
+            ok = False
+            detail = f"路径解析失败：{e}"
+        col.emit("Passed" if ok else "Failed", f"仓库路径可解析：{rid}", detail)
 
 
 def check_profile(instance: Path, col: Collector):

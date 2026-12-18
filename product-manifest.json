@@ -33,15 +33,17 @@
     "roles/fullstack.md"
   ],
   "schemas": [
-    "schemas/bug.schema.json",
-    "schemas/feature.schema.json",
-    "schemas/tasks.schema.json",
-    "schemas/config.schema.json",
     "schemas/bootstrap-state.schema.json",
+    "schemas/bug.schema.json",
+    "schemas/config.schema.json",
+    "schemas/feature.schema.json",
     "schemas/knowledge.schema.json",
+    "schemas/local-paths.schema.json",
     "schemas/project-profile.schema.json",
     "schemas/role-profile-frontmatter.schema.json",
-    "schemas/route-result.schema.json"
+    "schemas/route-result.schema.json",
+    "schemas/tasks.schema.json",
+    "schemas/workspace-pointer.schema.json"
   ],
   "record_templates": [
     "templates/BUG-TEMPLATE.md",
@@ -55,27 +57,30 @@
     "templates/CANDIDATE-TEMPLATE.md"
   ],
   "instance_template": [
-    "templates/instance/README.md",
+    "templates/instance/.gitignore",
     "templates/instance/AGENTS.md",
     "templates/instance/CLAUDE.md",
-    "templates/instance/agent-system/CORE-RULES.md",
+    "templates/instance/README.md",
     "templates/instance/agent-system/CONTEXT-POLICY.md",
-    "templates/instance/agent-system/LANGUAGE-POLICY.md",
+    "templates/instance/agent-system/CORE-RULES.md",
     "templates/instance/agent-system/KNOWLEDGE-LIFECYCLE.md",
-    "templates/instance/retrieval/TASK-ROUTING.md",
+    "templates/instance/agent-system/LANGUAGE-POLICY.md",
     "templates/instance/retrieval/RETRIEVAL-POLICY.md",
-    "templates/instance/roles/frontend.md",
+    "templates/instance/retrieval/TASK-ROUTING.md",
     "templates/instance/roles/backend.md",
+    "templates/instance/roles/frontend.md",
     "templates/instance/roles/fullstack.md"
   ],
   "tests": [
     "tests/MODEL-COMPATIBILITY-PLAN.md",
     "tests/bootstrap-state.example.yaml",
     "tests/bootstrap/test_b02_bootstrap.py",
+    "tests/bootstrap/test_b02_instance_path.py",
     "tests/bug-workflow-cases.yaml",
     "tests/bug/test_b05_bug_workflow.py",
     "tests/checker/test_b07_checker.py",
     "tests/cli/test_b09_cli.py",
+    "tests/cli/test_b09c_paths.py",
     "tests/cli/test_git_url.py",
     "tests/config.example.yaml",
     "tests/feature-workflow-cases.yaml",
@@ -143,6 +148,7 @@
     "scripts/pks_bootstrap_common.py",
     "scripts/pks_check.py",
     "scripts/pks_index.py",
+    "scripts/pks_paths.py",
     "scripts/promote_candidate.py",
     "scripts/route_task.py",
     "scripts/validate_instance.py"

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pks.dev/schemas/workspace-pointer.schema.json",
+  "title": "PKS Workspace Pointer",
+  "description": ".pks-workspace.yaml 的机器结构契约：Workspace → Project PKS Instance 的本机定位指针。位于 Workspace Root；不保存凭据；不得写入业务源码仓库。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "workspace_root",
+    "pks_instance_path",
+    "agent_entry_status",
+    "created_at"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "project_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "workspace_root": {
+      "description": "Workspace 自身相对引用（指针文件位于 Workspace Root）；当前固定为 .",
+      "const": "."
+    },
+    "pks_instance_path": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z]:[\\\\/]|^/|^//"
+    },
+    "agent_entry_status": {
+      "description": "pending = 指针已写、入口未定；created = B0 已创建薄入口；already_linked = 已存在有效入口；needs_manual_merge = 已有入口需人工合并；manual = 用户选择不接入",
+      "enum": [
+        "pending",
+        "created",
+        "already_linked",
+        "needs_manual_merge",
+        "manual"
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    }
+  },
+  "additionalProperties": false
+}

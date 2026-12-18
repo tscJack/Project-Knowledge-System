@@ -76,6 +76,13 @@
           },
           "kind": {
             "const": "source"
+          },
+          "base": {
+            "description": "path 的基准：workspace = 以 Workspace Root 为基准（新初始化）；缺省 = 以 Instance Root 为基准（旧配置向后兼容）",
+            "enum": [
+              "workspace",
+              "instance"
+            ]
           }
         },
         "additionalProperties": false

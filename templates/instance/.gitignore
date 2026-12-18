@@ -1,0 +1,3 @@
+# PKS Project PKS Instance .gitignore
+# 本机运行时路径不提交到 Project PKS Git（路径数据契约 B）。
+.pks/local-paths.yaml

@@ -31,6 +31,7 @@ from pks_bootstrap_common import (  # noqa: E402
     derive_overall_status, dump_yaml, exclusive_write_yaml, is_secret_file,
     is_within, load_yaml, new_stage, print_zh, today, validate_against,
 )
+from pks_paths import PathResolveError, resolve_repo_path  # noqa: E402
 
 # ---- 根目录一层 allowlist（构建/包/CI/文档）；其余文件只记录名称，不打开 ----
 BUILD_FILES = {
@@ -491,6 +492,20 @@ def merge_profile(existing: dict, fresh: dict) -> tuple[dict, list[str]]:
                 skipped.append(f"{path}{k}（保留旧值，新值待确认）")
 
     fill(existing, fresh)
+    # B09 增量增强：topology.repositories 按 id 增量补充（--reconfigure 新增仓库）。
+    # 只追加缺失 id，不修改 / 删除既有条目；重复执行幂等。
+    try:
+        existing_repos = existing.setdefault("topology", {}).setdefault(
+            "repositories", [])
+        existing_ids = {r.get("id") for r in existing_repos if isinstance(r, dict)}
+        added = [r for r in ((fresh.get("topology") or {}).get("repositories") or [])
+                 if isinstance(r, dict) and r.get("id")
+                 and r.get("id") not in existing_ids]
+        if added:
+            existing_repos.extend(added)
+            skipped.append(f"topology.repositories 新增 {len(added)} 个仓库条目")
+    except Exception:  # noqa: BLE001
+        pass
     existing.setdefault("meta", {})["updated_at"] = today()
     return existing, skipped
 
@@ -523,10 +538,14 @@ def run(args: argparse.Namespace) -> int:
 
     print_zh("== PKS B1：Minimal Project Profile ==")
 
-    # B1-01：验证仓库路径（不猜测缺失路径）
+    # B1-01：验证仓库路径（不猜测缺失路径；统一 resolver 支持 workspace/instance 基准）
     repo_paths: dict[str, Path] = {}
     for rid, entry in config["repositories"].items():
-        p = (instance / entry["path"]).resolve()
+        try:
+            p = resolve_repo_path(instance, rid, entry, config)
+        except PathResolveError as e:
+            print_zh(f"[暂停] 仓库路径不可解析：{rid}={entry['path']}（{e}）")
+            continue
         if p.is_dir() and not is_within(p, instance):
             repo_paths[rid] = p
         else:

@@ -371,6 +371,7 @@ class TestWizard(B09TestBase):
         answers = iter([
             "",                                            # 项目名称（自动）
             "",                                            # Workspace（自动）
+            "",                                            # PKS 实例目录（默认）
             "git@github.com:company/api.git",              # 后端
             "https://github.com/company/web.git",          # 前端
             "",                                            # 附加仓库结束
@@ -388,6 +389,7 @@ class TestWizard(B09TestBase):
         answers = iter([
             "",                                        # 项目名称
             "",                                        # Workspace
+            "",                                        # PKS 实例目录（默认）
             "",                                        # 后端（空）
             "",                                        # 前端（空）
             "git@github.com:company/mono.git",         # Monorepo（必填）
@@ -405,6 +407,7 @@ class TestWizard(B09TestBase):
         answers = iter([
             "",                                        # 项目名称
             "",                                        # Workspace（自动）
+            "",                                        # PKS 实例目录（默认）
             "git@github.com:company/智慧业务系统.git",  # 后端
             "",                                        # 前端
             "",                                        # 附加仓库
@@ -421,6 +424,7 @@ class TestWizard(B09TestBase):
         answers = iter([
             "",                                        # 项目名称
             "",                                        # Workspace
+            "",                                        # PKS 实例目录（默认）
             "https://u:p@bad.org/x.git",               # 首次非法
             "git@github.com:company/api.git",          # 重问后合法
             "",                                        # 前端
@@ -464,9 +468,9 @@ class TestE2EExecute(B09TestBase):
         plan, entry, state, ws = self.make_plan("ws-backend", [("backend", bare)])
         self.assertEqual(self.run_init(plan, entry, state), pks.EXIT_OK)
         self.assert_ready(ws, plan)
-        # AGENTS.md 薄入口已创建且引用实例
+        # AGENTS.md 薄入口已创建且引用实例定位指针（v0.2 契约）
         ag = (ws / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("project-pks", ag)
+        self.assertIn(".pks-workspace.yaml", ag)
         # CLAUDE.md 条件创建
         claude = (ws / "CLAUDE.md").read_text(encoding="utf-8")
         self.assertIn("@AGENTS.md", claude)

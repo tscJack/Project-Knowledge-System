@@ -119,6 +119,24 @@ from git_url import (  # noqa: E402  标准库实现，无第三方依赖
 )
 
 
+def validate_against(data, schema_name: str) -> list[str]:
+    """按产品 Schema（schemas/<name>）校验数据；返回错误列表（空 = 通过）。
+
+    仅在运行依赖确认可用后调用（jsonschema 延迟导入）。
+    """
+    import json
+    import jsonschema
+    schema = json.loads(
+        (PRODUCT_ROOT / "schemas" / schema_name).read_text(encoding="utf-8"))
+    errors = sorted(
+        jsonschema.Draft202012Validator(schema).iter_errors(data),
+        key=lambda e: list(e.absolute_path),
+    )
+    return ["{}/{}: {}".format(
+        "/".join(str(p) for p in e.absolute_path) or "<root>", e.json_path, e.message)
+        for e in errors]
+
+
 def sanitize_url(url: str) -> str:
     """日志脱敏：去除 userinfo、疑似凭据查询参数与 fragment；SCP 形式原样保留。"""
     return redact_git_url(url)
@@ -267,6 +285,7 @@ class InitPlan:
     workspace: str
     instance_name: str
     repositories: list  # list[RepositorySpec]
+    instance_path: str = ""   # PKS Instance 独立目录；空 = workspace/instance_name 默认
 
     def canonical(self) -> dict:
         """计划规范快照（URL 已脱敏，不含任何凭据）。plan_hash 基于此计算。"""
@@ -275,6 +294,7 @@ class InitPlan:
             "project_id": self.project_id,
             "workspace": str(Path(self.workspace).resolve()),
             "instance_name": self.instance_name,
+            "instance_path": str(self.instance_dir().resolve()),
             "repositories": [
                 {"id": r.id, "remote": r.sanitized_url(), "target_name": r.target_name}
                 for r in self.repositories
@@ -286,6 +306,8 @@ class InitPlan:
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     def instance_dir(self) -> Path:
+        if self.instance_path:
+            return Path(self.instance_path)
         return Path(self.workspace) / self.instance_name
 
     def repo_final_dir(self, repo: RepositorySpec) -> Path:
@@ -328,6 +350,7 @@ def new_state(plan: InitPlan, entry_status: str) -> dict:
         "created_at": now_iso(),
         "updated_at": now_iso(),
         "workspace": str(Path(plan.workspace).resolve()),
+        "instance_path": str(plan.instance_dir().resolve()),
         "project_id": plan.project_id,
         "project_name": plan.project_name,
         "instance_name": plan.instance_name,
@@ -407,8 +430,27 @@ def precheck_paths(plan: InitPlan) -> list[str]:
                     f"Workspace 已存在且非空（{len(non_state_children)} 项，如 "
                     f"{', '.join(sorted(non_state_children)[:3])}）；按设计不覆盖、不自动接管")
 
-    # 4. 实例与各目标目录均不得已存在（fail-closed，不覆盖）
+    # 4. PKS Instance 路径规则（B09 增量增强 v0.2 §4.1）
     inst = plan.instance_dir()
+    inst_abs = inst.resolve() if inst.exists() else Path(inst.absolute())
+    if inst_abs == ws_abs:
+        errors.append(f"PKS Instance 路径不能与 Workspace 相等：{inst_abs}")
+    if is_within(ws_abs, inst_abs) and not is_within(inst_abs, ws_abs):
+        # Instance 是 Workspace 的祖先（Workspace 会落入实例 Git Root）
+        errors.append(f"PKS Instance 不能是 Workspace 的祖先目录：{inst_abs}")
+    # 实例自身不得落入任何源码 Git Root / 产品仓库（含实例尚不存在时的祖先检查）
+    inst_git_root = nearest_existing_git_root(inst)
+    if inst_git_root is not None:
+        if prod_root and is_within(inst_git_root, Path(prod_root)):
+            errors.append(f"PKS Instance 位于 PKS 产品仓库内部（{inst_git_root}）")
+        elif not (is_within(inst_abs, ws_abs) and same_path(inst_git_root, ws_abs)):
+            # 默认形态（实例是 Workspace 子目录且 Workspace 非 Git 仓库）不触发；
+            # 其余任何"实例处于现有 Git Root 内"的形态一律阻断
+            errors.append(
+                f"PKS Instance 位于现有 Git 仓库内部（{inst_git_root}）；"
+                "不得嵌套在任何源码 Git Root 内")
+
+    # 5. 实例与各目标目录均不得已存在（fail-closed，不覆盖）
     if inst.exists():
         errors.append(f"实例目录已存在，不覆盖：{inst}")
     for r in plan.repositories:
@@ -416,8 +458,10 @@ def precheck_paths(plan: InitPlan) -> list[str]:
         if t.exists():
             errors.append(f"目标目录已存在，不覆盖：{t}")
 
-    # 5. 目标彼此不嵌套、不与实例/状态目录重名（防御性）
-    reserved = {plan.instance_name, STATE_DIRNAME}
+    # 6. 目标彼此不嵌套、不与实例/状态目录重名（防御性）
+    reserved = {STATE_DIRNAME}
+    if is_within(inst_abs, ws_abs):
+        reserved.add(Path(inst_abs).name)
     names = [r.target_name for r in plan.repositories]
     if len(set(names)) != len(names):
         errors.append(f"目标目录名重复：{names}")
@@ -508,13 +552,16 @@ def claude_entry_outlook(workspace: Path, entry_status: str) -> str:
 def render_plan(plan: InitPlan, entry: str, entry_status: str,
                 deps_missing: list[str], resume: bool) -> str:
     ws = Path(plan.workspace).resolve()
+    inst = plan.instance_dir().resolve()
+    external_inst = not is_within(inst, ws)
     lines = [
         "== 初始化计划 ==",
         f"  项目名称   : {plan.project_name}",
         f"  Project ID : {plan.project_id}",
         f"  Workspace  : {ws}" + ("（将创建）" if not ws.exists() else "（已存在，仅新增本计划目录）"),
-        f"  PKS 实例   : {plan.instance_dir()}",
-        "  仓库       :",
+        f"  PKS 实例   : {inst}"
+        + ("（独立路径，可在 Workspace 外部 / 不同盘符）" if external_inst else ""),
+        f"  仓库       :",
     ]
     for r in plan.repositories:
         lines.append(f"    - {r.id:<10} {r.sanitized_url()}")
@@ -617,10 +664,15 @@ def read_bootstrap_status(instance: Path) -> Optional[dict]:
 
 
 def run_b0(plan: InitPlan, entry: str) -> tuple[int, str]:
-    """调用 scripts/b0_install.py（子进程、参数数组、继承输出、记录退出码）。"""
+    """调用 scripts/b0_install.py（子进程、参数数组、继承输出、记录退出码）。
+
+    编排层始终传 --instance-path（启用 workspace 基准路径契约 + 本机定位文件）；
+    --instance-name 保持默认 project-pks（逻辑名）。直接调用 B0 的维护者
+    仍可使用旧的 --instance-name 方式，行为不变。
+    """
     cmd = [sys.executable, str(PRODUCT_ROOT / "scripts" / "b0_install.py"),
            "--workspace", str(Path(plan.workspace).resolve()),
-           "--instance-name", plan.instance_name,
+           "--instance-path", str(plan.instance_dir().resolve()),
            "--git", "--entry", entry]
     for r in plan.repositories:
         cmd += ["--repo", f"{r.id}={plan.repo_final_dir(r).resolve()}"]
@@ -704,9 +756,33 @@ def final_verification(plan: InitPlan,
     else:
         ok_ag = False
         if ag.exists():
-            ok_ag = "project-pks" in ag.read_text(encoding="utf-8", errors="replace")
-        row("Workspace AGENTS.md 引用 project-pks", ok_ag,
+            text = ag.read_text(encoding="utf-8", errors="replace")
+            ok_ag = ".pks-workspace.yaml" in text or "project-pks" in text
+        row("Workspace AGENTS.md 引用实例定位（指针 / 经典路径）", ok_ag,
             "" if ok_ag else "入口文件不存在或未引用实例")
+
+    # 4.5) Workspace 指针契约：存在、Schema 通过、指向本实例
+    pointer_path = Path(plan.workspace).resolve() / ".pks-workspace.yaml"
+    try:
+        import yaml  # 延迟导入
+        pointer = yaml.safe_load(pointer_path.read_text(encoding="utf-8")) \
+            if pointer_path.exists() else None
+    except Exception as e:  # noqa: BLE001
+        pointer = None
+        rows.append(("Failed", "Workspace 指针 .pks-workspace.yaml",
+                     f"无法解析：{e.__class__.__name__}"))
+    if pointer is None:
+        rows.append(("Failed", "Workspace 指针 .pks-workspace.yaml",
+                     "文件缺失（实例定位单一事实）"))
+    else:
+        errs = validate_against(pointer, "workspace-pointer.schema.json")
+        rows.append(("Failed" if errs else "Passed",
+                     "Workspace 指针 -> workspace-pointer.schema.json",
+                     "; ".join(errs[:2]) if errs else ""))
+        rows.append(("Passed" if same_path(pointer.get("pks_instance_path", ""),
+                                           inst) else "Failed",
+                     "Workspace 指针 pks_instance_path == 实例目录",
+                     str(pointer.get("pks_instance_path"))))
 
     # 5) pks_check.py all（完整离线检查；如实区分 Passed/Failed/Skipped/Blocked）
     r = subprocess.run(
@@ -954,13 +1030,14 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
 
 
 def finalize_agent_entry(plan: InitPlan, state: dict) -> None:
-    """B0 之后的 CLAUDE.md 条件创建（设计 Phase 8）与入口状态归档。"""
+    """B0 之后的 CLAUDE.md 条件创建（设计 Phase 8）、入口状态归档与指针更新。"""
     workspace = Path(plan.workspace).resolve()
     entry_status = state.get("agent_entry_status") or "unknown"
     ag = workspace / "AGENTS.md"
     if ag.exists():
         text = ag.read_text(encoding="utf-8", errors="replace")
-        if "project-pks" in text:
+        linked = ".pks-workspace.yaml" in text or "project-pks" in text
+        if linked:
             if entry_status == "will_create":
                 entry_status = "created"
             elif entry_status != "created":
@@ -992,9 +1069,36 @@ def finalize_agent_entry(plan: InitPlan, state: dict) -> None:
     if entry_status == "needs_manual_merge":
         state.setdefault("pending_items", []).append(
             "agent_entry: Workspace AGENTS.md 已存在且无 PKS 指针，需人工合并"
-            "（加入：- PKS 实例位置：project-pks/（实例入口：project-pks/AGENTS.md））")
+            "（加入一行：PKS 实例位置见本目录 .pks-workspace.yaml 的 pks_instance_path）")
+    update_workspace_pointer(workspace, project_id=plan.project_id,
+                             agent_entry_status=entry_status)
     save_state(workspace, state)
     out(f"[完成] Agent 入口：AGENTS.md={entry_status}；CLAUDE.md={claude_status}")
+
+
+def update_workspace_pointer(workspace: Path, project_id: Optional[str] = None,
+                             agent_entry_status: Optional[str] = None) -> None:
+    """更新 Workspace 指针的 project_id / agent_entry_status（读-改-写，Schema 校验）。"""
+    pointer_path = Path(workspace) / ".pks-workspace.yaml"
+    if not pointer_path.exists():
+        return
+    try:
+        import yaml  # 延迟导入
+        pointer = yaml.safe_load(pointer_path.read_text(encoding="utf-8")) or {}
+        if project_id:
+            pointer["project_id"] = project_id
+        if agent_entry_status:
+            pointer["agent_entry_status"] = agent_entry_status
+        errs = validate_against(pointer, "workspace-pointer.schema.json")
+        if errs:
+            out("[提示] Workspace 指针更新未通过 Schema 校验（保留原文件）："
+                + "; ".join(errs[:2]))
+            return
+        with open(pointer_path, "w", encoding="utf-8", newline="\n") as f:
+            yaml.safe_dump(pointer, f, allow_unicode=True, sort_keys=False)
+    except Exception as e:  # noqa: BLE001
+        out(f"[提示] Workspace 指针更新失败（不影响初始化结果）："
+            f"{e.__class__.__name__}: {e}")
 
 
 def cleanup_run_state(workspace: Path, state: dict) -> None:
@@ -1080,12 +1184,19 @@ def prepare_resume_plan(args, interactive: bool) -> tuple[InitPlan, dict, str]:
         workspace=str(ws_arg),
         instance_name=state["instance_name"],
         repositories=specs,
+        instance_path=state.get("instance_path")
+        or str(ws_arg / state["instance_name"]),
     )
     if plan.plan_hash() != state.get("plan_hash"):
+        if snap and "instance_path" not in snap:
+            raise SystemExitWithCode(
+                EXIT_BLOCKED,
+                "[阻断] 运行状态由旧版本 CLI 创建（快照缺少 instance_path），"
+                "计划 hash 无法复用；请确认后删除 .pks-init 并重新初始化。")
         raise SystemExitWithCode(
             EXIT_BLOCKED,
-            "[阻断] 计划 hash 与运行状态不一致（workspace / 项目 ID / 仓库集合或顺序"
-            "发生变化）；resume 拒绝复用旧状态执行新计划。")
+            "[阻断] 计划 hash 与运行状态不一致（workspace / 实例路径 / 项目 ID / "
+            "仓库集合或顺序发生变化）；resume 拒绝复用旧状态执行新计划。")
     entry, entry_status = decide_agent_entry(ws_arg)
     return plan, state, entry
 
@@ -1164,7 +1275,15 @@ def wizard_collect(args) -> None:
             args.workspace = ws_raw
         # 回车 = 接受自动路径（保持 None，由 build_init_plan 按项目名推导）
 
-    # 3) 仓库地址（即时语法校验，无效重问）；已通过命令行提供的参数不再重复询问
+    # 3) Project PKS Instance 目录：默认 <Workspace>/project-pks；回车接受默认，
+    #    也可输入独立绝对路径（允许 Workspace 外部 / 不同盘符）
+    if not getattr(args, "instance_path", None):
+        inst_raw = ask_input("PKS 实例目录 [默认: <Workspace>/project-pks，"
+                             "可输入独立绝对路径]: ").strip()
+        if inst_raw:
+            args.instance_path = inst_raw
+
+    # 4) 仓库地址（即时语法校验，无效重问）；已通过命令行提供的参数不再重复询问
     if not args.backend:
         args.backend = ask_url("后端 Git 地址（可留空）: ")
     if not args.frontend:
@@ -1262,9 +1381,18 @@ def build_init_plan(args, interactive: bool) -> tuple[InitPlan, str]:
 
     project_name = explicit_name or seed_source
 
+    # PKS Instance 独立路径（B09 增量增强 v0.2 §4）：默认 workspace/project-pks；
+    # 显式 --instance-path / 向导输入优先；支持 Workspace 外部 / 不同盘符。
+    inst_raw = getattr(args, "instance_path", None)
+    if inst_raw:
+        inst_p = Path(os.path.expandvars(str(inst_raw))).expanduser()
+        inst_abs = str(Path(os.path.abspath(str(inst_p))))
+    else:
+        inst_abs = str(Path(ws_abs) / INSTANCE_NAME)
+
     plan = InitPlan(project_name=project_name, project_id=project_id,
                     workspace=ws_abs, instance_name=INSTANCE_NAME,
-                    repositories=specs)
+                    repositories=specs, instance_path=inst_abs)
     if used_hash:
         out(f"[提示] 项目名“{project_name}”无可用 ASCII slug；"
             f"已使用稳定哈希后备 Project ID：{plan.project_id}"
@@ -1308,8 +1436,8 @@ def install_deps_and_relaunch(args, plan: InitPlan, entry: str,
     if not args.non_interactive:
         env[CONFIRMED_MARK] = "1"
     relaunch_argv = [str(vpy), str(Path(__file__).resolve()), "init"]
-    for key in ("workspace", "app", "backend", "frontend", "project_name",
-                "project_id"):
+    for key in ("workspace", "instance_path", "app", "backend", "frontend",
+                "project_name", "project_id"):
         v = getattr(args, key, None)
         if v:
             flag = "--" + key.replace("_", "-")
@@ -1322,6 +1450,8 @@ def install_deps_and_relaunch(args, plan: InitPlan, entry: str,
         relaunch_argv += ["--dry-run"]
     if args.resume:
         relaunch_argv += ["--resume"]
+    if getattr(args, "reconfigure", False):
+        relaunch_argv += ["--reconfigure"]
     out("[依赖] 安装完成；使用 .venv Python 重新启动初始化 CLI……")
     proc = subprocess.run(relaunch_argv, env=env, shell=False)
     return proc.returncode
@@ -1334,6 +1464,241 @@ def stdin_is_tty() -> bool:
     try:
         return sys.stdin is not None and sys.stdin.isatty()
     except Exception:  # noqa: BLE001
+        return False
+
+
+def load_pointer(workspace: Path) -> Optional[dict]:
+    """读取 Workspace 指针 `.pks-workspace.yaml`；缺失 / 无法解析返回 None。"""
+    p = Path(workspace) / ".pks-workspace.yaml"
+    if not p.exists():
+        return None
+    try:
+        import yaml  # 延迟导入
+        data = yaml.safe_load(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def already_initialized_report(workspace: Path, pointer: dict) -> int:
+    """已初始化项目模式：展示现有配置与检查结果，不再询问 / Clone / B0 / B1。"""
+    inst_raw = str(pointer.get("pks_instance_path") or "")
+    inst = Path(inst_raw) if inst_raw else workspace / INSTANCE_NAME
+    out("== 已初始化项目 ==")
+    out(f"  Workspace  : {workspace}")
+    out(f"  PKS 实例   : {inst}（来源：.pks-workspace.yaml）")
+    if pointer.get("project_id"):
+        out(f"  Project ID : {pointer['project_id']}")
+    if not inst.is_dir():
+        out("[阻断] 指针指向的实例目录不存在（可能被移动或删除）；"
+            "请人工确认后修正 .pks-workspace.yaml，本工具不自动接管。")
+        return EXIT_BLOCKED
+
+    # 读取 Bootstrap 状态与 Profile（只读展示）
+    boot = read_bootstrap_status(inst)
+    overall = ((boot or {}).get("bootstrap", {}).get("overall_status")) or "unknown"
+    cfg_path = inst / ".pks" / "config.yaml"
+    try:
+        import yaml  # 延迟导入
+        cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
+    except Exception as e:  # noqa: BLE001
+        out(f"[阻断] 实例 config.yaml 无法解析：{e.__class__.__name__}: {e}")
+        return EXIT_BLOCKED
+    from pks_paths import PathResolveError, resolve_repo_path
+    repos = cfg.get("repositories") or {}
+    out("  仓库映射   :")
+    for rid, entry in repos.items():
+        try:
+            rp = resolve_repo_path(inst, rid, entry, cfg)
+            shown = str(rp) + ("" if rp.is_dir() else "  [目录缺失]")
+        except PathResolveError as e:
+            shown = f"<解析失败：{e}>"
+        out(f"    - {rid:<10} base={entry.get('base', 'instance'):<9} -> {shown}")
+    out(f"  初始化状态 : overall_status={overall}")
+
+    # 只读校验：validate_instance.py（不改任何文件）
+    r = subprocess.run(
+        [sys.executable, str(PRODUCT_ROOT / "scripts" / "validate_instance.py"),
+         "--instance", str(inst)],
+        capture_output=True, shell=False, encoding="utf-8", errors="replace")
+    ok = r.returncode == 0
+    out(f"  配置校验   : validate_instance.py {'Passed' if ok else 'Failed'}")
+    if not ok:
+        for line in sanitize_git_output((r.stdout or "")).splitlines():
+            if line.startswith("[Failed]"):
+                out("    " + line.strip()[:200])
+
+    label = ("already_initialized / " + overall) if ok else "already_initialized（配置校验未通过）"
+    out(f"  结论       : {label}")
+    out("  说明       : 检测到 .pks-workspace.yaml，已进入已初始化项目模式；"
+        "未重新询问、未 Clone、未运行 B0/B1。")
+    out("  更改配置   : 如需变更路径或仓库，请显式使用 --reconfigure（展示差异计划并重新确认）。")
+    return EXIT_OK if ok else EXIT_ERROR
+
+
+def cmd_reconfigure(args, interactive: bool, deps_missing: list[str]) -> int:
+    """--reconfigure：读取现有配置 → 展示差异计划 → 明确确认 → 安全应用。
+
+    首版可安全应用：新增仓库（Clone + 放置 + 追加 config 条目 + B1 增量合并）。
+    路径移动 / 删除仅展示人工操作计划，不自动执行（§5 首版不得自动移动）。
+    """
+    ws = Path(args.workspace).expanduser().resolve()
+    pointer = load_pointer(ws)
+    if pointer is None:
+        err("[参数错误] --reconfigure 需要 --workspace 指向已初始化项目"
+            "（存在 .pks-workspace.yaml）。")
+        return EXIT_USAGE
+    inst = Path(str(pointer.get("pks_instance_path") or ws / INSTANCE_NAME))
+    ensure_runtime_imports()
+    try:
+        import yaml  # 延迟导入
+        cfg = yaml.safe_load((inst / ".pks" / "config.yaml").read_text(encoding="utf-8")) or {}
+    except Exception as e:  # noqa: BLE001
+        out(f"[阻断] 实例 config.yaml 无法解析：{e.__class__.__name__}: {e}")
+        return EXIT_BLOCKED
+    from pks_paths import build_local_paths, resolve_repo_path
+
+    existing_repos = cfg.get("repositories") or {}
+    specs = collect_repos_from_args(args)
+    to_add = [s for s in specs if s.id not in existing_repos]
+    unchanged = [s for s in specs if s.id in existing_repos]
+    inst_changed = bool(getattr(args, "instance_path", None)) \
+        and not same_path(inst, Path(args.instance_path))
+
+    lines = ["== Reconfigure 差异计划 ==",
+             f"  Workspace  : {ws}",
+             f"  PKS 实例   : {inst}" + ("（请求变更 → 仅展示人工迁移计划，不自动移动）"
+                                        if inst_changed else "（不变）")]
+    if to_add:
+        lines.append("  将新增仓库 :")
+        for s in to_add:
+            lines.append(f"    - {s.id:<10} {s.sanitized_url()} -> {ws / s.target_name}"
+                         + ("（HTTP 明文，已确认）" if s.insecure_http else ""))
+    else:
+        lines.append("  将新增仓库 : 无")
+    if unchanged:
+        lines.append("  请求但已存在（不重复注册）: " + ", ".join(s.id for s in unchanged))
+    lines += [
+        "  将执行     : 新增仓库远端验证 → staging Clone → 放置 → "
+        "追加 config 条目（base: workspace）→ B1 增量合并 → 实例校验",
+        "  不会执行   : 移动或删除既有源码仓库 / PKS Instance / Agent 入口；"
+        "不覆盖任何已有目录",
+    ]
+    if inst_changed:
+        lines += ["  人工迁移计划（如确认更换实例路径，请手工执行，本工具不自动移动）：",
+                  f"    1) 停止使用旧实例 {inst}",
+                  f"    2) 将实例目录整体移动到新路径（保留 .pks 与 Git 历史）",
+                  f"    3) 更新 {ws / '.pks-workspace.yaml'} 的 pks_instance_path",
+                  f"    4) 更新实例 .pks/local-paths.yaml 的 workspace_root（若 Workspace 同时移动）"]
+    out("\n".join(lines))
+    if args.dry_run:
+        out("")
+        out("[dry-run] 仅展示差异计划；未访问网络、未写入任何文件。")
+        return EXIT_OK
+    if interactive and not args.yes:
+        if not ask_confirm("确认执行上述变更？[y/N]: "):
+            out("已取消；未做任何修改。")
+            return EXIT_USAGE
+    elif not interactive and not args.yes:
+        err("[参数错误] 非交互模式必须显式提供 --yes（不隐式授权）。")
+        return EXIT_USAGE
+
+    if not to_add:
+        out("[完成] 无可安全自动应用的新增仓库；差异计划已展示（未做任何修改）。")
+        return EXIT_OK
+
+    # 逐个新增：验证 → staging clone → 放置 → 追加 config
+    added: list[RepositorySpec] = []
+    staging_root = ws / STATE_DIRNAME / "staging" / ("reconf-" + uuid.uuid4().hex)
+    staging_root.mkdir(parents=True, exist_ok=True)
+    for s in to_add:
+        target = ws / s.target_name
+        if target.exists():
+            out(f"[阻断] 目标目录已存在，不覆盖：{target}；已中止（未写入 config）。")
+            return EXIT_BLOCKED
+        rc, _so, se, timed_out = git_ls_remote(s.clone_url)
+        if rc != 0:
+            code = "timeout" if timed_out else classify_git_failure(se, rc)[0]
+            zh = "连接超时" if timed_out else classify_git_failure(se, rc)[1]
+            out(f"[暂停] 远端验证失败：{s.id}（{code}：{zh}）；"
+                "未写入 config，可修复后重跑 --reconfigure。")
+            return EXIT_PAUSED
+        staging = staging_root / s.id
+        rc, se = git_clone(s.clone_url, staging)
+        if rc != 0:
+            out(f"[暂停] Clone 失败：{s.id}（退出码 {rc}）；staging 已保留。")
+            return EXIT_PAUSED
+        root = git_root_of(staging)
+        if root is None or not same_path(root, staging):
+            out(f"[阻断] staging Git Root 校验失败：{s.id}")
+            return EXIT_BLOCKED
+        shutil.move(str(staging), str(target))
+        out(f"[完成] 已放置：{s.id} → {target}")
+        added.append(s)
+
+    # 追加 config 条目（base: workspace；读-校验-原子写）
+    cfg["repositories"] = cfg.get("repositories") or {}
+    for s in added:
+        cfg["repositories"][s.id] = {
+            "path": s.target_name, "kind": "source", "base": "workspace"}
+    errs = validate_against(cfg, "config.schema.json")
+    if errs:
+        out("[错误] 更新后的 config.yaml 未通过 Schema 校验（保留原文件）："
+            + "; ".join(errs[:3]))
+        return EXIT_ERROR
+    cfg_path = inst / ".pks" / "config.yaml"
+    tmp = cfg_path.with_suffix(".yaml.tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        yaml_dump(f, cfg)
+    os.replace(tmp, cfg_path)
+    out(f"[完成] config.yaml 已更新（+{len(added)} 个仓库，base: workspace）。")
+
+    # 本机定位文件补全（缺失时写入，保证 resolver 可解析）
+    lp = inst / ".pks" / "local-paths.yaml"
+    if not lp.exists():
+        if exclusive_yaml_dump(lp, build_local_paths(ws)):
+            out(f"[完成] .pks/local-paths.yaml 已补全（workspace_root={ws}）。")
+
+    # B1 增量合并 + 校验
+    rc = run_b1(ReconfigurePlanAdapter(ws, inst, pointer), None)
+    if rc != 0:
+        out(f"[暂停] B1 增量合并退出码 {rc}；仓库已 Clone 且 config 已更新，"
+            "可稍后手动运行 b1_profile.py 合并 Profile。")
+        return {3: EXIT_PAUSED, 4: EXIT_BLOCKED}.get(rc, EXIT_ERROR)
+    shutil.rmtree(staging_root, ignore_errors=True)
+    out("[完成] Reconfigure 完成；建议运行 pks_check.py all 做全量检查。")
+    return EXIT_OK
+
+
+class ReconfigurePlanAdapter:
+    """给 run_b1 提供最小接口（instance_dir / project_id / project_name）。"""
+
+    def __init__(self, workspace: Path, instance: Path, pointer: dict):
+        self._workspace = workspace
+        self._instance = instance
+        self.project_id = str(pointer.get("project_id") or "project")
+        self.project_name = None
+
+    def instance_dir(self) -> Path:
+        return self._instance
+
+    @property
+    def workspace(self) -> str:
+        return str(self._workspace)
+
+
+def yaml_dump(f, data) -> None:
+    import yaml  # 延迟导入
+    yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
+
+
+def exclusive_yaml_dump(path: Path, data) -> bool:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "x", encoding="utf-8", newline="\n") as f:
+            yaml_dump(f, data)
+        return True
+    except FileExistsError:
         return False
 
 
@@ -1372,6 +1737,22 @@ def cmd_init(args) -> int:
         ws = Path(plan.workspace).resolve()
         update_phase(ws, state, state.get("phase") or "planned")
         return execute_plan(plan, entry, state, plan.project_name)
+
+    # ---- 已初始化项目模式：发现 .pks-workspace.yaml → 不再询问 / Clone / B0 / B1 ----
+    if getattr(args, "workspace", None) and not getattr(args, "reconfigure", False) \
+            and not (args.backend or args.frontend or args.app or args.repo):
+        ws = Path(args.workspace).expanduser()
+        pointer = load_pointer(ws)
+        if pointer is not None:
+            ensure_runtime_imports()
+            return already_initialized_report(ws, pointer)
+
+    # ---- --reconfigure：差异计划 + 明确确认（读现有配置，不重新询问既有项）----
+    if getattr(args, "reconfigure", False):
+        if not args.workspace:
+            err("[参数错误] --reconfigure 需要提供 --workspace。")
+            return EXIT_USAGE
+        return cmd_reconfigure(args, interactive, deps_missing)
 
     # ---- 非交互完整性：Workspace + 至少一个 URL + --yes ----
     if not interactive:
@@ -1482,6 +1863,9 @@ def build_parser() -> argparse.ArgumentParser:
                     "Project PKS Instance 创建（B0）、最小 Project Profile（B1）和最终校验。",
     )
     p_init.add_argument("--workspace", metavar="PATH", help="Workspace 根目录（默认 ~/Projects/<项目名>）")
+    p_init.add_argument("--instance-path", metavar="PATH",
+                        help="Project PKS Instance 独立目录（默认 <Workspace>/project-pks；"
+                             "可位于 Workspace 外部或不同盘符）")
     p_init.add_argument("--backend", metavar="URL", help="后端 Git URL")
     p_init.add_argument("--frontend", metavar="URL", help="前端 Git URL")
     p_init.add_argument("--app", metavar="URL", help="单仓库 / Monorepo Git URL（前后端都为空时必填其一）")
@@ -1498,6 +1882,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="显式授权计划执行（非交互模式必需；交互模式用于跳过确认提问）")
     p_init.add_argument("--resume", action="store_true",
                         help="从 <workspace>/.pks-init/state.json 恢复未完成的初始化")
+    p_init.add_argument("--reconfigure", action="store_true",
+                        help="对已初始化 Workspace 修改配置：展示差异计划并重新确认"
+                             "（首版仅自动应用新增仓库；路径移动仅展示人工计划）")
     p_init.set_defaults(func=cmd_init)
 
     p_doc = sub.add_parser(

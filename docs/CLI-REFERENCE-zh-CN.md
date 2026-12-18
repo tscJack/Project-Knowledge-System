@@ -17,6 +17,7 @@
 | 参数 | 说明 |
 |---|---|
 | `--workspace PATH` | Workspace 根目录；交互模式可留空（自动取 `~/Projects/<项目 slug>`） |
+| `--instance-path PATH` | Project PKS Instance 独立目录（默认 `<Workspace>/project-pks`；允许 Workspace 外部 / 不同盘符） |
 | `--backend URL` | 后端 Git URL（对应仓库 ID `backend`，目录 `backend/`） |
 | `--frontend URL` | 前端 Git URL（对应仓库 ID `frontend`，目录 `frontend/`） |
 | `--app URL` | 单仓库 / Monorepo Git URL（对应仓库 ID `app`，目录 `app/`；前后端都为空时必填其一） |
@@ -27,10 +28,13 @@
 | `--non-interactive` | 非交互模式；必须同时提供 `--workspace`、至少一个仓库 URL 和 `--yes` |
 | `--yes` | 显式授权计划执行（非交互模式必需；交互模式用于跳过确认提问） |
 | `--resume` | 从 `<workspace>/.pks-init/state.json` 恢复未完成的初始化 |
+| `--reconfigure` | 对已初始化 Workspace 修改配置：展示差异计划并重新确认（首版仅自动应用新增仓库） |
 
 规则：
 
 - 至少提供一个仓库（`--backend` / `--frontend` / `--app` / `--repo`）；
+- Workspace 与 PKS Instance 是两个独立路径：默认 `<Workspace>/project-pks`；不允许二者相等、Instance 为 Workspace 祖先、Instance 落入任何源码 Git Root；
+- 已初始化项目（存在 `.pks-workspace.yaml`）再次 `init --workspace` → `already_initialized`（只读展示，不重复 Clone / B0 / B1）；
 - 仓库 ID 不得重复；相同 Git URL 不得无提示重复注册；
 - 默认完整历史 Clone，跟随远端默认分支；空仓库合法（无分支亦可完成接入）；
 - 普通流程不询问模型、Harness、Role、用途、生命周期或技术栈；

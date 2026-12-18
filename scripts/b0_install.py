@@ -30,10 +30,14 @@ from pks_bootstrap_common import (  # noqa: E402
     is_within, load_schema, new_bootstrap_state, new_stage, print_zh,
     read_product_version, rel_path, validate_against, today,
 )
+from pks_paths import (  # noqa: E402
+    WORKSPACE_REF, build_local_paths, build_workspace_pointer,
+    resolve_repo_path,
+)
 
 # 模板内允许安装的文件集合（不包含 .git / 测试数据 / 示例业务数据）
 TEMPLATE_FILES = [
-    "README.md", "AGENTS.md", "CLAUDE.md",
+    "README.md", "AGENTS.md", "CLAUDE.md", ".gitignore",
     "agent-system/CORE-RULES.md", "agent-system/CONTEXT-POLICY.md",
     "agent-system/LANGUAGE-POLICY.md", "agent-system/KNOWLEDGE-LIFECYCLE.md",
     "retrieval/TASK-ROUTING.md", "retrieval/RETRIEVAL-POLICY.md",
@@ -88,16 +92,19 @@ def check_entry(workspace: Path, entry_name: str) -> tuple[str, str | None]:
     """B0-05：返回 (状态, 说明)。绝不覆盖已有入口文件。
 
     状态：created（新建薄入口）/ exists_suggestion（已存在，输出合并建议）/ skipped。
+    有效引用判定（B09 增量增强）：入口包含 Workspace 指针 `.pks-workspace.yaml`
+    或经典 `project-pks` 实例引用，均视为已接入。
     """
     entry_path = workspace / entry_name
     if entry_path.exists():
         current = entry_path.read_text(encoding="utf-8", errors="replace")
-        if "project-pks" in current:
-            return "exists_ok", "已有入口已包含 PKS 实例引用"
+        if ".pks-workspace.yaml" in current or "project-pks" in current:
+            return "exists_ok", "已有入口已包含 PKS 实例引用（指针或经典路径）"
         suggestion = (
             f"[B0-05] Workspace Root 已存在 {entry_name}，未做任何修改。\n"
             f"  建议最小合并片段（由你确认后自行加入）：\n"
-            f"    - PKS 实例位置：project-pks/（实例入口：project-pks/AGENTS.md）"
+            f"    - PKS 实例位置见 Workspace 根 `.pks-workspace.yaml` 的"
+            f" pks_instance_path（实例入口：实例目录/AGENTS.md）"
         )
         return "exists_suggestion", suggestion
     adapter = ADAPTER_DIR / entry_name
@@ -109,15 +116,83 @@ def check_entry(workspace: Path, entry_name: str) -> tuple[str, str | None]:
     return "skipped", f"产品仓库未提供 {entry_name} 模板"
 
 
+def _resolve_target(args: argparse.Namespace, workspace: Path):
+    """解析实例目标目录与路径模式。
+
+    返回 (target, instance_path_mode, error)。instance_path_mode 表示使用
+    --instance-path 新契约（base: workspace 配置 + local-paths + 指针）。
+    含糊组合一律拒绝，不猜测。
+    """
+    instance_path_mode = bool(getattr(args, "instance_path", None))
+    if instance_path_mode:
+        if args.instance_name != "project-pks":
+            return None, False, (
+                f"含糊组合：--instance-path 与非默认 --instance-name "
+                f"（{args.instance_name}）不可同时提供；请只使用其一")
+        if getattr(args, "absolute_paths", False):
+            return None, False, (
+                "含糊组合：--instance-path 模式使用 Workspace 基准相对路径"
+                "（base: workspace），不支持 --absolute-paths")
+        target = Path(args.instance_path).resolve()
+        if target == workspace:
+            return None, False, "PKS Instance 路径不能与 Workspace 相等"
+        if is_within(workspace, target):
+            return None, False, (
+                "PKS Instance 不能是 Workspace 的祖先目录"
+                "（否则 Workspace 落入实例 Git Root）")
+        return target, True, ""
+    return workspace / args.instance_name, False, ""
+
+
+def ensure_workspace_pointer(workspace: Path, target: Path) -> int:
+    """确保 Workspace 指针 `.pks-workspace.yaml` 与实例位置一致（fail-closed）。
+
+    返回退出码：0 正常（已存在且一致或新建成功）；4 已存在但指向不同实例。
+    """
+    pointer_path = workspace / ".pks-workspace.yaml"
+    if pointer_path.exists():
+        try:
+            import yaml  # noqa: F401
+            from pks_bootstrap_common import load_yaml
+            pointer = load_yaml(pointer_path)
+        except Exception as e:  # noqa: BLE001
+            print_zh(f"[阻断] Workspace 指针无法解析（不自动接管）："
+                     f"{pointer_path} — {e.__class__.__name__}: {e}")
+            return EXIT_BLOCKED
+        recorded = str((pointer or {}).get("pks_instance_path") or "")
+        if recorded and not is_within(target, Path(recorded)) \
+                and not is_within(Path(recorded), target):
+            print_zh(f"[阻断] Workspace 指针指向不同实例：{recorded} != {target}")
+            print_zh("       指针是本机定位的单一事实；如需更换实例请先人工处理该文件。")
+            return EXIT_BLOCKED
+        # 一致（含目录尚未创建时的前缀匹配）：补充缺失字段为 pending 状态由编排层更新
+        return EXIT_OK
+    data = build_workspace_pointer(workspace, target,
+                                   agent_entry_status="pending")
+    errs = validate_against(data, "workspace-pointer.schema.json")
+    if errs:
+        print_zh("[阻断] 生成的 Workspace 指针未通过 Schema 校验：", "; ".join(errs[:3]))
+        return EXIT_ERROR
+    if exclusive_write_yaml(data, pointer_path):
+        print_zh(f"[B0-00] Workspace 指针已创建：{pointer_path}"
+                 "（实例定位单一事实，本机文件）")
+        return EXIT_OK
+    return EXIT_OK
+
+
 def run(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).resolve()
     instance_name = args.instance_name
-    target = workspace / instance_name
+    target, instance_path_mode, combo_err = _resolve_target(args, workspace)
+    if combo_err:
+        print_zh(f"[错误] {combo_err}")
+        return EXIT_ERROR
     pending: list[str] = []
 
     print_zh("== PKS B0：Install / Attach ==")
     print_zh(f"Workspace Root : {workspace}")
-    print_zh(f"实例目标目录   : {target}")
+    print_zh(f"实例目标目录   : {target}"
+             + ("（--instance-path 独立路径模式）" if instance_path_mode else ""))
 
     # ---------- B0-01 确认实例目标目录 ----------
     # 必须在创建目标目录或复制模板之前检查所有祖先 Git Root。
@@ -131,6 +206,13 @@ def run(args: argparse.Namespace) -> int:
         print_zh(f"[阻断] 实例目标位于现有 Git 仓库内部：{enclosing_git_root}")
         print_zh("       请将 Workspace / Project PKS Instance 放到源码仓库外部；本次未创建目标目录或写入任何文件。")
         return EXIT_BLOCKED
+
+    if not workspace.exists():
+        workspace.mkdir(parents=True, exist_ok=True)
+    if instance_path_mode:
+        rc = ensure_workspace_pointer(workspace, target)
+        if rc != EXIT_OK:
+            return rc
 
     already_pks = (target / ".pks" / "config.yaml").exists()
     resumable = (target / ".pks" / "bootstrap-state.yaml").exists()
@@ -201,6 +283,10 @@ def run(args: argparse.Namespace) -> int:
         print_zh("       B0 不能标记 completed；请提供 --repo 或 --discover-repos，或使用 --defer-repos。")
         return EXIT_BLOCKED
 
+    # 路径语义（B09 增量增强 v0.2 §4.3）：
+    # - --instance-path 模式：repo 以 Workspace 为基准（base: workspace），
+    #   workspace.root 使用逻辑引用 @workspace（本机真实路径在 .pks/local-paths.yaml）；
+    # - 旧模式（仅 --instance-name）：保持 Instance Root 基准，旧调用零回归。
     config = {
         "schema_version": 1,
         "pks": {
@@ -209,7 +295,8 @@ def run(args: argparse.Namespace) -> int:
             "instance_root": ".",
         },
         "workspace": {
-            "root": rel_path(target, workspace, allow_absolute=args.absolute_paths) or ".",
+            "root": (WORKSPACE_REF if instance_path_mode else
+                     rel_path(target, workspace, allow_absolute=args.absolute_paths) or "."),
             "agent_entry_mode": "workspace-root" if args.entry in ("AGENTS.md", "CLAUDE.md")
                                 else ("pks-root" if args.entry == "pks-root" else "manual"),
         },
@@ -223,9 +310,12 @@ def run(args: argparse.Namespace) -> int:
     for rid, rpath in sorted(valid_repos.items()):
         try:
             config["repositories"][rid] = {
-                "path": rel_path(target, rpath, allow_absolute=args.absolute_paths),
+                "path": (rel_path(workspace, rpath) if instance_path_mode else
+                         rel_path(target, rpath, allow_absolute=args.absolute_paths)),
                 "kind": "source",
             }
+            if instance_path_mode:
+                config["repositories"][rid]["base"] = "workspace"
         except ValueError as e:
             print_zh(f"[阻断] {e}")
             return EXIT_BLOCKED
@@ -235,9 +325,21 @@ def run(args: argparse.Namespace) -> int:
         print_zh("[阻断] 生成的 config.yaml 未通过 Schema 校验：", "; ".join(errs[:3]))
         return EXIT_ERROR
     if exclusive_write_yaml(config, target / ".pks" / "config.yaml"):
-        print_zh(f"[B0-04] .pks/config.yaml 已创建（{len(config['repositories'])} 个仓库，路径相对实例根解析）。")
+        base_note = ("workspace 基准（base: workspace）" if instance_path_mode
+                     else "实例根基准")
+        print_zh(f"[B0-04] .pks/config.yaml 已创建（{len(config['repositories'])} 个仓库，"
+                 f"路径相对{base_note}解析）。")
     else:
         print_zh("[B0-04] config.yaml 已存在（未覆盖）。")
+
+    # ---------- B0-04.5 本机运行时路径（instance-path 模式） ----------
+    if instance_path_mode:
+        if exclusive_write_yaml(build_local_paths(workspace),
+                                target / ".pks" / "local-paths.yaml"):
+            print_zh(f"[B0-04.5] .pks/local-paths.yaml 已创建"
+                     f"（workspace_root={workspace}；已加入实例 .gitignore，不提交）。")
+        else:
+            print_zh("[B0-04.5] .pks/local-paths.yaml 已存在（未覆盖）。")
 
     # ---------- B0-05 Agent 入口 ----------
     if args.entry in ("AGENTS.md", "CLAUDE.md"):
@@ -252,7 +354,11 @@ def run(args: argparse.Namespace) -> int:
 
     # ---------- B0-06 边界检查 + B0-07 状态记录 ----------
     for rid, rel in config["repositories"].items():
-        resolved = (target / rel["path"]).resolve()
+        try:
+            resolved = resolve_repo_path(target, rid, rel, config)
+        except Exception as e:  # noqa: BLE001
+            pending.append(f"B0-06：配置路径不可解析：{rid}（{e}）")
+            continue
         if not resolved.is_dir():
             pending.append(f"B0-06：配置路径暂不可解析：{rid}={rel['path']}")
 
@@ -326,7 +432,12 @@ def verify_existing(target: Path, args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="PKS B0 Install/Attach（安全、幂等、不覆盖用户文件）")
     ap.add_argument("--workspace", required=True, help="Workspace Root 目录")
-    ap.add_argument("--instance-name", default="project-pks")
+    ap.add_argument("--instance-name", default="project-pks",
+                    help="实例目录名（与 --workspace 组合使用；默认 project-pks）")
+    ap.add_argument("--instance-path", default=None,
+                    help="Project PKS Instance 独立绝对路径（可与 Workspace 不同盘符；"
+                         "启用 workspace 基准路径契约；不可与非默认 --instance-name "
+                         "或 --absolute-paths 同时提供）")
     ap.add_argument("--repo", action="append", default=[], metavar="id=path",
                     help="显式关联 Source Repository（可多次）")
     ap.add_argument("--discover-repos", action="store_true",

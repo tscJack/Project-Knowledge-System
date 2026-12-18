@@ -285,13 +285,15 @@ python scripts/pks_check.py product
 python pks.py init
 ```
 
-简体中文向导依次收集：项目名称（先问名称，避免与路径混淆）、Workspace 路径（回车自动取 `~/Projects/<项目名>`，或输入自定义绝对路径）、后端 Git 地址（可留空）、前端 Git 地址（可留空）、两端都留空时的单仓库 / Monorepo Git 地址、可选附加仓库（`id=url`）、Project ID（可全部回车自动推导）。确认初始化计划后，CLI 自动完成：
+简体中文向导依次收集：项目名称（先问名称，避免与路径混淆）、Workspace 路径（回车自动取 `~/Projects/<项目名>`，或输入自定义绝对路径）、PKS 实例目录（默认 `<Workspace>/project-pks`，回车接受；也可输入独立绝对路径——允许在 Workspace 外部或不同盘符）、后端 Git 地址（可留空）、前端 Git 地址（可留空）、两端都留空时的单仓库 / Monorepo Git 地址、可选附加仓库（`id=url`）、Project ID（可全部回车自动推导）。确认初始化计划后，CLI 自动完成：
 
 1. `git ls-remote` 验证所有远端可达；
 2. Clone 到 Workspace 内隐藏 staging 目录，全部成功后移动到 `backend/`、`frontend/`、`app/` 或 `<id>/` 最终目录；
-3. 调用 B0 创建 `project-pks/` 实例（含 Config、Bootstrap State 与实例 Git 边界）；
+3. 调用 B0 创建 PKS Instance（含 Config、Bootstrap State、实例 Git 边界、Workspace 指针 `.pks-workspace.yaml` 与本机路径文件 `.pks/local-paths.yaml`）；
 4. 调用 B1 生成最小 `project/PROFILE.yaml`（有限只读发现，未知保持 unknown）；
 5. 运行 `validate_instance.py` 与 `pks_check.py all` 做最终校验并输出摘要。
+
+**路径与配置契约**：Workspace 与 PKS Instance 是两个独立可配置的路径；`.pks-workspace.yaml`（Workspace 根）是实例定位指针，`.pks/local-paths.yaml`（实例内，已加入实例 .gitignore）保存本机 Workspace 绝对路径，`.pks/config.yaml` 中仓库路径以 Workspace 为基准（`base: workspace`，如 `path: backend`），不含本机绝对路径，可随项目版本管理；旧配置（无 `base` 字段）仍按实例根基准向后兼容。
 
 成功时显示 `ready_for_first_task` 与目录布局；随后在 Workspace 中打开受支持的 Agent，直接描述第一个真实任务即可（不需要手工执行 B0/B1/B2 命令）。
 
@@ -300,6 +302,8 @@ python pks.py init
 **错误分类（不与"URL 无效"混为一谈）：** URL 格式错误、DNS 解析失败、连接被拒绝 / 超时、认证失败、TLS 证书错误、仓库不存在或无权限、空仓库由语法校验与 `git ls-remote --heads` 分层区分；空仓库属合法情况（无分支也能完成接入）；认证失败等访问类错误会给出对应中文修复建议，不会提示"URL 无效"。
 
 **失败与恢复：** 任一仓库验证或 Clone 失败时初始化暂停，已成功的仓库与运行状态保留在 `<workspace>/.pks-init/state.json`；修复网络或凭据后运行 `python pks.py init --resume` 从断点继续（已放置仓库不重复 Clone，B0/B1 已完成阶段不重复执行）。`--resume` 会校验 run_id、计划 hash 与各仓库 Git Root / remote；与原计划不一致时暂停并要求重新确认。
+
+**再次运行与变更：** 对已初始化（存在 `.pks-workspace.yaml`）的 Workspace 再运行 `python pks.py init --workspace <workspace>`，进入已初始化项目模式：展示现有配置与检查结果并返回 `already_initialized`，不再询问路径与 Git URL、不重复 Clone / B0 / B1。如需变更实例路径或仓库，显式使用 `--reconfigure`：展示差异计划并要求重新确认；首版仅自动应用"新增仓库"（Clone + 放置 + 追加 config 条目 + B1 增量合并），实例 / 仓库的移动或删除只展示人工操作计划，绝不自动移动。
 
 **环境自检：** `python pks.py doctor` 检查 Python 3.11+、Git、`PyYAML` / `jsonschema` 与产品必要文件（只读，不安装）。
 
