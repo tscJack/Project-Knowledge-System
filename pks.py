@@ -1398,9 +1398,10 @@ def cleanup_run_state(workspace: Path, state: dict) -> None:
     staging_parent = sdir / "staging"
     if staging_parent.is_dir() and not any(staging_parent.iterdir()):
         staging_parent.rmdir()
-    # 只删除本 run 明确拥有的状态文件；备份（state.json.bak*）保留供用户核查
-    for f in sorted(sdir.glob("state.json*")):
-        if f.is_file():
+    # 只删除本 run 明确拥有的状态文件；备份（state.json.bak*）必须保留供用户核查
+    for f in sorted(sdir.iterdir()):
+        if f.is_file() and (f.name == "state.json"
+                            or f.name.startswith("state.json.tmp.")):
             f.unlink(missing_ok=True)
     leftovers = [p.name for p in sdir.iterdir()] if sdir.exists() else []
     if leftovers:

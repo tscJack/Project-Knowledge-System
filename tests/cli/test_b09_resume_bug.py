@@ -410,6 +410,19 @@ class TestAtomicState(unittest.TestCase):
         self.assertEqual(len(data["transitions"]), 2)
         self.assertTrue(all("at" in t for t in data["transitions"]))
 
+    def test_backup_preserved_on_success_cleanup(self):
+        """§11：成功后清理不得删除用户 state 备份（BUG-B09-RESUME-001 现场回归）。"""
+        ws = self.tmp / "ws-clean"
+        sdir = ws / pks.STATE_DIRNAME
+        sdir.mkdir(parents=True)
+        state = {"schema_version": 1, "run_id": "r-clean", "phase": "completed",
+                 "repositories": [], "transitions": []}
+        pks.save_state(ws, state)
+        (sdir / "state.json.bak-before-resume-fix").write_text("{}", encoding="utf-8")
+        pks.cleanup_run_state(ws, state)
+        self.assertTrue((sdir / "state.json.bak-before-resume-fix").exists())
+        self.assertFalse(pks.state_file(ws).exists())
+
 
 if __name__ == "__main__":
     unittest.main()
