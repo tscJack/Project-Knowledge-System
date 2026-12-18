@@ -319,7 +319,7 @@ class TestDoctor(B09TestBase):
     def test_doctor_passes_on_product_repo(self):
         r = self.run_cli("doctor")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("SUMMARY: ALL Passed", r.stdout)
+        self.assertIn("SUMMARY: 全部通过", r.stdout)
         self.assertIn("Python 3.11+", r.stdout)
 
 
@@ -367,13 +367,15 @@ class TestWizard(B09TestBase):
                                   project_id=None)
 
     def test_wizard_full_flow_backend_frontend(self):
-        # B09 增量：向导顺序改为 项目名称 → Workspace → 仓库地址 → 附加仓库 → ID
+        # B09 增量：向导顺序改为 项目名称 → Workspace → 仓库地址/分支 → 附加仓库 → ID
         answers = iter([
             "",                                            # 项目名称（自动）
             "",                                            # Workspace（自动）
             "",                                            # PKS 实例目录（默认）
             "git@github.com:company/api.git",              # 后端
+            "",                                            # 后端代码分支（默认）
             "https://github.com/company/web.git",          # 前端
+            "",                                            # 前端代码分支（默认）
             "",                                            # 附加仓库结束
             "",                                            # Project ID（自动）
         ])
@@ -393,6 +395,7 @@ class TestWizard(B09TestBase):
             "",                                        # 后端（空）
             "",                                        # 前端（空）
             "git@github.com:company/mono.git",         # Monorepo（必填）
+            "",                                        # Monorepo 代码分支（默认）
             "",                                        # 附加仓库结束
             "",                                        # ID
         ])
@@ -409,6 +412,7 @@ class TestWizard(B09TestBase):
             "",                                        # Workspace（自动）
             "",                                        # PKS 实例目录（默认）
             "git@github.com:company/智慧业务系统.git",  # 后端
+            "",                                        # 后端代码分支（默认）
             "",                                        # 前端
             "",                                        # 附加仓库
             "",                                        # ID
@@ -427,6 +431,7 @@ class TestWizard(B09TestBase):
             "",                                        # PKS 实例目录（默认）
             "https://u:p@bad.org/x.git",               # 首次非法
             "git@github.com:company/api.git",          # 重问后合法
+            "",                                        # 后端代码分支（默认）
             "",                                        # 前端
             "",                                        # 附加仓库
             "",                                        # ID

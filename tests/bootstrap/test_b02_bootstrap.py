@@ -368,7 +368,7 @@ class TestB1Profile(B02TestBase):
         self.assertEqual(r.returncode, 4)  # Schema 校验失败 → 阻断
         v = run_script("validate_instance.py", "--instance", inst)
         self.assertEqual(v.returncode, 1)
-        self.assertIn("Failed", v.stdout)
+        self.assertIn("[失败]", v.stdout)
 
 
 class TestIdHelper(B02TestBase):

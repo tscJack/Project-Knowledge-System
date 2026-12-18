@@ -217,7 +217,7 @@ class TestBugWorkflow(SyncBase):
         self.assertTrue((self.instance / "state" / "ACTIVE-BUGS.md").exists())
         r = run_script("pks_check.py", "all", "--instance", str(self.instance),
                        "--only", "bugs,index")
-        self.assertIn("Failed=0", r.stdout)
+        self.assertIn("失败=0", r.stdout)
 
 
 # ---------------------------------------------------------------- feature-workflow

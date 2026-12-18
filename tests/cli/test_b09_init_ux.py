@@ -1,0 +1,710 @@
+# -*- coding: utf-8 -*-
+"""UX-002 验收测试：初始化输出中文化、统一终端体验、分仓库代码分支选择。
+
+覆盖：
+- 共享输出工具：中文状态映射、颜色开关（NO_COLOR / 非 TTY）、Unicode→ASCII 降级、
+  CJK 宽度对齐、无颜色仍可读；
+- init 输出：Banner、分区（计划/进度/结果）、正常模式简洁、--verbose 详情、
+  失败摘要字段、中文警告/错误/恢复建议、技术标识与用户数据保留、凭据脱敏；
+- 子脚本输出：B0/B1 阶段标题与 完成/通过/警告/暂停/阻断 状态、摘要中文化，
+  validate_instance / pks_check 中文状态行与中文 SUMMARY；
+- 分支：backend/frontend/additional 独立分支、交互分支询问（留空默认）、
+  分支名格式校验、远端分支存在性校验、失败不回退默认分支、
+  Clone 实际分支与指定一致、失败不放置不进入 B0、staging 恢复分支校验、
+  B1 Profile 记录实际分支、resume 保留分支与计划哈希；
+- 真实隔离环境执行（本地 bare repo，无公共网络）。
+
+运行：python -m unittest tests.cli.test_b09_init_ux -v
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = PRODUCT_ROOT / "scripts"
+sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(SCRIPTS))
+import pks  # noqa: E402
+import pks_ui as ui  # noqa: E402
+
+import yaml  # noqa: E402
+
+PY = sys.executable
+GIT_IDENTITY = ["-c", "user.name=pks-test", "-c", "user.email=pks-test@example.com"]
+
+POM = """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <artifactId>demo-backend</artifactId>
+</project>
+"""
+PKG = json.dumps({"name": "fe", "dependencies": {"vue": "^3.4.0"}})
+
+
+def sh(*args, cwd=None, check=False):
+    r = subprocess.run([str(a) for a in args], cwd=cwd, capture_output=True,
+                       text=True, encoding="utf-8", errors="replace")
+    if check and r.returncode != 0:
+        raise AssertionError(f"command failed: {args}\n{r.stdout}\n{r.stderr}")
+    return r
+
+
+def run_script(name: str, *args):
+    return sh(PY, SCRIPTS / name, *args)
+
+
+def make_bare(path: Path, default_files: dict[str, str],
+              branches: dict[str, dict[str, str]] | None = None) -> Path:
+    """构造本地 bare 仓库：main 默认分支 + 额外分支（各自可含不同文件内容）。"""
+    work = path.parent / (path.name + "-seed")
+    work.mkdir(parents=True, exist_ok=True)
+    for rel, content in default_files.items():
+        f = work / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(content, encoding="utf-8")
+    sh("git", "-C", work, "init", "-b", "main", check=True)
+    sh("git", "-C", work, *GIT_IDENTITY, "add", "-A", check=True)
+    sh("git", "-C", work, *GIT_IDENTITY, "commit", "-m", "main", check=True)
+    for br, files in (branches or {}).items():
+        sh("git", "-C", work, "checkout", "-b", br, "main", check=True)
+        for rel, content in files.items():
+            f = work / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(content, encoding="utf-8")
+        sh("git", "-C", work, *GIT_IDENTITY, "add", "-A", check=True)
+        sh("git", "-C", work, *GIT_IDENTITY, "commit", "-m", br, check=True)
+    sh("git", "-C", work, "checkout", "main", check=True)
+    sh("git", "clone", "--bare", "--", work, path, check=True)
+    shutil.rmtree(work, ignore_errors=True)
+    return path
+
+
+def capture(fn):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        result = fn()
+    return result, buf.getvalue()
+
+
+def make_plan(ws: Path, specs: list[tuple[str, str, str]]):
+    """specs: [(repo_id, clone_url, branch)]；返回 (plan, entry, state)。"""
+    plan = pks.InitPlan(
+        project_name=ws.name,
+        project_id=pks.make_project_id(ws.name)[0],
+        workspace=str(ws),
+        instance_name=pks.INSTANCE_NAME,
+        repositories=[pks.RepositorySpec(id=rid, clone_url=url,
+                                         target_name=rid, branch=br)
+                      for rid, url, br in specs],
+    )
+    entry, status = pks.decide_agent_entry(ws)
+    return plan, entry, pks.new_state(plan, status)
+
+
+class _FakeStream:
+    def __init__(self, encoding: str = "utf-8", tty: bool = False):
+        self.encoding = encoding
+        self._tty = tty
+        self.buf = io.StringIO()
+
+    def isatty(self):
+        return self._tty
+
+    def write(self, s):
+        self.buf.write(s)
+
+    def getvalue(self):
+        return self.buf.getvalue()
+
+
+class TestSharedUi(unittest.TestCase):
+    def test_status_labels_are_chinese(self):
+        expected = {
+            "running": "执行中", "done": "完成", "warning": "警告",
+            "failed": "失败", "skipped": "跳过", "pending": "待确认",
+        }
+        for key, label in expected.items():
+            self.assertEqual(ui.status_label(key), label)
+        self.assertEqual(ui.status_label("Passed"), "通过")
+        self.assertEqual(ui.status_label("Failed"), "失败")
+        self.assertEqual(ui.status_label("Blocked"), "阻断")
+
+    def test_banner_and_version_from_manifest(self):
+        manifest = json.loads((PRODUCT_ROOT / "product-manifest.json")
+                              .read_text(encoding="utf-8"))
+        text = ui.product_banner(manifest["product_version"], stream=_FakeStream())
+        self.assertIn("PKS  项目知识系统", text)
+        self.assertIn("PROJECT KNOWLEDGE SYSTEM", text)
+        self.assertIn("项目初始化", text)
+        self.assertIn(f"产品版本：{manifest['product_version']}", text)
+        self.assertEqual(pks.product_version(), manifest["product_version"])
+
+    def test_banner_ascii_fallback_when_unicode_unsupported(self):
+        with mock.patch.dict(os.environ, {"PKS_ASCII": "1"}):
+            stream = _FakeStream()
+            self.assertFalse(ui.supports_unicode(stream))
+            text = ui.product_banner("1.0", stream=stream)
+        for ch in "╔╗╚╝═║":
+            self.assertNotIn(ch, text)
+        self.assertIn("+", text)
+        self.assertIn("|", text)
+        self.assertIn("PKS  项目知识系统", text)
+
+    def test_encoding_fallback_detects_ascii_stream(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("PKS_ASCII", None)
+            self.assertFalse(ui.supports_unicode(_FakeStream(encoding="ascii")))
+            self.assertTrue(ui.supports_unicode(_FakeStream(encoding="utf-8")))
+
+    def test_box_display_width_consistent(self):
+        lines = ui.product_banner("0.1.0-dev", stream=_FakeStream())
+        widths = {ui.display_width(line) for line in lines.splitlines()}
+        self.assertEqual(len(widths), 1, lines)
+        self.assertEqual(len(lines.splitlines()[0]) - 2, ui.BOX_WIDTH + 2)
+
+    def test_color_only_when_tty_and_no_color_respected(self):
+        tty = _FakeStream(tty=True)
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("NO_COLOR", None)
+            os.environ.pop("PKS_NO_COLOR", None)
+            os.environ.pop("TERM", None)
+            colored = ui.format_status("done", "仓库克隆", stream=tty)
+            self.assertIn("\033[", colored)
+            import re
+            plain_colored = re.sub(r"\x1b\[[0-9;]*m", "", colored)
+            self.assertIn("[完成] 仓库克隆", plain_colored)
+            with mock.patch.dict(os.environ, {"NO_COLOR": "1"}):
+                plain = ui.format_status("done", "仓库克隆", stream=tty)
+            self.assertNotIn("\033[", plain)
+            self.assertIn("[完成] 仓库克隆", plain)
+        non_tty = _FakeStream(tty=False)
+        self.assertNotIn("\033[", ui.format_status("done", "x", stream=non_tty))
+
+    def test_status_is_not_expressed_only_by_icon(self):
+        text = ui.format_status("failed", "远端仓库验证", stream=_FakeStream())
+        self.assertIn("[失败] 远端仓库验证", text)
+
+
+class TestWizardPromptsZhAndBranches(unittest.TestCase):
+    def _args(self):
+        return argparse.Namespace(workspace=None, backend=None, frontend=None,
+                                  app=None, repo=[], project_name=None,
+                                  project_id=None)
+
+    def test_prompts_chinese_and_independent_branches(self):
+        answers = iter([
+            "演示项目", "", "",                       # 名称/Workspace/实例目录
+            "https://git.example.com/org/api.git", "feature/login",   # 后端+分支
+            "https://git.example.com/org/web.git", "develop",         # 前端+分支
+            "docs=https://git.example.com/org/docs.git", "release/docs",  # 附加+分支
+            "",                                                     # 附加仓库结束
+            "",                                                     # Project ID
+        ])
+        prompts: list[str] = []
+
+        def fake_ask(prompt, *a, **k):
+            prompts.append(prompt)
+            return next(answers)
+
+        with mock.patch.object(pks, "ask_input", side_effect=fake_ask):
+            _, out = capture(lambda: pks.build_init_plan(self._args(), interactive=True))
+        joined = "\n".join(prompts)
+        for phrase in ("项目名称", "Workspace 路径", "PKS 实例目录", "Git 地址", "代码分支"):
+            self.assertIn(phrase, joined)
+        self.assertIn("一、项目初始化配置", out)
+        self.assertIn("二、代码仓库配置", out)
+        self.assertIn("[后端仓库]", out)
+        self.assertIn("[前端仓库]", out)
+        self.assertIn("[附加仓库]", out)
+
+    def test_branch_not_asked_when_url_empty(self):
+        prompts: list[str] = []
+        answers = iter(["", "", "", "https://git.example.com/org/api.git",
+                        "", "", "", ""])
+
+        def fake_ask(prompt, *a, **k):
+            prompts.append(prompt)
+            return next(answers)
+
+        with mock.patch.object(pks, "ask_input", side_effect=fake_ask):
+            plan, _ = pks.build_init_plan(self._args(), interactive=True)
+        self.assertEqual(sum("代码分支" in p for p in prompts), 1)
+        self.assertEqual(plan.repositories[0].branch, "")
+
+    def test_invalid_branch_re_asks(self):
+        answers = iter([
+            "", "", "",
+            "https://git.example.com/org/api.git", "bad branch", "feature/ok",
+            "", "", "", "",
+        ])
+        with mock.patch.object(pks, "ask_input",
+                               side_effect=lambda *a, **k: next(answers)):
+            with mock.patch("sys.stdout", new_callable=io.StringIO) as buf:
+                plan, _ = pks.build_init_plan(self._args(), interactive=True)
+        out = buf.getvalue()
+        self.assertIn("分支名称无效", out)
+        self.assertEqual(plan.repositories[0].branch, "feature/ok")
+
+
+class TestBranchArgumentValidation(unittest.TestCase):
+    def _args(self, **kw):
+        base = dict(workspace=None, backend=None, backend_branch=None,
+                    frontend=None, frontend_branch=None, app=None,
+                    app_branch=None, repo=[], repo_branch=[],
+                    project_name=None, project_id=None)
+        base.update(kw)
+        return argparse.Namespace(**base)
+
+    def test_validate_branch_name(self):
+        for ok_name in ("", "develop", "feature/login", "release/v1.2"):
+            ok, msg = pks.validate_branch_name(ok_name)
+            self.assertTrue(ok, (ok_name, msg))
+        for bad in ("bad branch", "-leading", "a..b"):
+            ok, msg = pks.validate_branch_name(bad)
+            self.assertFalse(ok, bad)
+            self.assertIn("分支", msg)
+
+    def test_collect_repos_with_independent_branches(self):
+        args = self._args(
+            backend="https://git.example.com/org/api.git", backend_branch="feature/a",
+            frontend="https://git.example.com/org/web.git", frontend_branch="feature/b",
+            repo=["docs=https://git.example.com/org/docs.git"],
+            repo_branch=["docs=develop"],
+        )
+        specs = pks.collect_repos_from_args(args)
+        got = {s.id: s.branch for s in specs}
+        self.assertEqual(got, {"backend": "feature/a", "frontend": "feature/b",
+                               "docs": "develop"})
+
+    def test_invalid_branch_rejected_as_usage_error(self):
+        args = self._args(backend="https://git.example.com/org/api.git",
+                          backend_branch="bad branch")
+        with self.assertRaises(pks.SystemExitWithCode) as cm:
+            pks.collect_repos_from_args(args)
+        self.assertEqual(cm.exception.code, pks.EXIT_USAGE)
+        self.assertIn("分支", cm.exception.message)
+
+    def test_plan_hash_includes_selected_branch(self):
+        def make(branch):
+            return pks.InitPlan(
+                project_name="demo", project_id="demo", workspace="/tmp/demo",
+                instance_name=pks.INSTANCE_NAME,
+                repositories=[pks.RepositorySpec(
+                    id="backend", clone_url="https://git.example.com/a/b.git",
+                    target_name="backend", branch=branch)])
+        default_plan = make("")
+        branch_plan = make("develop")
+        other_plan = make("feature/x")
+        self.assertNotIn("branch", default_plan.canonical()["repositories"][0])
+        self.assertEqual(branch_plan.canonical()["repositories"][0]["branch"], "develop")
+        self.assertNotEqual(default_plan.plan_hash(), branch_plan.plan_hash())
+        self.assertNotEqual(branch_plan.plan_hash(), other_plan.plan_hash())
+        self.assertEqual(branch_plan.plan_hash(), make("develop").plan_hash())
+
+    def test_branch_without_url_rejected(self):
+        args = self._args(backend_branch="develop")
+        with self.assertRaises(pks.SystemExitWithCode) as cm:
+            pks.collect_repos_from_args(args)
+        self.assertEqual(cm.exception.code, pks.EXIT_USAGE)
+        self.assertIn("--backend-branch", cm.exception.message)
+
+    def test_unknown_repo_branch_target_rejected(self):
+        args = self._args(backend="https://git.example.com/org/api.git",
+                          repo_branch=["nope=develop"])
+        with self.assertRaises(pks.SystemExitWithCode) as cm:
+            pks.collect_repos_from_args(args)
+        self.assertEqual(cm.exception.code, pks.EXIT_USAGE)
+        self.assertIn("nope", cm.exception.message)
+
+    def test_plan_renders_chinese_branch_and_redacts_credentials(self):
+        plan = pks.InitPlan(
+            project_name="演示", project_id="demo", workspace="/tmp/demo",
+            instance_name=pks.INSTANCE_NAME,
+            repositories=[pks.RepositorySpec(
+                id="backend", clone_url="https://user:super-secret@git.example.com/a/b.git",
+                target_name="backend", branch="feature/login", insecure_http=False)])
+        # render_plan 对 URL 脱敏展示
+        text = pks.render_plan(plan, "AGENTS.md", "will_create", [], resume=False)
+        self.assertNotIn("super-secret", text)
+        self.assertIn("代码分支    ：feature/login", text)
+        self.assertIn("三、初始化计划", text)
+
+
+class BranchExecutionBase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="pks-ux002-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def backend_bare(self, name: str = "backend-bare",
+                     branches: dict[str, dict[str, str]] | None = None) -> Path:
+        default = {"README.md": "# demo-backend\n演示后端。\n", "pom.xml": POM,
+                   "branch.txt": "main\n"}
+        return make_bare(self.tmp / f"{name}.git", default, branches or {
+            "develop": {"branch.txt": "develop\n"},
+            "feature/login": {"branch.txt": "feature/login\n"},
+            "feature/ui": {"branch.txt": "feature/ui\n"},
+        })
+
+    def frontend_bare(self) -> Path:
+        return make_bare(self.tmp / "frontend-bare.git",
+                         {"package.json": PKG, "branch.txt": "main\n"},
+                         {"feature/ui": {"branch.txt": "feature/ui\n"},
+                          "develop": {"branch.txt": "develop\n"}})
+
+    def run_plan(self, plan, entry, state, verbose=False):
+        return capture(lambda: pks.execute_plan(
+            plan, entry, state, plan.project_name, verbose=verbose))
+
+    def profile(self, ws: Path) -> dict:
+        return yaml.safe_load((ws / pks.INSTANCE_NAME / "project" / "PROFILE.yaml")
+                              .read_text(encoding="utf-8"))
+
+    def current_branch(self, path: Path) -> str:
+        return sh("git", "-C", path, "branch", "--show-current").stdout.strip()
+
+
+class TestBranchExecution(BranchExecutionBase):
+    def test_default_branch_when_unspecified(self):
+        ws = self.tmp / "ws-default"
+        bare = self.backend_bare()
+        plan, entry, state = make_plan(ws, [("backend", str(bare), "")])
+        rc, out = self.run_plan(plan, entry, state)
+        self.assertEqual(rc, pks.EXIT_OK, out)
+        self.assertEqual(self.current_branch(ws / "backend"), "main")
+        repos = self.profile(ws)["topology"]["repositories"]
+        self.assertEqual(repos[0]["branch"], "main")
+        self.assertIn("  代码分支    ：远端默认分支（自动选择）", pks.render_plan(
+            plan, entry, "will_create", [], resume=False))
+
+    def test_backend_custom_branch_real_clone(self):
+        ws = self.tmp / "ws-feature"
+        bare = self.backend_bare()
+        plan, entry, state = make_plan(
+            ws, [("backend", str(bare), "feature/login")])
+        rc, out = self.run_plan(plan, entry, state)
+        self.assertEqual(rc, pks.EXIT_OK, out)
+        self.assertEqual(self.current_branch(ws / "backend"), "feature/login")
+        self.assertEqual((ws / "backend" / "branch.txt")
+                         .read_text(encoding="utf-8").strip(), "feature/login")
+        repos = self.profile(ws)["topology"]["repositories"]
+        self.assertEqual(repos[0]["branch"], "feature/login")
+        self.assertIn("backend → feature/login", out)
+        self.assertIn("代码分支    ：feature/login", pks.render_plan(
+            plan, entry, "will_create", [], resume=False))
+
+    def test_frontend_and_backend_different_branches(self):
+        ws = self.tmp / "ws-two"
+        be = self.backend_bare()
+        fe = self.frontend_bare()
+        plan, entry, state = make_plan(ws, [
+            ("backend", str(be), "develop"),
+            ("frontend", str(fe), "feature/ui"),
+        ])
+        rc, out = self.run_plan(plan, entry, state)
+        self.assertEqual(rc, pks.EXIT_OK, out)
+        self.assertEqual(self.current_branch(ws / "backend"), "develop")
+        self.assertEqual(self.current_branch(ws / "frontend"), "feature/ui")
+        repos = {r["id"]: r for r in self.profile(ws)["topology"]["repositories"]}
+        self.assertEqual(repos["backend"]["branch"], "develop")
+        self.assertEqual(repos["frontend"]["branch"], "feature/ui")
+        self.assertIn("backend → develop", out)
+        self.assertIn("frontend → feature/ui", out)
+
+    def test_additional_repo_own_branch(self):
+        ws = self.tmp / "ws-extra"
+        be = self.backend_bare()
+        docs = make_bare(self.tmp / "docs.git",
+                         {"README.md": "# docs\n", "branch.txt": "main\n"},
+                         {"release/docs": {"branch.txt": "release/docs\n"}})
+        plan, entry, state = make_plan(ws, [
+            ("backend", str(be), "develop"),
+            ("docs", str(docs), "release/docs"),
+        ])
+        rc, out = self.run_plan(plan, entry, state)
+        self.assertEqual(rc, pks.EXIT_OK, out)
+        self.assertEqual(self.current_branch(ws / "docs"), "release/docs")
+        repos = {r["id"]: r for r in self.profile(ws)["topology"]["repositories"]}
+        self.assertEqual(repos["docs"]["branch"], "release/docs")
+
+    def test_nonexistent_branch_fails_explicitly_without_fallback(self):
+        ws = self.tmp / "ws-missing"
+        bare = self.backend_bare()
+        plan, entry, state = make_plan(
+            ws, [("backend", str(bare), "no-such-branch")])
+        rc, out = self.run_plan(plan, entry, state)
+        self.assertEqual(rc, pks.EXIT_PAUSED, out)
+        self.assertIn("远端仓库不存在指定分支：no-such-branch", out)
+        self.assertIn("不会自动回退到远端默认分支", out)
+        self.assertIn("初始化失败摘要", out)
+        self.assertIn("失败阶段   ：远端仓库验证", out)
+        self.assertIn("失败仓库   ：backend", out)
+        self.assertFalse((ws / "backend").exists())
+        self.assertFalse((ws / pks.INSTANCE_NAME).exists())
+        self.assertEqual(state["phase"], "paused")
+        st = pks.load_state(ws)
+        self.assertEqual(st["repositories"][0]["status"], "clone_failed")
+        self.assertEqual(st["repositories"][0]["last_error_kind"], "branch_not_found")
+
+    def test_actual_branch_mismatch_after_clone_blocks_placement(self):
+        ws = self.tmp / "ws-mismatch"
+        bare = self.backend_bare()
+        plan, entry, state = make_plan(ws, [("backend", str(bare), "develop")])
+        with mock.patch.object(pks, "git_current_branch", return_value="main"):
+            rc, out = self.run_plan(plan, entry, state)
+        self.assertEqual(rc, pks.EXIT_PAUSED, out)
+        self.assertIn("branch_mismatch", out)
+        self.assertIn("实际检出分支 main 与指定分支 develop 不一致", out)
+        self.assertFalse((ws / "backend").exists())
+        self.assertFalse((ws / pks.INSTANCE_NAME).exists())
+        st = pks.load_state(ws)
+        self.assertEqual(st["repositories"][0]["status"], "branch_mismatch")
+        self.assertEqual(st["phase"], "paused")
+
+    def test_resume_preserves_branch_and_plan_hash(self):
+        ws = self.tmp / "ws-resume"
+        bare = self.backend_bare()
+        plan, entry, state = make_plan(ws, [("backend", str(bare), "develop")])
+        with mock.patch.object(pks, "git_clone",
+                               return_value=(128, "fatal: simulated network failure")):
+            rc, out = self.run_plan(plan, entry, state)
+        self.assertEqual(rc, pks.EXIT_PAUSED, out)
+        st = pks.load_state(ws)
+        self.assertEqual(st["plan_hash"], plan.plan_hash())
+        self.assertEqual(st["repositories"][0]["branch"], "develop")
+        # 重建计划（模拟 --resume 的哈希校验）并继续执行：分支不丢失
+        restored = pks.InitPlan(
+            project_name=plan.project_name, project_id=plan.project_id,
+            workspace=plan.workspace, instance_name=plan.instance_name,
+            repositories=[pks.RepositorySpec(
+                id="backend", clone_url=str(bare), target_name="backend",
+                branch=st["repositories"][0]["branch"])])
+        self.assertEqual(restored.plan_hash(), st["plan_hash"])
+        rc2, out2 = self.run_plan(restored, entry, st)
+        self.assertEqual(rc2, pks.EXIT_OK, out2)
+        self.assertEqual(self.current_branch(ws / "backend"), "develop")
+
+    def test_resume_staging_actual_branch_mismatch_pauses(self):
+        ws = self.tmp / "ws-stage"
+        bare = self.backend_bare()
+        plan, entry, state = make_plan(ws, [("backend", str(bare), "develop")])
+        run_id = state["run_id"]
+        staging = pks.staging_root_for(ws, run_id) / "backend"
+        staging.parent.mkdir(parents=True, exist_ok=True)
+        sh("git", "clone", "--", str(bare), str(staging), check=True)
+        # 人为模拟上次 Clone 实际落到 main（与指定分支不一致）但状态未放置
+        state["repositories"][0]["status"] = "clone_failed"
+        state["repositories"][0]["staging_path"] = str(staging)
+        pks.save_state(ws, state)
+        st = pks.load_state(ws)
+        rc, out = self.run_plan(plan, entry, st)
+        self.assertEqual(rc, pks.EXIT_PAUSED, out)
+        self.assertIn("branch_mismatch", out)
+        self.assertFalse((ws / "backend").exists())
+        self.assertEqual(st["repositories"][0]["status"], "branch_mismatch")
+
+    def test_profile_merge_updates_observed_branch(self):
+        import b1_profile
+        existing = {
+            "topology": {"repositories": [
+                {"id": "backend", "kind": "source", "branch": "main"}]},
+            "project": {"shape": {"value": "single-repo", "status": "observed"}},
+        }
+        fresh = {
+            "topology": {"repositories": [
+                {"id": "backend", "kind": "source", "branch": "develop"}]},
+            "project": {"shape": {"value": "single-repo", "status": "observed"}},
+        }
+        merged, _skipped = b1_profile.merge_profile(existing, fresh)
+        self.assertEqual(merged["topology"]["repositories"][0]["branch"], "develop")
+
+
+class TestInitUxEndToEnd(BranchExecutionBase):
+    def test_progress_summary_and_subs_scripts_chinese(self):
+        ws = self.tmp / "ws-ux"
+        bare = self.backend_bare()
+        plan, entry, state = make_plan(
+            ws, [("backend", str(bare), "feature/login")])
+        rc, out = self.run_plan(plan, entry, state)
+        self.assertEqual(rc, pks.EXIT_OK, out)
+        # 分区（Banner 由 cmd_init 展示，CLI 用例覆盖；execute_plan 展示进度与结果）
+        self.assertIn("四、初始化执行进度", out)
+        self.assertIn("五、初始化结果", out)
+        self.assertIn("初始化完成", out)
+        # 状态标签与阶段顺序
+        for phrase in ("[完成] 远端仓库验证：backend",
+                       "[完成] 仓库克隆：backend",
+                       "[完成] 仓库安全放置：backend",
+                       "[完成] 创建 PKS 项目实例（B0）",
+                       "[完成] 生成项目最小画像（B1）",
+                       "[完成] 实例完整性校验",
+                       "[完成] 临时目录清理"):
+            self.assertIn(phrase, out)
+        self.assertIn("[执行中]", out)
+        # B0 / B1 关键中文信息
+        for phrase in ("== PKS 初始化阶段：B0 项目安装与关联 ==",
+                       "已创建 Workspace 定位指针",
+                       "已安装 PKS 实例模板",
+                       "== PKS 初始化阶段：B1 最小项目画像 ==",
+                       "已完成仓库有限只读发现",
+                       "已生成项目画像 PROFILE.yaml",
+                       "[通过] Profile Schema 校验",
+                       "== PKS 初始化阶段摘要：B1 最小项目画像 ==",
+                       "项目形态：单仓库",
+                       "主要语言：Java",
+                       "阶段状态：B1=completed"):
+            self.assertIn(phrase, out)
+        # 最终摘要
+        for phrase in ("初始化状态：ready_for_first_task",
+                       "项目名称", "Workspace", "PKS 实例",
+                       "已关联仓库：", "backend → feature/login",
+                       "Agent 入口：",
+                       "AGENTS.md  ：已创建", "CLAUDE.md  ：已创建",
+                       "完整性校验：", "通过：", "失败：0", "跳过：", "阻断：0",
+                       "检查结果：[通过]", "B2 边界：", "下一步："):
+            self.assertIn(phrase, out)
+        # 正常模式隐藏重复校验明细与原始子脚本输出
+        self.assertNotIn("原始技术输出", out)
+        self.assertNotIn("仓库路径可解析：backend", out)
+        # 子脚本输出不再使用英文状态标签
+        for bad in ("[Passed]", "[Failed]", "[Skipped]", "[Blocked]",
+                    "== PKS B0", "== PKS B1", "Profile Schema 校验：Passed",
+                    "SUMMARY: Passed=", "SUMMARY: ALL Passed"):
+            self.assertNotIn(bad, out)
+
+        # validate_instance.py 中文输出
+        v = run_script("validate_instance.py", "--instance", str(ws / pks.INSTANCE_NAME))
+        self.assertEqual(v.returncode, 0, v.stdout + v.stderr)
+        self.assertIn("[通过]", v.stdout)
+        self.assertIn("实例配置校验摘要：通过=", v.stdout)
+        self.assertNotIn("Passed", v.stdout)
+
+        # pks_check.py all 中文输出与中文 SUMMARY
+        c = run_script("pks_check.py", "all",
+                       "--instance", str(ws / pks.INSTANCE_NAME))
+        self.assertEqual(c.returncode, 0, c.stdout[-600:] + c.stderr)
+        self.assertIn("[通过] config.yaml -> config.schema.json", c.stdout)
+        self.assertRegex(c.stdout, r"SUMMARY: 通过=\d+ 失败=0 跳过=\d+ 阻断=0")
+        self.assertNotIn("Passed=", c.stdout)
+        self.assertNotIn("[Passed]", c.stdout)
+
+    def test_verbose_shows_details_and_raw_output(self):
+        ws = self.tmp / "ws-verbose"
+        bare = self.backend_bare()
+        plan, entry, state = make_plan(ws, [("backend", str(bare), "")])
+        rc, out = self.run_plan(plan, entry, state, verbose=True)
+        self.assertEqual(rc, pks.EXIT_OK, out)
+        self.assertIn("原始技术输出（stdout）：", out)
+        self.assertIn("[通过] 实例配置校验（validate_instance.py", out)
+        self.assertIn("仓库路径可解析：backend", out)
+        self.assertIn("内部状态：agent_entry_status=", out)
+
+    def test_failure_summary_normal_vs_verbose(self):
+        ws = self.tmp / "ws-fail"
+        bare = self.backend_bare()
+        lines = "\n".join(f"fatal-line-{i}" for i in range(15))
+        plan, entry, state = make_plan(ws, [("backend", str(bare), "develop")])
+        with mock.patch.object(pks, "git_clone", return_value=(128, lines)):
+            rc, out = self.run_plan(plan, entry, state)
+        self.assertEqual(rc, pks.EXIT_PAUSED, out)
+        self.assertIn("初始化失败摘要", out)
+        for field in ("失败阶段   ：仓库克隆", "失败仓库   ：backend",
+                      "失败命令   ：git clone --branch develop",
+                      "失败原因", "已完成阶段 ：", "部分放置   ：",
+                      "清理状态   ：尚未清理", "恢复建议   ："):
+            self.assertIn(field, out)
+        self.assertIn("fatal-line-14", out)
+        self.assertNotIn("fatal-line-0", out)
+
+        ws2 = self.tmp / "ws-fail-verbose"
+        plan2, entry2, state2 = make_plan(ws2, [("backend", str(bare), "develop")])
+        with mock.patch.object(pks, "git_clone", return_value=(128, lines)):
+            rc2, out2 = self.run_plan(plan2, entry2, state2, verbose=True)
+        self.assertEqual(rc2, pks.EXIT_PAUSED, out2)
+        self.assertIn("完整", out2)
+        self.assertIn("fatal-line-0", out2)
+        self.assertIn("fatal-line-14", out2)
+
+    def test_cli_dry_run_chinese_and_no_ansi_when_no_color(self):
+        ws = self.tmp / "cli-dry"
+        env = dict(os.environ, NO_COLOR="1")
+        r = subprocess.run(
+            [PY, str(PRODUCT_ROOT / "pks.py"), "init", "--non-interactive",
+             "--yes", "--dry-run", "--project-name", "演示",
+             "--project-id", "demo", "--workspace", str(ws),
+             "--backend", "https://git.example.com/org/api.git",
+             "--backend-branch", "feature/login"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("\033[", r.stdout)
+        for phrase in ("PKS  项目知识系统", "三、初始化计划", "演示",
+                       "feature/login", "Project ID", "不执行", "[提示] dry-run"):
+            self.assertIn(phrase, r.stdout)
+        self.assertFalse(ws.exists())
+
+    def test_failure_raw_output_redacts_credentials(self):
+        ws = self.tmp / "ws-redact"
+        bare = self.backend_bare()
+        plan, entry, state = make_plan(ws, [("backend", str(bare), "develop")])
+        leak = ("fatal: unable to access "
+                "'https://user:topsecret@git.example.com/org/api.git/': 403")
+        with mock.patch.object(pks, "git_clone", return_value=(128, leak)):
+            rc, out = self.run_plan(plan, entry, state, verbose=True)
+        self.assertEqual(rc, pks.EXIT_PAUSED, out)
+        self.assertNotIn("topsecret", out)
+        self.assertIn("https://***@git.example.com/org/api.git", out)
+
+    def test_cli_branch_credentials_not_leaked(self):
+        ws = self.tmp / "cli-cred"
+        r = subprocess.run(
+            [PY, str(PRODUCT_ROOT / "pks.py"), "init", "--non-interactive",
+             "--yes", "--dry-run", "--workspace", str(ws),
+             "--backend", "https://user:topsecret@git.example.com/org/api.git"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn("topsecret", r.stdout + r.stderr)
+        self.assertIn("不允许", r.stdout + r.stderr)
+
+    def test_unexpected_error_chinese_and_verbose_traceback(self):
+        with mock.patch.object(pks, "cmd_init", side_effect=RuntimeError("boom")):
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf):
+                rc = pks.main(["init", "--verbose"])
+            self.assertEqual(rc, pks.EXIT_ERROR)
+            self.assertIn("发生未预期错误", err_buf.getvalue())
+            self.assertIn("RuntimeError: boom", err_buf.getvalue())
+            self.assertIn("Traceback", err_buf.getvalue())
+
+        with mock.patch.object(pks, "cmd_init", side_effect=RuntimeError("boom")):
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf):
+                rc = pks.main(["init"])
+            self.assertEqual(rc, pks.EXIT_ERROR)
+            self.assertIn("发生未预期错误", err_buf.getvalue())
+            self.assertNotIn("Traceback", err_buf.getvalue())
+
+    def test_doctor_chinese(self):
+        r = subprocess.run([PY, str(PRODUCT_ROOT / "pks.py"), "doctor"],
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("PKS doctor：本机与产品检查", r.stdout)
+        self.assertIn("[通过] Python 3.11+", r.stdout)
+        self.assertIn("SUMMARY: 全部通过", r.stdout)
+        self.assertNotIn("[Passed]", r.stdout)
+        self.assertNotIn("[Info]", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

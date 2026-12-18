@@ -32,6 +32,11 @@ from pks_bootstrap_common import (  # noqa: E402
     is_within, load_yaml, new_stage, print_zh, today, validate_against,
 )
 from pks_paths import PathResolveError, resolve_repo_path  # noqa: E402
+import pks_ui as ui  # noqa: E402
+
+
+def _zh(status: str, text: str, detail: str = "") -> None:
+    print_zh(ui.format_status(status, text) + (f" — {detail}" if detail else ""))
 
 # ---- 根目录一层 allowlist（构建/包/CI/文档）；其余文件只记录名称，不打开 ----
 BUILD_FILES = {
@@ -382,6 +387,7 @@ def build_profile(args, config: dict, repo_data: list[dict]) -> tuple[dict, list
     for r in repo_data:
         repos_out.append({
             "id": r["repo_id"], "kind": "source",
+            "branch": r["git_branch"],
             "structure": "monorepo" if r["workspaces"] else (
                 "single-project" if r["manifests"] else "unknown"),
             "responsibility": fact(None, "unknown", []),
@@ -505,6 +511,15 @@ def merge_profile(existing: dict, fresh: dict) -> tuple[dict, list[str]]:
         if added:
             existing_repos.extend(added)
             skipped.append(f"topology.repositories 新增 {len(added)} 个仓库条目")
+        # 实际检出分支是观测值：按当前 Git 检出状态更新（不锁定分支，不伪造）
+        fresh_by_id = {r.get("id"): r for r in
+                       ((fresh.get("topology") or {}).get("repositories") or [])
+                       if isinstance(r, dict) and r.get("id")}
+        for r in existing_repos:
+            if isinstance(r, dict) and r.get("id") in fresh_by_id:
+                observed = fresh_by_id[r["id"]].get("branch")
+                if observed and r.get("branch") != observed:
+                    r["branch"] = observed
     except Exception:  # noqa: BLE001
         pass
     existing.setdefault("meta", {})["updated_at"] = today()
@@ -518,18 +533,19 @@ def run(args: argparse.Namespace) -> int:
 
     # 前置：config 必须存在且合法
     if not config_path.exists():
-        print_zh("[阻断] 未找到 .pks/config.yaml；请先完成 B0（b0_install.py）。")
+        _zh("blocked", "未找到 .pks/config.yaml；请先完成 B0（b0_install.py）")
         return EXIT_BLOCKED
     config = load_yaml(config_path)
     errs = validate_against(config, "config.schema.json")
     if errs:
-        print_zh(f"[阻断] config.yaml 未通过 Schema 校验：{'; '.join(errs[:3])}")
+        _zh("blocked", "config.yaml 未通过 Schema 校验", "; ".join(errs[:3]))
         return EXIT_BLOCKED
 
     state = load_yaml(state_path) if state_path.exists() else None
     b0_status = state["bootstrap"]["stages"]["B0"]["status"] if state else "not_started"
     if b0_status != "completed":
-        print_zh(f"[暂停] B0 尚未完成（当前 {b0_status}）；B1 依赖 B0 的仓库关联与 Git 边界。")
+        _zh("paused", f"B0 尚未完成（当前 {b0_status}）",
+            "B1 依赖 B0 的仓库关联与 Git 边界")
         if state:
             state["bootstrap"]["stages"]["B1"] = new_stage("blocked", blocked_reason="B0 未完成")
             state["bootstrap"]["overall_status"] = derive_overall_status(state["bootstrap"]["stages"])
@@ -537,7 +553,7 @@ def run(args: argparse.Namespace) -> int:
             dump_yaml(state, state_path)
         return EXIT_PAUSED
 
-    print_zh("== PKS B1：Minimal Project Profile ==")
+    print_zh("== PKS 初始化阶段：B1 最小项目画像 ==")
 
     # B1-01：验证仓库路径（不猜测缺失路径；统一 resolver 支持 workspace/instance 基准）
     repo_paths: dict[str, Path] = {}
@@ -545,12 +561,12 @@ def run(args: argparse.Namespace) -> int:
         try:
             p = resolve_repo_path(instance, rid, entry, config)
         except PathResolveError as e:
-            print_zh(f"[暂停] 仓库路径不可解析：{rid}={entry['path']}（{e}）")
+            _zh("paused", f"仓库路径不可解析：{rid}={entry['path']}", str(e))
             continue
         if p.is_dir() and not is_within(p, instance):
             repo_paths[rid] = p
         else:
-            print_zh(f"[暂停] 仓库路径不可解析：{rid}={entry['path']}（不猜测实际目录）")
+            _zh("paused", f"仓库路径不可解析：{rid}={entry['path']}", "不猜测实际目录")
     if not repo_paths and not args.empty_project:
         state["bootstrap"]["stages"]["B1"] = new_stage(
             "paused", breakpoint="全部仓库路径不可解析；确认路径后恢复")
@@ -561,16 +577,18 @@ def run(args: argparse.Namespace) -> int:
 
     # B1-02/03/05：有限只读发现
     repo_data = [collect_repo_profile(rid, p) for rid, p in sorted(repo_paths.items())]
+    _zh("done", f"已完成仓库有限只读发现（{len(repo_data)} 个仓库）")
     for r in repo_data:
-        print_zh(f"[B1-01] 仓库 {r['repo_id']}：根目录一层 {len(r['entries'])} 项；"
-                 f"构建/包文件 {r['manifests'] or '无'}；分支 {r['git_branch']}；"
-                 f"dirty={r['git_dirty']}（只记录，不改动）")
+        clean_state = "工作区干净" if not r["git_dirty"] else "工作区不干净（仅记录，不改动）"
+        _zh("done", f"仓库 {r['repo_id']}：根目录一层发现 {len(r['entries'])} 项",
+            f"构建/包文件 {r['manifests'] or '无'}；代码分支 {r['git_branch']}；{clean_state}")
         if r["sensitive_refs"]:
-            print_zh(f"[B1-06] 敏感线索（仅记录存在，值未读取）：{r['sensitive_refs']}")
+            _zh("warning", "敏感线索（仅记录存在，值未读取）",
+                str(r["sensitive_refs"]))
 
     profile, errs = build_profile(args, config, repo_data)
     if errs:
-        print_zh(f"[错误] 生成的 Profile 未通过 Schema 校验：{'; '.join(errs[:3])}")
+        _zh("failed", "生成的 Profile 未通过 Schema 校验", "; ".join(errs[:3]))
         return EXIT_ERROR
 
     # B1-08：写入（存在则合并；独占创建）
@@ -580,19 +598,21 @@ def run(args: argparse.Namespace) -> int:
         existing = load_yaml(profile_path)
         final, skipped = merge_profile(existing, profile)
         dump_yaml(final, profile_path)
-        print_zh(f"[B1-08] PROFILE.yaml 已存在：仅填充缺失字段；{len(skipped)} 个冲突字段保留旧值。")
+        _zh("done", "已合并项目画像 PROFILE.yaml",
+            f"仅填充缺失字段；{len(skipped)} 个冲突字段保留旧值")
     else:
         if exclusive_write_yaml(profile, profile_path):
             final = profile
         else:  # 并发创建
             final, skipped = merge_profile(load_yaml(profile_path), profile)
             dump_yaml(final, profile_path)
-        print_zh("[B1-08] project/PROFILE.yaml 已写入。")
+        _zh("done", "已生成项目画像 PROFILE.yaml", str(profile_path))
 
     final_errs = validate_against(final, "project-profile.schema.json")
-    print_zh(f"[B1-08] Profile Schema 校验：{'Passed' if not final_errs else 'Failed: ' + '; '.join(final_errs[:3])}")
     if final_errs:
+        _zh("failed", "Profile Schema 校验", "; ".join(final_errs[:3]))
         return EXIT_ERROR
+    _zh("passed", "Profile Schema 校验", "project-profile.schema.json")
 
     # B1-10：完成状态（overall 由阶段状态派生）
     state["bootstrap"]["stages"]["B1"] = new_stage("completed", started_at=today(),
@@ -602,20 +622,31 @@ def run(args: argparse.Namespace) -> int:
     state["bootstrap"]["last_updated_at"] = today()
     dump_yaml(state, state_path)
 
-    # B1-09：简短摘要
+    # B1-09：简短摘要（中文标签，字段值来自实际 Profile）
+    shape_map = {"single-repo": "单仓库", "multi-repo": "多仓库",
+                 "monorepo": "Monorepo", "unknown": "未知"}
+    shape_raw = final['project']['shape']['value']
+    shape_zh = shape_map.get(str(shape_raw), str(shape_raw))
+    lang_map = {"java": "Java", "javascript": "JavaScript", "typescript": "TypeScript",
+                "python": "Python", "go": "Go", "rust": "Rust", "php": "PHP",
+                "ruby": "Ruby"}
+    cap_map = {"backend": "后端开发", "frontend": "前端开发",
+               "database": "数据库", "api": "API", "worker": "后台任务"}
+
     print_zh("")
-    print_zh("== B1 摘要 ==")
-    print_zh(f"项目形态       : {final['project']['shape']['value']}（{final['project']['shape']['status']}）")
-    print_zh(f"项目用途       : {final['project']['purpose']['value'] or 'unknown（待确认）'}")
+    print_zh("== PKS 初始化阶段摘要：B1 最小项目画像 ==")
+    print_zh(f"项目形态：{shape_zh}（{shape_raw}）")
+    print_zh(f"项目用途：{final['project']['purpose']['value'] or '待确认'}")
     langs = sorted({l['name'] for l in final["technology"]["languages"]})
     fws = sorted({f['name'] for f in final["technology"]["frameworks"]})
-    print_zh(f"语言           : {langs or '未知'}")
-    print_zh(f"框架           : {fws or '未发现声明'}")
-    print_zh(f"已声明命令     : {len(final['commands'])} 条（B1 未执行任何构建/测试）")
+    print_zh("主要语言：" + ("、".join(lang_map.get(x, x) for x in langs) if langs else "尚未识别"))
+    print_zh("主要框架：" + ("、".join(fws) if fws else "尚未识别"))
+    print_zh(f"已声明命令：{len(final['commands'])} 条（B1 未执行任何构建/测试）")
     caps = sorted((final.get("capabilities") or {}).keys())
-    print_zh(f"Capability     : {caps or '无直接证据'}")
-    print_zh(f"未知项         : {len(final.get('unknowns') or [])} 条（见 PROFILE.yaml unknowns）")
-    print_zh(f"状态           : B1=completed → overall={state['bootstrap']['overall_status']}")
+    print_zh("项目能力：" + ("、".join(cap_map.get(x, x) for x in caps)
+                              if caps else "尚未识别"))
+    print_zh(f"未知信息：{len(final.get('unknowns') or [])} 项（见 PROFILE.yaml unknowns）")
+    print_zh(f"阶段状态：B1=completed；overall_status={state['bootstrap']['overall_status']}")
     print_zh("说明：本流程未进行全量扫描、未运行测试、未安装依赖；现在可以开始第一个真实任务。")
     return EXIT_OK
 
@@ -635,7 +666,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return run(args)
     except Exception as e:  # noqa: BLE001
-        print_zh(f"[错误] {e}")
+        _zh("failed", str(e))
         return EXIT_ERROR
 
 

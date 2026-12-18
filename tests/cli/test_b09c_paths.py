@@ -119,10 +119,17 @@ class TestPrecheckInstancePaths(B09cBase):
         errors = pks.precheck_paths(self._plan(self.tmp / "ws", inst))
         self.assertTrue(any("产品仓库内部" in e for e in errors), errors)
 
-    def test_different_drive_accepted_by_path_logic(self):
-        """矩阵 7：不同盘符（纯路径逻辑；不要求本机存在第二个盘符的仓库）。"""
-        ws = Path("C:/") / "pks-b09c-fake" / "ws"
-        inst = Path("D:/") / "pks-b09c-fake" / "inst"
+    def test_independent_trees_accepted_by_path_logic(self):
+        """矩阵 7：两棵互不为祖先的独立路径组合按路径逻辑接受。
+
+        历史夹具曾用 Windows 盘符 C:/ D:/：Linux 上 C:/ 是相对路径段，
+        resolve 后落入 CI checkout 仓库内部并触发祖先 Git Root 门禁
+        （PKS-CI-FAILURE-DIAGNOSIS-001）。现改为平台无关夹具：临时目录下
+        两个不存在的独立子路径（互不为祖先、均不落入任何 Git 仓库），
+        Windows / Linux 语义一致。
+        """
+        ws = self.tmp / "on-x" / "ws"
+        inst = self.tmp / "on-y" / "inst"
         errors = [e for e in pks.precheck_paths(self._plan(ws, inst))
                   if ("Git" in e or "相等" in e or "祖先" in e)]
         self.assertEqual(errors, [])
@@ -306,7 +313,7 @@ class TestResolverAndLegacyConfig(B09cBase):
         r = sh(PY, str(PRODUCT_ROOT / "scripts" / "pks_check.py"),
                "config", "--instance", inst)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("[Passed] 仓库路径可解析：backend", r.stdout)
+        self.assertIn("[通过] 仓库路径可解析：backend", r.stdout)
 
 
 

@@ -85,6 +85,7 @@
     "tests/cli/test_b09_windows_compat.py",
     "tests/cli/test_b09c_paths.py",
     "tests/cli/test_git_url.py",
+    "tests/cli/test_b09_init_ux.py",
     "tests/config.example.yaml",
     "tests/feature-workflow-cases.yaml",
     "tests/feature/test_b06_feature_workflow.py",
@@ -153,6 +154,7 @@
     "scripts/pks_check.py",
     "scripts/pks_index.py",
     "scripts/pks_paths.py",
+    "scripts/pks_ui.py",
     "scripts/promote_candidate.py",
     "scripts/route_task.py",
     "scripts/validate_instance.py"

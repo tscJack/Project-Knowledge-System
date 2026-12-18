@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pks_bootstrap_common import (  # noqa: E402
     derive_overall_status, load_yaml, print_zh, validate_against,
 )
+import pks_ui as ui  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -26,12 +27,21 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     instance = Path(args.instance).resolve()
     failures = 0
+    passed = 0
+    skipped = 0
 
-    def check(label, ok, detail=""):
-        nonlocal failures
-        print_zh(f"[{'Passed' if ok else 'Failed'}] {label}" + (f" — {detail}" if detail else ""))
-        if not ok:
+    def check(label, ok, detail="", skipped_row: bool = False):
+        nonlocal failures, passed, skipped
+        if skipped_row:
+            status = "skipped"
+            skipped += 1
+        elif ok:
+            status = "passed"
+            passed += 1
+        else:
+            status = "failed"
             failures += 1
+        print_zh(ui.format_status(status, label) + (f" — {detail}" if detail else ""))
 
     # config.yaml
     config_path = instance / ".pks" / "config.yaml"
@@ -63,10 +73,11 @@ def main(argv: list[str] | None = None) -> int:
         errs = validate_against(profile, "project-profile.schema.json")
         check("project/PROFILE.yaml -> project-profile.schema.json", not errs, "; ".join(errs[:3]))
     else:
-        check("project/PROFILE.yaml exists", True, "B1 未执行（可选，跳过不计失败）")
+        check("project/PROFILE.yaml exists", True, "B1 未执行（可选，跳过不计失败）",
+              skipped_row=True)
 
     print_zh()
-    print_zh(f"SUMMARY: {'ALL Passed' if failures == 0 else f'{failures} Failed'}")
+    print_zh(f"实例配置校验摘要：通过={passed} 失败={failures} 跳过={skipped}")
     return 0 if failures == 0 else 1
 
 

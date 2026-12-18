@@ -81,6 +81,7 @@ REPO_STATUS = (
     # BUG-B09-RESUME-001：细分真实阶段（Git 对象 / Checkout / 放置 / 失败原因）
     "remote_verified", "clone_started", "clone_failed",
     "checkout_incomplete", "checkout_ready", "placement_started",
+    "branch_mismatch",
 )
 CHECKOUT_READY = "checkout_ready"
 UNPLACED_STATUSES = set(REPO_STATUS) - {"placed"}
@@ -126,6 +127,35 @@ from git_url import (  # noqa: E402  标准库实现，无第三方依赖
     redact_git_url,
     validate_git_url_syntax as _git_validate_syntax,
 )
+import pks_ui as ui  # noqa: E402  统一终端输出（标准库）
+
+
+def product_version() -> str:
+    """从产品 Manifest 读取版本（Banner 显示用；不硬编码）。"""
+    try:
+        data = json.loads((PRODUCT_ROOT / "product-manifest.json")
+                          .read_text(encoding="utf-8"))
+        return str(data.get("product_version") or "unknown")
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
+# ---------------------------------------------------------------- 统一中文输出辅助
+
+def _status(status: str, text: str, detail: str = "") -> None:
+    """打印一行中文状态（颜色仅在交互终端启用）。"""
+    line = ui.format_status(status, text, sys.stdout)
+    out(line + (f" — {detail}" if detail else ""))
+
+
+def _section(title: str) -> None:
+    out("")
+    out(ui.section(title, stream=sys.stdout))
+    out("")
+
+
+def _banner() -> None:
+    out(ui.product_banner(product_version(), stream=sys.stdout))
 
 
 def validate_against(data, schema_name: str) -> list[str]:
@@ -281,9 +311,14 @@ class RepositorySpec:
     clone_url: str          # 用户输入的 Git URL（已通过 validate_git_url 校验）
     target_name: str        # workspace 下最终目录名（首版固定 = id）
     insecure_http: bool = False   # HTTP 传输未加密（向导已确认或参数模式 --yes 授权）
+    branch: str = ""        # 目标代码分支；空 = 远端默认分支（自动选择）
 
     def sanitized_url(self) -> str:
         return sanitize_url(self.clone_url)
+
+    def branch_label(self) -> str:
+        """计划/摘要展示用分支说明（保留原分支名，不翻译用户数据）。"""
+        return self.branch if self.branch else "远端默认分支（自动选择）"
 
 
 @dataclasses.dataclass
@@ -297,17 +332,24 @@ class InitPlan:
     instance_path: str = ""   # PKS Instance 独立目录；空 = workspace/instance_name 默认
 
     def canonical(self) -> dict:
-        """计划规范快照（URL 已脱敏，不含任何凭据）。plan_hash 基于此计算。"""
+        """计划规范快照（URL 已脱敏，不含任何凭据）。plan_hash 基于此计算。
+
+        branch 仅在显式指定时写入快照：空分支保持与既有状态文件一致的哈希。
+        """
+        repos = []
+        for r in self.repositories:
+            item = {"id": r.id, "remote": r.sanitized_url(),
+                    "target_name": r.target_name}
+            if getattr(r, "branch", ""):
+                item["branch"] = r.branch
+            repos.append(item)
         return {
             "project_name": self.project_name,
             "project_id": self.project_id,
             "workspace": str(Path(self.workspace).resolve()),
             "instance_name": self.instance_name,
             "instance_path": str(self.instance_dir().resolve()),
-            "repositories": [
-                {"id": r.id, "remote": r.sanitized_url(), "target_name": r.target_name}
-                for r in self.repositories
-            ],
+            "repositories": repos,
         }
 
     def plan_hash(self) -> str:
@@ -402,6 +444,7 @@ def new_state(plan: InitPlan, entry_status: str) -> dict:
         "phase": "planned",
         "repositories": [
             {"id": r.id, "remote": r.sanitized_url(), "target_name": r.target_name,
+             "branch": r.branch or None,
              "status": "planned", "staging_path": None, "final_path": None,
              "last_error_code": None}
             for r in plan.repositories
@@ -566,7 +609,7 @@ def precheck_resume_paths(plan: InitPlan, state: dict) -> list[str]:
                     f"实例目录已存在但不含 PKS 结构或模板有冲突（不自动接管）：{inst}"
                     + ("；冲突：" + ", ".join(conflicts) if conflicts else ""))
             else:
-                out(f"[恢复] 检测到部分完成的 B0 实例（模板无冲突）：{inst}")
+                _status("info", f"检测到部分完成的 B0 实例（模板无冲突）：{inst}")
     return errors
 
 
@@ -592,10 +635,30 @@ def decide_agent_entry(workspace: Path) -> tuple[str, str]:
 def claude_entry_outlook(workspace: Path, entry_status: str) -> str:
     """计划展示用：CLAUDE.md 处理策略预告（只读判断）。"""
     if entry_status == "needs_manual_merge":
-        return "preserved_pending_merge（AGENTS.md 需人工合并前不创建 CLAUDE.md）"
+        return "待人工合并后处理（AGENTS.md 需人工合并前不创建 CLAUDE.md）"
     if (workspace / "CLAUDE.md").exists():
-        return "preserved_existing（已存在，永不覆盖）"
-    return "will_create（AGENTS.md 入口有效且 CLAUDE.md 不存在时独占创建）"
+        return "已存在（永不覆盖）"
+    return "将创建（AGENTS.md 入口有效且 CLAUDE.md 不存在时独占创建）"
+
+
+REPO_ROLE_LABELS = {
+    "backend": "后端仓库",
+    "frontend": "前端仓库",
+    "app": "单仓库 / Monorepo",
+}
+
+
+def repo_display_label(rid: str) -> str:
+    return REPO_ROLE_LABELS.get(rid, "附加仓库")
+
+
+def entry_status_label(entry_status: str) -> str:
+    return {
+        "will_create": "将创建",
+        "already_linked": "已存在且已包含 PKS 引用",
+        "needs_manual_merge": "已存在但需人工合并（不覆盖）",
+        "created": "已创建",
+    }.get(entry_status, entry_status or "待确认")
 
 
 # ---------------------------------------------------------------- 计划渲染与确认
@@ -605,44 +668,67 @@ def render_plan(plan: InitPlan, entry: str, entry_status: str,
     ws = Path(plan.workspace).resolve()
     inst = plan.instance_dir().resolve()
     external_inst = not is_within(inst, ws)
-    lines = [
-        "== 初始化计划 ==",
-        f"  项目名称   : {plan.project_name}",
-        f"  Project ID : {plan.project_id}",
-        f"  Workspace  : {ws}" + ("（将创建）" if not ws.exists() else "（已存在，仅新增本计划目录）"),
-        f"  PKS 实例   : {inst}"
+    lines = [ui.section("三、初始化计划", stream=sys.stdout), ""]
+    lines += [
+        f"项目名称       ：{plan.project_name}",
+        f"Project ID    ：{plan.project_id}",
+        f"Workspace     ：{ws}"
+        + ("（将创建）" if not ws.exists() else "（已存在，仅新增本计划目录）"),
+        f"PKS 实例目录   ：{inst}"
         + ("（独立路径，可在 Workspace 外部 / 不同盘符）" if external_inst else ""),
-        f"  仓库       :",
+        "",
+        "代码仓库：",
+        "",
     ]
     for r in plan.repositories:
-        lines.append(f"    - {r.id:<10} {r.sanitized_url()}")
-        lines.append(f"{'':>15}-> {plan.repo_final_dir(r)}")
+        lines += [
+            f"[{repo_display_label(r.id)} {r.id}]",
+            f"  Git 地址    ：{r.sanitized_url()}",
+            f"  代码分支    ：{r.branch_label()}",
+            f"  放置目录    ：{plan.repo_final_dir(r)}",
+            "",
+        ]
     http_repos = [r.id for r in plan.repositories if getattr(r, "insecure_http", False)]
     if http_repos:
-        lines.append(f"  HTTP 警告   : {', '.join(http_repos)} 使用 HTTP 明文传输"
+        lines.append(f"HTTP 警告：{', '.join(http_repos)} 使用 HTTP 明文传输"
                      "（内网 Git 服务可用；传输未加密，建议 SSH / HTTPS）")
+        lines.append("")
     lines += [
-        f"  Agent 入口 : AGENTS.md 策略={entry_status}"
-        + (f"（--entry {entry}）" if entry else "（不传入口）"),
-        f"  CLAUDE.md  : {claude_entry_outlook(ws, entry_status)}",
-        "  将执行     : 远端验证(git ls-remote) → Clone 到 staging → 放置 → "
-        "B0 创建实例 → B1 生成 Profile → 实例校验",
-        "  不会执行   : 源码依赖安装、Build/Test、数据库迁移、submodule 初始化、"
-        "项目代码运行；不覆盖任何已有文件",
+        "Agent 入口：",
+        f"  AGENTS.md   ：{entry_status_label(entry_status)}"
+        + (f"（策略：{entry}）" if entry else "（不传入口）"),
+        f"  CLAUDE.md   ：{claude_entry_outlook(ws, entry_status)}",
+        "",
+        "执行范围：",
+        "  1. 远端仓库验证",
+        "  2. 克隆到临时目录",
+        "  3. 仓库安全放置",
+        "  4. 创建 PKS 实例（B0）",
+        "  5. 生成项目画像（B1）",
+        "  6. 完成实例校验",
     ]
     if resume:
-        lines.append("  模式       : --resume（从 .pks-init/state.json 恢复；已放置仓库不重复 Clone）")
+        lines.append("  （--resume：从 .pks-init/state.json 恢复；已放置仓库不重复 Clone）")
     if deps_missing:
         lines += [
-            "  依赖安装   : 当前解释器缺少 " + ", ".join(deps_missing)
-            + f"；确认后将在产品仓库创建隔离 .venv 并按 requirements.txt 安装"
-              f"（{', '.join(deps_missing)}），随后用 .venv Python 自动继续；"
-              "不写入全局 Python、不修改 PATH",
+            f"  依赖安装：当前解释器缺少 {', '.join(deps_missing)}；确认后将在产品仓库创建隔离 "
+            f".venv 并按 requirements.txt 安装（{', '.join(deps_missing)}），"
+            "随后用 .venv Python 自动继续；不写入全局 Python、不修改 PATH",
         ]
+    lines += [
+        "",
+        "不执行：",
+        "  1. 安装源码依赖",
+        "  2. 执行项目 Build / Test",
+        "  3. 数据库迁移",
+        "  4. submodule 初始化",
+        "  5. 项目代码运行",
+        "  6. 不覆盖任何已有文件",
+    ]
     return "\n".join(lines)
 
 
-def ask_confirm(prompt: str = "确认继续？[y/N]: ") -> bool:
+def ask_confirm(prompt: str = "确认开始初始化？[y/N]：") -> bool:
     try:
         answer = input(prompt)
     except EOFError:
@@ -674,16 +760,63 @@ def classify_git_failure(stderr: str, rc: int) -> tuple[str, str]:
     return _git_classify_failure(stderr, rc)
 
 
-def git_clone(url: str, target: Path) -> tuple[int, str]:
-    """git clone -- <url> <target>（完整历史，跟随远端默认分支，不拉 submodule）。
+def parse_remote_heads(stdout: str) -> set[str]:
+    """解析 `git ls-remote --heads` 输出，返回远端分支名集合。"""
+    heads: set[str] = set()
+    for line in (stdout or "").splitlines():
+        parts = line.split("\t", 1)
+        if len(parts) == 2 and parts[1].startswith("refs/heads/"):
+            name = parts[1][len("refs/heads/"):].strip()
+            if name:
+                heads.add(name)
+    return heads
 
+
+def validate_branch_name(branch: str) -> tuple[bool, str]:
+    """分支名称格式校验：git check-ref-format --branch（参数数组，shell=False）。"""
+    name = (branch or "").strip()
+    if not name:
+        return True, ""
+    if name.startswith("-"):
+        return False, f"分支名称不能以 - 开头：{name}"
+    try:
+        r = subprocess.run(
+            ["git", "check-ref-format", "--branch", name],
+            capture_output=True, shell=False, encoding="utf-8", errors="replace",
+            timeout=30)
+    except Exception as e:  # noqa: BLE001
+        return False, f"无法校验分支名称（{e.__class__.__name__}）：{name}"
+    if r.returncode != 0:
+        return False, f"分支名称不合法（git check-ref-format --branch 拒绝）：{name}"
+    return True, ""
+
+
+def git_current_branch(repo: Path) -> Optional[str]:
+    """读取仓库实际检出分支（只读）；空仓库 / 分离 HEAD 无法确定时返回 None。"""
+    r = subprocess.run(
+        ["git", "-C", str(repo), "branch", "--show-current"],
+        capture_output=True, shell=False, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        return None
+    value = (r.stdout or "").strip()
+    return value or None
+
+
+def git_clone(url: str, target: Path, branch: str = "") -> tuple[int, str]:
+    """git clone [--branch <branch>] -- <url> <target>（完整历史，不拉 submodule）。
+
+    branch 为空时完全保持原有远端默认分支行为，不推断 main/master；
+    指定分支时仅追加 `--branch`（不引入 --single-branch）。
     Windows：通过 `git clone -c core.longpaths=true` 仅对本次 Clone 启用长路径
     支持（不写全局 / 系统 Git 配置，不影响其他操作系统与其他仓库）。
     """
     cmd = ["git"]
     if os.name == "nt":
         cmd += ["-c", "core.longpaths=true"]
-    cmd += ["clone", "--", url, str(target)]
+    cmd += ["clone"]
+    if branch:
+        cmd += ["--branch", branch]
+    cmd += ["--", url, str(target)]
     r = subprocess.run(
         cmd, capture_output=True, shell=False, encoding="utf-8", errors="replace",
         timeout=3600)
@@ -849,10 +982,20 @@ def probe_staging(rstate: dict, planned_remote: str, final: Path,
                 "detail": "staging 工作区不干净（git status --porcelain 非空）",
                 "head": head, "tracked": tracked, "remote": remote}
 
+    actual_branch = git_current_branch(staging)
+    requested = rstate.get("branch") or rstate.get("requested_branch")
+    if requested and actual_branch != requested:
+        return {**base, "status": "branch_mismatch",
+                "detail": f"实际检出分支 {actual_branch or '（无法确定）'} "
+                          f"与指定分支 {requested} 不一致",
+                "head": head, "tracked": tracked, "remote": remote,
+                "branch": actual_branch}
+
     return {"status": "checkout_ready",
             "detail": f"staging 已恢复：HEAD={head[:12]}，tracked={tracked}，"
-                      "工作区 clean",
-            "head": head, "tracked": tracked, "remote": remote}
+                      f"分支={actual_branch or '（无法确定）'}，工作区 clean",
+            "head": head, "tracked": tracked, "remote": remote,
+            "branch": actual_branch}
 
 
 def place_staging(plan: InitPlan, rstate: dict, spec: RepositorySpec,
@@ -878,6 +1021,11 @@ def place_staging(plan: InitPlan, rstate: dict, spec: RepositorySpec,
             normalize_remote_for_compare(spec.clone_url):
         return False, (f"放置后校验失败（Git Root / HEAD / origin）：{final}；"
                        "staging 已移动，未写成功状态，请人工核实")
+    if spec.branch:
+        actual_branch = git_current_branch(final)
+        if actual_branch != spec.branch:
+            return False, (f"放置后分支校验失败：实际 {actual_branch or '（无法确定）'} "
+                           f"!= 指定 {spec.branch}：{final}；请人工核实")
     return True, f"placed: {final}"
 
 
@@ -918,6 +1066,10 @@ def b0_placement_gate(plan: InitPlan, state: dict) -> list[str]:
             errors.append(f"仓库 {rid} 仍处于 staging 非法嵌套关系中")
         if is_within(final, inst) or is_within(inst, final):
             errors.append(f"仓库 {rid} 与 PKS Instance 非法嵌套")
+        if spec.branch and git_current_branch(final) != spec.branch:
+            errors.append(
+                f"仓库 {rid} 实际检出分支 {git_current_branch(final) or '（无法确定）'} "
+                f"与指定分支 {spec.branch} 不一致")
     return errors
 
 
@@ -941,8 +1093,20 @@ def read_bootstrap_status(instance: Path) -> Optional[dict]:
         return None
 
 
-def run_b0(plan: InitPlan, entry: str) -> tuple[int, str]:
-    """调用 scripts/b0_install.py（子进程、参数数组、继承输出、记录退出码）。
+def _print_subprocess_output(text: str, verbose: bool, stream_name: str,
+                             label: str) -> None:
+    """打印子脚本输出：中文上下文说明；verbose 保留原始技术内容。"""
+    body = sanitize_git_output((text or "").strip())
+    if not body:
+        return
+    if verbose:
+        out(f"  {label}原始技术输出（{stream_name}）：")
+    for line in body.splitlines():
+        out("    " + line)
+
+
+def run_b0(plan: InitPlan, entry: str, verbose: bool = False) -> tuple[int, str]:
+    """调用 scripts/b0_install.py（子进程、参数数组、捕获输出、记录退出码）。
 
     编排层始终传 --instance-path（启用 workspace 基准路径契约 + 本机定位文件）；
     --instance-name 保持默认 project-pks（逻辑名）。直接调用 B0 的维护者
@@ -954,26 +1118,40 @@ def run_b0(plan: InitPlan, entry: str) -> tuple[int, str]:
            "--git", "--entry", entry]
     for r in plan.repositories:
         cmd += ["--repo", f"{r.id}={plan.repo_final_dir(r).resolve()}"]
-    proc = subprocess.run(cmd, shell=False)
+    proc = subprocess.run(cmd, shell=False, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+    _print_subprocess_output(proc.stdout, verbose, "stdout", "B0 ")
+    if proc.returncode != 0:
+        _print_subprocess_output(proc.stderr or proc.stdout, True, "stderr", "B0 ")
     return proc.returncode, b0_exit_meaning(proc.returncode)
 
 
-def run_b1(plan: InitPlan, project_name: Optional[str]) -> int:
+def run_b1(plan: InitPlan, project_name: Optional[str],
+           verbose: bool = False) -> int:
     """调用 scripts/b1_profile.py；未确认的 purpose/lifecycle 不传入。"""
     inst = plan.instance_dir().resolve()
     cmd = [sys.executable, str(PRODUCT_ROOT / "scripts" / "b1_profile.py"),
            "--instance", str(inst), "--project-id", plan.project_id]
     if project_name:
         cmd += ["--project-name", project_name]
-    proc = subprocess.run(cmd, shell=False)
+    proc = subprocess.run(cmd, shell=False, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+    _print_subprocess_output(proc.stdout, verbose, "stdout", "B1 ")
+    if proc.returncode != 0:
+        _print_subprocess_output(proc.stderr or proc.stdout, True, "stderr", "B1 ")
     return proc.returncode
 
 
 # ---------------------------------------------------------------- 最终验证
 
 def final_verification(plan: InitPlan,
-                       entry_status: str = "will_create") -> tuple[bool, list[tuple[str, str, str]], str]:
-    """逐项验证（设计 Phase 9）。返回 (all_must_pass_ok, rows, pks_check_summary)。"""
+                       entry_status: str = "will_create",
+                       details: Optional[list[str]] = None
+                       ) -> tuple[bool, list[tuple[str, str, str]], str]:
+    """逐项验证（设计 Phase 9）。返回 (all_must_pass_ok, rows, pks_check_summary)。
+
+    details 非 None 时收集 validate_instance / pks_check 的逐行输出（--verbose 完整明细）。
+    """
     inst = plan.instance_dir().resolve()
     rows: list[tuple[str, str, str]] = []
 
@@ -987,32 +1165,40 @@ def final_verification(plan: InitPlan,
          "--instance", str(inst)],
         capture_output=True, shell=False, encoding="utf-8", errors="replace")
     vi_ok = r.returncode == 0
-    row("validate_instance.py（config/bootstrap/profile Schema 与状态派生）", vi_ok,
+    if details is not None:
+        details.append("validate_instance.py 输出：")
+        details.extend(sanitize_git_output(
+            (r.stdout or "") + (r.stderr or "")).strip().splitlines())
+    row("实例配置校验（validate_instance.py：Schema 与状态派生）", vi_ok,
         "" if vi_ok else sanitize_git_output((r.stdout or "") + (r.stderr or "")).strip()[-300:])
 
     # 2) 读取 config 与 Profile，核对 Repository 集合一致
     config_ids: set[str] = set()
     profile_ids: set[str] = set()
+    profile_repos: dict[str, dict] = {}
     try:
         import yaml  # 延迟导入
         cfg = yaml.safe_load((inst / ".pks" / "config.yaml").read_text(encoding="utf-8"))
         config_ids = set((cfg.get("repositories") or {}).keys())
         prof = yaml.safe_load((inst / "project" / "PROFILE.yaml").read_text(encoding="utf-8"))
         profile_ids = {x.get("id") for x in (prof.get("topology", {}).get("repositories") or [])}
+        profile_repos = {x.get("id"): x for x in
+                         (prof.get("topology", {}).get("repositories") or [])
+                         if isinstance(x, dict)}
         plan_ids = {r.id for r in plan.repositories}
-        row("Config Repository 集合 == 计划", config_ids == plan_ids,
+        row("Config 仓库集合与计划一致", config_ids == plan_ids,
             f"config={sorted(config_ids)} plan={sorted(plan_ids)}")
-        row("Profile Repository 集合 == Config", profile_ids == config_ids,
+        row("Profile 仓库集合与 Config 一致", profile_ids == config_ids,
             f"profile={sorted(profile_ids)} config={sorted(config_ids)}")
         # Profile project.id 稳定
-        row("project.id == 计划 ID", prof.get("project", {}).get("id") == plan.project_id,
+        row("Profile project.id 与计划一致", prof.get("project", {}).get("id") == plan.project_id,
             str(prof.get("project", {}).get("id")))
     except Exception as e:  # noqa: BLE001
         row("Config / Profile 读取核对", False, f"{e.__class__.__name__}: {e}")
 
     # 3) Git 边界：实例独立 Git Root；各源码仓库 Root 严格等于最终目录；同级不嵌套
     inst_root = git_root_of(inst)
-    row("实例独立 Git Root == project-pks", inst_root is not None
+    row("实例独立 Git Root 与实例目录一致", inst_root is not None
         and same_path(inst_root, inst), str(inst_root))
     for repo in plan.repositories:
         final = plan.repo_final_dir(repo).resolve()
@@ -1025,6 +1211,14 @@ def final_verification(plan: InitPlan,
             sanitize_url(remote or ""))
         nesting_bad = is_within(final, inst) or is_within(inst, final)
         row(f"仓库与实例无嵌套：{repo.id}", not nesting_bad)
+        actual_branch = git_current_branch(final)
+        if repo.branch:
+            row(f"仓库实际检出分支与指定一致：{repo.id}", actual_branch == repo.branch,
+                f"实际={actual_branch or '（无法确定）'} 指定={repo.branch}")
+        row(f"Profile 记录实际检出分支：{repo.id}",
+            (profile_repos.get(repo.id) or {}).get("branch") == actual_branch,
+            f"profile={(profile_repos.get(repo.id) or {}).get('branch')} "
+            f"actual={actual_branch}")
 
     # 4) Agent 入口：按入口决策核对（needs_manual_merge 表示保留用户文件，属预期结果）
     ag = Path(plan.workspace).resolve() / "AGENTS.md"
@@ -1062,26 +1256,45 @@ def final_verification(plan: InitPlan,
                      "Workspace 指针 pks_instance_path == 实例目录",
                      str(pointer.get("pks_instance_path"))))
 
-    # 5) pks_check.py all（完整离线检查；如实区分 Passed/Failed/Skipped/Blocked）
+    # 5) pks_check.py all（完整离线检查；如实区分 通过/失败/跳过/阻断）
     r = subprocess.run(
         [sys.executable, str(PRODUCT_ROOT / "scripts" / "pks_check.py"),
          "all", "--instance", str(inst)],
         capture_output=True, shell=False, encoding="utf-8", errors="replace")
     out_text = sanitize_git_output((r.stdout or "") + (r.stderr or ""))
+    if details is not None:
+        details.append("pks_check.py all 输出：")
+        details.extend(out_text.strip().splitlines())
     summary = ""
     for line in out_text.splitlines():
-        if line.startswith("SUMMARY:"):
+        if line.startswith("SUMMARY:") or line.startswith("汇总："):
             summary = line.strip()
     if not summary:
-        summary = f"pks_check.py all 退出码 {r.returncode}（无 SUMMARY 输出）"
+        summary = f"pks_check.py all 退出码 {r.returncode}（无汇总输出）"
     for line in out_text.splitlines():
-        if line.startswith("[Failed]") or line.startswith("[Blocked]"):
+        if line.startswith(("[Failed]", "[Blocked]", "[失败]", "[阻断]")):
             rows.append(("Failed", "pks_check 明细", line.strip()[:200]))
     check_ok = r.returncode == 0
     row("pks_check.py all（实例完整检查）", check_ok, summary)
 
     must_pass = [x for x in rows if x[0] == "Failed"]
     return (len(must_pass) == 0), rows, summary
+
+
+def parse_check_summary(summary: str) -> dict:
+    """解析 pks_check 汇总行；兼容中文与历史英文格式。"""
+    counts = {"passed": 0, "failed": 0, "skipped": 0, "blocked": 0}
+    text = summary or ""
+    for pattern, key in (
+        (r"通过=(\d+)", "passed"), (r"Passed=(\d+)", "passed"),
+        (r"失败=(\d+)", "failed"), (r"Failed=(\d+)", "failed"),
+        (r"跳过=(\d+)", "skipped"), (r"Skipped=(\d+)", "skipped"),
+        (r"阻断=(\d+)", "blocked"), (r"Blocked=(\d+)", "blocked"),
+    ):
+        m = re.search(pattern, text)
+        if m:
+            counts[key] = int(m.group(1))
+    return counts
 
 
 # ---------------------------------------------------------------- 执行管线
@@ -1094,14 +1307,66 @@ def repo_state(state: dict, rid: str) -> dict:
     return next(r for r in state["repositories"] if r["id"] == rid)
 
 
+def print_failure_summary(state: dict, *, stage: str, repo: str = "",
+                          command: str = "", reason: str = "",
+                          suggestion: str = "", raw: str = "",
+                          verbose: bool = False) -> None:
+    """失败摘要（§6.3）：阶段 / 仓库 / 命令 / 原因 / 已完成阶段 / 残留 / 恢复建议。"""
+    ws = Path(state.get("workspace") or ".")
+    out("")
+    out(ui.section("初始化失败摘要", stream=sys.stdout))
+    out(f"  失败阶段   ：{stage}")
+    if repo:
+        out(f"  失败仓库   ：{repo}")
+    if command:
+        out(f"  失败命令   ：{command}")
+    out(f"  失败原因   ：{reason or '未知（详见原始技术输出）'}")
+    completed: list[str] = []
+    placed = [r["id"] for r in state.get("repositories", [])
+              if r.get("status") == "placed"]
+    if placed:
+        completed.append("仓库安全放置：" + ", ".join(placed))
+    if state.get("b0_status") == "completed":
+        completed.append("创建 PKS 项目实例（B0）")
+    if state.get("b1_status") == "completed":
+        completed.append("生成项目最小画像（B1）")
+    out("  已完成阶段 ：" + ("；".join(completed) if completed else "无"))
+    partial: list[str] = []
+    for r in state.get("repositories", []):
+        sp = r.get("staging_path")
+        if sp and Path(sp).exists():
+            partial.append(f"staging 目录保留：{sp}")
+        fp = r.get("final_path")
+        if fp and Path(fp).exists():
+            partial.append(f"最终目录存在：{fp}")
+    inst = state.get("instance_path")
+    if inst and Path(inst).exists():
+        partial.append(f"实例目录存在：{inst}")
+    out("  部分放置   ：" + ("；".join(partial) if partial else "无"))
+    sdir = state_dir(ws)
+    out("  清理状态   ：" + (f"尚未清理，现场已保留：{sdir}"
+                            if sdir.exists() else "已清理"))
+    if suggestion:
+        out(f"  恢复建议   ：{suggestion}")
+    if raw and raw.strip():
+        lines = sanitize_git_output(raw).strip().splitlines()
+        if not verbose:
+            lines = lines[-10:]
+        out(f"  原始技术输出（{'完整' if verbose else '末尾'}）：")
+        for line in lines:
+            out("    " + line)
+    out("")
+
+
 def execute_plan(plan: InitPlan, entry: str, state: dict,
-                 project_name: Optional[str]) -> int:
+                 project_name: Optional[str], verbose: bool = False) -> int:
     """按阶段执行：preparing → cloning → placing → B0 → B1 → validating → completed。
 
     所有阶段都从 state.json 读写推进，保证中断可恢复、幂等。
     """
     workspace = Path(plan.workspace).resolve()
     update_phase(workspace, state, "preparing")
+    _section("四、初始化执行进度")
 
     # ---- preparing：创建 workspace 与 staging（确认已取得）----
     workspace.mkdir(parents=True, exist_ok=True)
@@ -1116,6 +1381,8 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
         if rstate.get("status") == "placed":
             continue
         spec = spec_by_id[rstate["id"]]
+        if spec.branch and not rstate.get("branch"):
+            rstate["branch"] = spec.branch
         probe = probe_staging(rstate, spec.clone_url,
                               plan.repo_final_dir(spec),
                               empty_ok=rstate.get("note") == "empty_repository")
@@ -1125,9 +1392,10 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
         if kind == "checkout_ready":
             set_repo_status(workspace, state, rstate["id"], "checkout_ready",
                             head=probe["head"], tracked_files=probe["tracked"],
+                            branch=probe.get("branch"),
                             last_error_code=None, last_error_kind=None)
-            out(f"[恢复] 检测到已恢复的 staging：{rstate['id']}"
-                f"（{probe['detail']}）；不重复 Clone，直接进入放置。")
+            _status("done", f"已恢复仓库暂存（staging）：{rstate['id']}",
+                    f"{probe['detail']}；不重复 Clone")
             continue
         # 其余分类一律不允许 Clone 覆盖；先保全现场并暂停 / 阻断
         set_repo_status(workspace, state, rstate["id"], kind,
@@ -1138,10 +1406,13 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
                                             "placement_conflict") else EXIT_PAUSED
         transition(workspace, state, "blocked" if rc_code == EXIT_BLOCKED
                    else "paused", f"{kind}: {rstate['id']}")
-        out(f"[{'阻断' if rc_code == EXIT_BLOCKED else '暂停'}] "
-            f"仓库 {rstate['id']} staging 探测={kind}：{probe['detail']}")
-        out("       未执行 Clone / 放置 / B0；现场已保留，修复后运行 "
-            "python pks.py init --resume")
+        _status("blocked" if rc_code == EXIT_BLOCKED else "paused",
+                f"仓库暂存探测：{rstate['id']}", f"{kind}：{probe['detail']}")
+        print_failure_summary(
+            state, stage="仓库暂存（staging）探测", repo=rstate["id"],
+            reason=probe["detail"],
+            suggestion="未执行 Clone / 放置 / B0；现场已保留，修复后运行 "
+                       "python pks.py init --resume", verbose=verbose)
         return rc_code
 
     # ---- 远端验证：仅仍未验证的仓库（checkout_ready 不再访问网络）----
@@ -1150,6 +1421,8 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
                                         "clone_failed"):
             continue
         spec = spec_by_id[rstate["id"]]
+        _status("running", f"远端仓库验证：{rstate['id']}",
+                f"分支={spec.branch_label()}")
         rc, _so, se, timed_out = git_ls_remote(spec.clone_url)
         if rc != 0:
             if timed_out:
@@ -1161,18 +1434,40 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
                             last_error_code=rc, last_error_kind=code)
             transition(workspace, state, "paused", f"ls-remote {code}: {rstate['id']}")
             state["last_error"] = f"ls-remote {code}: {rstate['id']}"
-            out(f"[暂停] 远端验证失败：{rstate['id']} ← {spec.sanitized_url()}")
-            out(f"       原因分类：{zh}")
-            if se:
-                out(f"       git 输出（已脱敏）："
-                    f"{se.strip().splitlines()[-1] if se.strip() else ''}")
-            out("       已保留运行状态；修复网络/凭据后运行：python pks.py init --resume")
+            _status("failed", f"远端仓库验证：{rstate['id']}", zh)
+            print_failure_summary(
+                state, stage="远端仓库验证", repo=rstate["id"],
+                command=f"git ls-remote --heads {spec.sanitized_url()}",
+                reason=f"{zh}（分类：{code}）",
+                suggestion="已保留运行状态；请检查网络、仓库地址与凭据后运行 "
+                           "python pks.py init --resume",
+                raw=se, verbose=verbose)
+            return EXIT_PAUSED
+        heads = parse_remote_heads(_so)
+        if spec.branch and spec.branch not in heads:
+            code = "branch_not_found"
+            zh = f"远端仓库不存在指定分支：{spec.branch}"
+            set_repo_status(workspace, state, rstate["id"], "clone_failed",
+                            last_error_code=code, last_error_kind=code)
+            transition(workspace, state, "paused",
+                       f"branch not found: {rstate['id']}")
+            state["last_error"] = f"branch not found: {rstate['id']} ({spec.branch})"
+            _status("failed", f"远端仓库验证：{rstate['id']}", zh)
+            print_failure_summary(
+                state, stage="远端仓库验证", repo=rstate["id"],
+                command=f"git ls-remote --heads {spec.sanitized_url()}",
+                reason=zh,
+                suggestion="请检查仓库地址和分支名称，确认目标分支存在后重试；"
+                           "不会自动回退到远端默认分支。",
+                raw="\n".join(sorted(heads)), verbose=verbose)
             return EXIT_PAUSED
         if not _so.strip():
             rstate["note"] = "empty_repository"
-            out(f"[提示] {rstate['id']} 是空仓库（尚无分支）；将按空仓库接入，"
-                "不影响后续 B0/B1。")
+            _status("info", f"{rstate['id']} 是空仓库（尚无分支）",
+                    "将按空仓库接入，不影响后续 B0/B1")
         set_repo_status(workspace, state, rstate["id"], "remote_verified")
+        _status("done", f"远端仓库验证：{rstate['id']}",
+                f"目标分支={spec.branch_label()}")
 
     # ---- Clone：仅 remote_verified / validated（staging 不存在）----
     for rstate in state["repositories"]:
@@ -1180,18 +1475,26 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             continue
         spec = spec_by_id[rstate["id"]]
         staging = staging_root / rstate["id"]
+        if spec.branch:
+            rstate["branch"] = spec.branch
         set_repo_status(workspace, state, rstate["id"], "clone_started",
                         staging_path=str(staging))
-        rc, se = git_clone(spec.clone_url, staging)
+        _status("running", f"仓库克隆：{rstate['id']}",
+                f"分支={spec.branch_label()}")
+        rc, se = git_clone(spec.clone_url, staging, spec.branch)
         if rc != 0:
             set_repo_status(workspace, state, rstate["id"], "clone_failed",
                             last_error_code=rc)
             transition(workspace, state, "paused", f"clone failed: {rstate['id']}")
-            out(f"[暂停] Clone 失败：{rstate['id']}（退出码 {rc}）")
-            if se:
-                out(f"       git 输出（已脱敏）："
-                    f"{se.strip().splitlines()[-1] if se.strip() else ''}")
-            out("       staging 与运行状态均已保留；修复后运行 python pks.py init --resume")
+            _status("failed", f"仓库克隆：{rstate['id']}", f"退出码 {rc}")
+            clone_cmd = "git clone" + (f" --branch {spec.branch}" if spec.branch else "") \
+                + f" -- {spec.sanitized_url()} {staging}"
+            print_failure_summary(
+                state, stage="仓库克隆", repo=rstate["id"], command=clone_cmd,
+                reason=f"git clone 失败（退出码 {rc}）",
+                suggestion="staging 与运行状态均已保留；请检查仓库地址、分支名称与"
+                           "网络/凭据后运行 python pks.py init --resume",
+                raw=se, verbose=verbose)
             return EXIT_PAUSED
         probe = probe_staging(rstate, spec.clone_url,
                               plan.repo_final_dir(spec),
@@ -1201,14 +1504,25 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
                             probe["status"], last_error_kind=probe["status"])
             transition(workspace, state, "paused",
                        f"{probe['status']}: {rstate['id']}")
-            out(f"[暂停] Clone 后校验未通过：{rstate['id']}"
-                f"（{probe['status']}：{probe['detail']}）；staging 已保留。")
+            _status("failed", f"仓库克隆后校验：{rstate['id']}",
+                    f"{probe['status']}：{probe['detail']}")
+            suggestion = ("请确认目标分支存在且与指定分支一致后重试；"
+                          "不会自动回退到远端默认分支。"
+                          if probe["status"] == "branch_mismatch" else
+                          "staging 已保留；修复后运行 python pks.py init --resume")
+            print_failure_summary(
+                state, stage="仓库克隆后校验", repo=rstate["id"],
+                reason=f"{probe['status']}：{probe['detail']}",
+                suggestion=suggestion, verbose=verbose)
             return EXIT_PAUSED
         if has_gitmodules(staging):
-            out(f"[提示] {rstate['id']} 含 .gitmodules：按设计未初始化 submodule，仅报告。")
+            _status("warning", f"{rstate['id']} 含 .gitmodules",
+                    "按设计未初始化 submodule，仅报告")
         set_repo_status(workspace, state, rstate["id"], "checkout_ready",
-                        head=probe["head"], tracked_files=probe["tracked"])
-        out(f"[完成] 已 Clone 并校验（staging）：{rstate['id']}")
+                        head=probe["head"], tracked_files=probe["tracked"],
+                        branch=probe.get("branch"))
+        _status("done", f"仓库克隆：{rstate['id']}",
+                f"实际分支={probe.get('branch') or '（空仓库）'}")
 
     # ---- placing：安全移动到最终目录（不覆盖、放置后完整校验）----
     update_phase(workspace, state, "placing")
@@ -1223,12 +1537,17 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
                             "placement_started", last_error=detail[:300])
             transition(workspace, state, "blocked",
                        f"placement failed: {rstate['id']}")
-            out(f"[阻断] 仓库 {rstate['id']} 放置失败：{detail}")
+            _status("failed", f"仓库安全放置：{rstate['id']}", detail)
+            print_failure_summary(
+                state, stage="仓库安全放置", repo=rstate["id"], reason=detail,
+                suggestion="未进入 B0；请人工核实目录状态后运行 "
+                           "python pks.py init --resume", verbose=verbose)
             return EXIT_BLOCKED
         set_repo_status(workspace, state, rstate["id"], "placed",
                         final_path=str(plan.repo_final_dir(spec).resolve()),
                         last_error=None, last_error_code=None)
-        out(f"[完成] 已放置：{rstate['id']} → {plan.repo_final_dir(spec).resolve()}")
+        _status("done", f"仓库安全放置：{rstate['id']}",
+                f"→ {plan.repo_final_dir(spec).resolve()}")
 
     # ---- B0 硬门禁（§7）：任何必需仓库未真正放置，绝不调用 B0 ----
     gate_errors = b0_placement_gate(plan, state)
@@ -1236,25 +1555,34 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
         state["last_error"] = "B0 placement gate: " + "; ".join(gate_errors[:3])
         transition(workspace, state, "blocked", "B0 gate failed")
         for e in gate_errors:
-            out("[阻断] B0 前置门禁：" + e)
-        out("       未调用 B0、未创建 / 修改 PKS Instance；"
-            "运行状态已保留，修复后运行 python pks.py init --resume")
+            _status("blocked", "B0 前置门禁", e)
+        print_failure_summary(
+            state, stage="B0 前置门禁",
+            reason="；".join(gate_errors[:3]),
+            suggestion="未调用 B0、未创建 / 修改 PKS Instance；运行状态已保留，"
+                       "修复后运行 python pks.py init --resume", verbose=verbose)
         return EXIT_BLOCKED
-    out("[完成] B0 前置门禁：所有必需仓库均已安全放置（placed + final_path + "
-        "Git Root / HEAD / origin / tracked files 校验通过）")
+    _status("done", "B0 前置门禁",
+            "所有必需仓库均已安全放置（Git Root / HEAD / origin / tracked files 校验通过）")
 
     # ---- B0：创建 / 恢复 Project PKS Instance（复用现有脚本，严格区分退出码）----
     update_phase(workspace, state, "b0_running")
     if state["b0_status"] != "completed":
-        rc, meaning = run_b0(plan, entry)
+        _status("running", "创建 PKS 项目实例（B0）",
+                "安装模板、独立 Git 边界、仓库关联、Agent 入口")
+        rc, meaning = run_b0(plan, entry, verbose)
         if rc != 0:
             state["b0_status"] = meaning
             state["phase"] = "paused" if rc == 3 else ("blocked" if rc == 4 else "failed")
             state["last_error"] = f"B0 {meaning} (rc={rc})"
             save_state(workspace, state)
-            out(f"[{'暂停' if rc == 3 else '阻断' if rc == 4 else '错误'}] "
-                f"B0 退出码 {rc}（{meaning}）；未运行 B1，运行状态已保留。")
-            out("       恢复方式：解决原因后运行 python pks.py init --resume")
+            _status("failed", "创建 PKS 项目实例（B0）",
+                    f"退出码 {rc}（{meaning}）")
+            print_failure_summary(
+                state, stage="创建 PKS 项目实例（B0）",
+                reason=f"B0 退出码 {rc}（{meaning}）",
+                suggestion="未运行 B1；解决原因后运行 python pks.py init --resume",
+                verbose=verbose)
             return {3: EXIT_PAUSED, 4: EXIT_BLOCKED}.get(rc, EXIT_ERROR)
         # 不能仅相信 stdout：读取 bootstrap-state.yaml 核对 B0 状态
         boot = read_bootstrap_status(plan.instance_dir())
@@ -1265,24 +1593,34 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             state["phase"] = "failed"
             state["last_error"] = "B0 bootstrap-state not completed"
             save_state(workspace, state)
-            out(f"[错误] B0 退出码 0 但 bootstrap-state.yaml 中 B0={b0_file_status}；"
-                "以文件为准，不继续 B1。")
+            _status("failed", "创建 PKS 项目实例（B0）",
+                    f"退出码 0 但 bootstrap-state.yaml 中 B0={b0_file_status}")
+            print_failure_summary(
+                state, stage="创建 PKS 项目实例（B0）",
+                reason=f"bootstrap-state.yaml 中 B0={b0_file_status}（以文件为准，不继续 B1）",
+                suggestion="检查实例目录 .pks/bootstrap-state.yaml 与 B0 输出后运行 "
+                           "python pks.py init --resume", verbose=verbose)
             return EXIT_ERROR
         state["b0_status"] = "completed"
         save_state(workspace, state)
-        out("[完成] B0：Project PKS Instance 已创建（bootstrap-state.yaml 核对通过）")
+        _status("done", "创建 PKS 项目实例（B0）", "bootstrap-state.yaml 核对通过")
 
     # ---- B1：最小 Project Profile ----
     update_phase(workspace, state, "b1_running")
     if state["b1_status"] != "completed":
-        rc = run_b1(plan, project_name)
+        _status("running", "生成项目最小画像（B1）", "有限只读发现")
+        rc = run_b1(plan, project_name, verbose)
         if rc != 0:
             state["b1_status"] = b0_exit_meaning(rc)
             state["phase"] = "paused" if rc == 3 else ("blocked" if rc == 4 else "failed")
             state["last_error"] = f"B1 {state['b1_status']} (rc={rc})"
             save_state(workspace, state)
-            out(f"[{'暂停' if rc == 3 else '阻断' if rc == 4 else '错误'}] "
-                f"B1 退出码 {rc}；运行状态已保留（B0 完成状态不受影响）。")
+            _status("failed", "生成项目最小画像（B1）", f"退出码 {rc}")
+            print_failure_summary(
+                state, stage="生成项目最小画像（B1）",
+                reason=f"B1 退出码 {rc}（{state['b1_status']}）",
+                suggestion="运行状态已保留（B0 完成状态不受影响）；解决原因后运行 "
+                           "python pks.py init --resume", verbose=verbose)
             return {3: EXIT_PAUSED, 4: EXIT_BLOCKED}.get(rc, EXIT_ERROR)
         boot = read_bootstrap_status(plan.instance_dir())
         b1_file_status = ((boot or {}).get("bootstrap", {}).get("stages", {})
@@ -1292,48 +1630,132 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             state["phase"] = "failed"
             state["last_error"] = "B1 bootstrap-state not completed"
             save_state(workspace, state)
-            out(f"[错误] B1 退出码 0 但 bootstrap-state.yaml 中 B1={b1_file_status}。")
+            _status("failed", "生成项目最小画像（B1）",
+                    f"退出码 0 但 bootstrap-state.yaml 中 B1={b1_file_status}")
+            print_failure_summary(
+                state, stage="生成项目最小画像（B1）",
+                reason=f"bootstrap-state.yaml 中 B1={b1_file_status}",
+                suggestion="检查实例目录 project/PROFILE.yaml 后运行 "
+                           "python pks.py init --resume", verbose=verbose)
             return EXIT_ERROR
         state["b1_status"] = "completed"
         save_state(workspace, state)
-        out("[完成] B1：最小 Project Profile 已生成")
+        _status("done", "生成项目最小画像（B1）", "bootstrap-state.yaml 核对通过")
 
     # ---- validating：逐项最终验证 ----
     update_phase(workspace, state, "validating")
-    all_ok, rows, check_summary = final_verification(plan, state.get("agent_entry_status", "will_create"))
+    _status("running", "实例完整性校验", "validate_instance.py / pks_check.py all")
+    verify_details: Optional[list[str]] = [] if verbose else None
+    all_ok, rows, check_summary = final_verification(
+        plan, state.get("agent_entry_status", "will_create"),
+        details=verify_details)
+    counts = parse_check_summary(check_summary)
+    if sum(counts.values()) == 0:
+        for status, _, _ in rows:
+            key = {"Passed": "passed", "Failed": "failed",
+                   "Skipped": "skipped", "Blocked": "blocked"}.get(status)
+            if key:
+                counts[key] += 1
     for status, label, detail in rows:
-        line = f"[{status}] {label}" + (f" — {detail}" if detail else "")
-        out(line)
+        if verbose or status in ("Failed", "Blocked"):
+            out(ui.format_status(status, label, sys.stdout)
+                + (f" — {detail}" if detail else ""))
+    if verbose and verify_details:
+        out("  校验完整明细（--verbose）：")
+        for line in verify_details:
+            out("    " + line)
     failed = [r for r in rows if r[0] == "Failed"]
     if failed or not all_ok:
         state["phase"] = "failed"
         state["last_error"] = f"final verification failed: {len(failed)} items"
         save_state(workspace, state)
-        out(f"[失败] 最终验证存在 {len(failed)} 项 Failed；"
-            "运行状态已保留（.pks-init/state.json），可诊断后 --resume。")
+        _status("failed", "实例完整性校验",
+                f"通过：{counts['passed']} 失败：{counts['failed']} "
+                f"跳过：{counts['skipped']} 阻断：{counts['blocked']}")
+        print_failure_summary(
+            state, stage="实例完整性校验",
+            reason=f"最终验证存在 {len(failed) or counts['failed']} 项失败；"
+                   f"{check_summary}",
+            suggestion="运行状态已保留（.pks-init/state.json），可诊断后运行 "
+                       "python pks.py init --resume", verbose=verbose)
         return EXIT_ERROR
     state["phase"] = "completed"
     save_state(workspace, state)
+    _status("done", "实例完整性校验",
+            f"通过：{counts['passed']} 失败：{counts['failed']} "
+            f"跳过：{counts['skipped']} 阻断：{counts['blocked']}")
 
     # ---- 收尾：入口处理与状态目录清理（清理前校验 run_id 归属）----
-    finalize_agent_entry(plan, state)
+    finalize_agent_entry(plan, state, verbose=verbose)
     cleanup_run_state(workspace, state)
+    _status("done", "临时目录清理", "本次初始化暂存与状态目录已清理（保留备份）")
 
+    # ---- 五、初始化结果 ----
     out("")
-    out("== 初始化摘要 ==")
-    out(f"  状态       : ready_for_first_task")
-    out(f"  Workspace  : {Path(plan.workspace).resolve()}")
-    out(f"  PKS 实例   : {plan.instance_dir().resolve()}")
+    out(ui.section("五、初始化结果", stream=sys.stdout))
+    out("")
+    out(ui.completion_banner("初始化完成", stream=sys.stdout))
+    out("")
+    boot = read_bootstrap_status(plan.instance_dir())
+    overall = ((boot or {}).get("bootstrap", {}).get("overall_status")
+               or "unknown")
+    out(f"初始化状态：{overall}")
+    out("")
+    out(f"项目名称    ：{plan.project_name}")
+    out(f"Workspace  ：{Path(plan.workspace).resolve()}")
+    out(f"PKS 实例    ：{plan.instance_dir().resolve()}")
+    out("")
+    out("已关联仓库：")
     for r in plan.repositories:
-        out(f"  仓库       : {r.id} → {plan.repo_final_dir(r).resolve()}")
-    out(f"  Agent 入口 : {state['agent_entry_status']}")
-    out(f"  检查结果   : {check_summary}")
-    out("  B2 边界    : 未执行；第一个真实任务由实例 AGENTS.md 的任务路由与渐进发现规则完成。")
-    out("  下一步     : 在 Workspace 中打开受支持的 Agent，直接描述第一个真实任务。")
+        final = plan.repo_final_dir(r).resolve()
+        actual = git_current_branch(final) or "（空仓库/无法确定）"
+        out(f"  {r.id} → {actual}")
+    out("")
+    out("Agent 入口：")
+    out(f"  AGENTS.md  ：{entry_state_label(state.get('agent_entry_status'))}")
+    out(f"  CLAUDE.md  ：{claude_state_label(state.get('claude_entry_status'))}")
+    out("")
+    out("完整性校验：")
+    out(f"  通过：{counts['passed']}")
+    out(f"  失败：{counts['failed']}")
+    out(f"  跳过：{counts['skipped']}")
+    out(f"  阻断：{counts['blocked']}")
+    out("")
+    out("检查结果：" + ui.format_status("passed" if (all_ok and not failed) else "failed",
+                                       "", sys.stdout))
+    out("")
+    out("B2 边界：")
+    out("  尚未执行。第一个真实任务将通过实例 AGENTS.md 的任务路由与渐进发现规则完成。")
+    out("")
+    out("下一步：")
+    out("  在 Workspace 中打开支持的 Agent，描述并开始第一个真实开发任务。")
     return EXIT_OK
 
 
-def finalize_agent_entry(plan: InitPlan, state: dict) -> None:
+def entry_state_label(status: Optional[str]) -> str:
+    return {
+        "created": "已创建",
+        "already_linked": "已存在且已包含 PKS 引用",
+        "needs_manual_merge": "已存在但需人工合并（未覆盖）",
+        "will_create": "将创建",
+    }.get(status or "", status or "未知")
+
+
+def claude_state_label(status: Optional[str]) -> str:
+    if not status:
+        return "未知"
+    if status == "created":
+        return "已创建"
+    if status == "preserved_existing":
+        return "已存在（保留，未覆盖）"
+    if status == "not_applicable":
+        return "不适用（AGENTS.md 待人工合并前不创建）"
+    if status.startswith("error("):
+        return "创建失败：" + status[len("error("):-1]
+    return status
+
+
+def finalize_agent_entry(plan: InitPlan, state: dict, verbose: bool = False) -> None:
     """B0 之后的 CLAUDE.md 条件创建（设计 Phase 8）、入口状态归档与指针更新。"""
     workspace = Path(plan.workspace).resolve()
     entry_status = state.get("agent_entry_status") or "unknown"
@@ -1377,7 +1799,12 @@ def finalize_agent_entry(plan: InitPlan, state: dict) -> None:
     update_workspace_pointer(workspace, project_id=plan.project_id,
                              agent_entry_status=entry_status)
     save_state(workspace, state)
-    out(f"[完成] Agent 入口：AGENTS.md={entry_status}；CLAUDE.md={claude_status}")
+    _status("done", "Agent 入口",
+            f"AGENTS.md={entry_status_label(entry_status)}；"
+            f"CLAUDE.md={claude_state_label(claude_status)}")
+    if verbose:
+        out(f"    （内部状态：agent_entry_status={entry_status}；"
+            f"claude_entry_status={claude_status}）")
 
 
 def update_workspace_pointer(workspace: Path, project_id: Optional[str] = None,
@@ -1395,14 +1822,14 @@ def update_workspace_pointer(workspace: Path, project_id: Optional[str] = None,
             pointer["agent_entry_status"] = agent_entry_status
         errs = validate_against(pointer, "workspace-pointer.schema.json")
         if errs:
-            out("[提示] Workspace 指针更新未通过 Schema 校验（保留原文件）："
-                + "; ".join(errs[:2]))
+            _status("warning", "Workspace 指针更新未通过 Schema 校验（保留原文件）",
+                    "; ".join(errs[:2]))
             return
         with open(pointer_path, "w", encoding="utf-8", newline="\n") as f:
             yaml.safe_dump(pointer, f, allow_unicode=True, sort_keys=False)
     except Exception as e:  # noqa: BLE001
-        out(f"[提示] Workspace 指针更新失败（不影响初始化结果）："
-            f"{e.__class__.__name__}: {e}")
+        _status("warning", "Workspace 指针更新失败（不影响初始化结果）",
+                f"{e.__class__.__name__}: {e}")
 
 
 def cleanup_run_state(workspace: Path, state: dict) -> None:
@@ -1411,10 +1838,10 @@ def cleanup_run_state(workspace: Path, state: dict) -> None:
     try:
         on_disk = json.loads(state_file(workspace).read_text(encoding="utf-8"))
     except Exception:
-        out("[提示] 状态文件无法读取，保留 .pks-init 供人工检查（不删除未知内容）。")
+        _status("warning", "状态文件无法读取，保留 .pks-init 供人工检查（不删除未知内容）")
         return
     if on_disk.get("run_id") != state["run_id"]:
-        out("[提示] 磁盘状态 run_id 与本次执行不一致，保留 .pks-init（不删除）。")
+        _status("warning", "磁盘状态 run_id 与本次执行不一致，保留 .pks-init（不删除）")
         return
     # 仅清理明确由本 run 创建的 staging：短 run 目录（Windows）+ 完整 run 目录（旧版）；
     # 不递归删除 staging 父目录，避免误删其他 run / reconf 的临时内容
@@ -1433,11 +1860,11 @@ def cleanup_run_state(workspace: Path, state: dict) -> None:
             f.unlink(missing_ok=True)
     leftovers = [p.name for p in sdir.iterdir()] if sdir.exists() else []
     if leftovers:
-        out(f"[完成] 已清理本次 run 的状态与 staging；保留备份 / 其他文件："
-            f"{', '.join(leftovers[:5])}")
+        _status("done", "已清理本次运行的状态与 staging",
+                f"保留备份 / 其他文件：{', '.join(leftovers[:5])}")
     else:
         shutil.rmtree(sdir, ignore_errors=True)
-        out("[完成] 已清理本次初始化过程目录（.pks-init）")
+        _status("done", "已清理本次初始化过程目录（.pks-init）")
 
 
 # ---------------------------------------------------------------- resume 校验
@@ -1497,7 +1924,8 @@ def prepare_resume_plan(args, interactive: bool) -> tuple[InitPlan, dict, str]:
                 f"[参数错误] 非交互 --resume 缺少仓库 {rid} 的 URL（状态={r['status']}）；"
                 f"请提供 --repo {rid}=<与原计划一致的 Git URL>")
         specs.append(RepositorySpec(id=rid, clone_url=clone_url,
-                                    target_name=r["target_name"]))
+                                    target_name=r["target_name"],
+                                    branch=r.get("branch") or ""))
 
     plan = InitPlan(
         project_name=snap.get("project_name") or state["project_name"],
@@ -1535,8 +1963,17 @@ def collect_repos_from_args(args) -> list[RepositorySpec]:
     specs: list[RepositorySpec] = []
     seen_ids: dict[str, str] = {}
     seen_urls: dict[str, str] = {}
+    branch_map: dict[str, str] = {}
 
-    def add(rid: str, raw_url: str, *, interactive: bool) -> None:
+    for spec in getattr(args, "repo_branch", None) or []:
+        rid, sep, br = str(spec).partition("=")
+        rid = rid.strip()
+        if not sep or not rid:
+            raise SystemExitWithCode(
+                EXIT_USAGE, f"[参数错误] --repo-branch 需要 id=branch 形式：{spec}")
+        branch_map[rid] = br.strip()
+
+    def add(rid: str, raw_url: str, *, interactive: bool, branch: str = "") -> None:
         ok, msg, clean, info = validate_git_url_detailed(raw_url)
         if not ok:
             raise SystemExitWithCode(EXIT_USAGE, f"[参数错误] 仓库 {rid}：{msg}")
@@ -1545,6 +1982,12 @@ def collect_repos_from_args(args) -> list[RepositorySpec]:
         if not REPO_ID_RE.match(rid):
             raise SystemExitWithCode(
                 EXIT_USAGE, f"[参数错误] 仓库 ID 必须是小写字母/数字/连字符 slug：{rid}")
+        branch = (branch or "").strip()
+        if branch:
+            ok_b, msg_b = validate_branch_name(branch)
+            if not ok_b:
+                raise SystemExitWithCode(
+                    EXIT_USAGE, f"[参数错误] 仓库 {rid} 的代码分支无效：{msg_b}")
         sanitized = sanitize_url(clean)
         if sanitized in seen_urls:
             raise SystemExitWithCode(
@@ -1554,44 +1997,81 @@ def collect_repos_from_args(args) -> list[RepositorySpec]:
         seen_ids[rid] = raw_url
         seen_urls[sanitized] = rid
         specs.append(RepositorySpec(id=rid, clone_url=clean, target_name=rid,
-                                    insecure_http=bool(info.get("insecure_http"))))
+                                    insecure_http=bool(info.get("insecure_http")),
+                                    branch=branch))
 
+    def branch_for(rid: str) -> str:
+        return str(getattr(args, f"{rid}_branch", None) or branch_map.get(rid, "") or "")
+
+    used_branch_ids = set()
     if args.backend:
-        add("backend", args.backend, interactive=True)
+        add("backend", args.backend, interactive=True, branch=branch_for("backend"))
+        used_branch_ids.add("backend")
+    elif getattr(args, "backend_branch", None):
+        raise SystemExitWithCode(
+            EXIT_USAGE, "[参数错误] 已指定 --backend-branch，但未提供 --backend Git 地址。")
     if args.frontend:
-        add("frontend", args.frontend, interactive=True)
+        add("frontend", args.frontend, interactive=True, branch=branch_for("frontend"))
+        used_branch_ids.add("frontend")
+    elif getattr(args, "frontend_branch", None):
+        raise SystemExitWithCode(
+            EXIT_USAGE, "[参数错误] 已指定 --frontend-branch，但未提供 --frontend Git 地址。")
     if args.app:
-        add("app", args.app, interactive=True)
+        add("app", args.app, interactive=True, branch=branch_for("app"))
+        used_branch_ids.add("app")
+    elif getattr(args, "app_branch", None):
+        raise SystemExitWithCode(
+            EXIT_USAGE, "[参数错误] 已指定 --app-branch，但未提供 --app Git 地址。")
     for spec in args.repo or []:
         rid, sep, raw = spec.partition("=")
         rid = rid.strip()
         if not sep or not raw.strip():
             raise SystemExitWithCode(
                 EXIT_USAGE, f"[参数错误] --repo 需要 id=url 形式：{spec}")
-        add(rid, raw.strip(), interactive=True)
+        add(rid, raw.strip(), interactive=True, branch=branch_map.get(rid, ""))
+        used_branch_ids.add(rid)
+    unknown = sorted(set(branch_map) - used_branch_ids)
+    if unknown:
+        raise SystemExitWithCode(
+            EXIT_USAGE,
+            f"[参数错误] --repo-branch 指向未注册的仓库 ID：{', '.join(unknown)}")
     return specs
 
 
+def ask_branch(prompt: str, rid: str = "") -> str:
+    """向导收集代码分支：留空 = 远端默认分支；非空先做 git 分支名格式校验。"""
+    while True:
+        raw = ask_input(prompt).strip()
+        if not raw:
+            return ""
+        ok, msg = validate_branch_name(raw)
+        if not ok:
+            _status("warning", f"分支名称无效：{msg}")
+            continue
+        return raw
+
+
 def wizard_collect(args) -> None:
-    """交互向导：就地填充 args 的 project_name/workspace/backend/frontend/app/repo 字段。
+    """交互向导：就地填充 args 的项目名称 / 路径 / 仓库 / 分支 / Project ID 字段。
 
     顺序（B09 增量修正）：先问项目名称，再显示 Workspace 默认路径（回车接受默认
     或输入自定义绝对路径）——避免把项目中文名称误当作完整路径处理。
+    每个仓库填写地址后再询问代码分支；地址留空则不询问该仓库分支。
     普通流程不询问模型、Harness、Role、用途、生命周期或技术栈。
     """
-    out("== PKS 项目初始化 ==")
-    out("（直接回车接受 [方括号] 内默认值；两端都留空时需填写单仓库 / Monorepo 地址）")
+    _section("一、项目初始化配置")
+    out("提示：直接回车接受 [方括号] 内默认值；仓库地址与代码分支均可留空。")
     out("")
 
     # 1) 项目名称（纯名称，不是路径；中文名称合法，Project ID 会自动推导）
     if not getattr(args, "project_name", None):
-        name_raw = ask_input("项目名称 [可留空，自动从 Workspace / 仓库名推导]: ").strip()
+        name_raw = ask_input("项目名称 [可留空，自动从 Workspace 或仓库名称推导]：").strip()
         if name_raw:
             args.project_name = name_raw
 
     # 2) Workspace：回车接受默认（自动 = ~/Projects/<项目 slug>），或输入自定义绝对路径
     if not args.workspace:
-        ws_raw = ask_input("Workspace 路径 [自动: ~/Projects/<项目名>]: ").strip()
+        ws_raw = ask_input("Workspace 路径 [默认：~/Projects/<项目名称>]：").strip()
         if ws_raw:
             args.workspace = ws_raw
         # 回车 = 接受自动路径（保持 None，由 build_init_plan 按项目名推导）
@@ -1599,45 +2079,65 @@ def wizard_collect(args) -> None:
     # 3) Project PKS Instance 目录：默认 <Workspace>/project-pks；回车接受默认，
     #    也可输入独立绝对路径（允许 Workspace 外部 / 不同盘符）
     if not getattr(args, "instance_path", None):
-        inst_raw = ask_input("PKS 实例目录 [默认: <Workspace>/project-pks，"
-                             "可输入独立绝对路径]: ").strip()
+        inst_raw = ask_input("PKS 实例目录 [默认：<Workspace>/project-pks，"
+                             "可指定独立绝对路径]：").strip()
         if inst_raw:
             args.instance_path = inst_raw
 
-    # 4) 仓库地址（即时语法校验，无效重问）；已通过命令行提供的参数不再重复询问
+    # 4) 仓库地址与独立分支（即时语法校验，无效重问）；命令行已提供的参数不再重复询问
+    _section("二、代码仓库配置")
+    args.repo_branch = list(getattr(args, "repo_branch", None) or [])
     if not args.backend:
-        args.backend = ask_url("后端 Git 地址（可留空）: ")
+        out("[后端仓库]")
+        out("")
+        args.backend = ask_url("Git 地址（可留空）：")
+        if args.backend:
+            args.backend_branch = ask_branch(
+                "代码分支 [可留空，使用远端默认分支]：", rid="backend")
     if not args.frontend:
-        args.frontend = ask_url("前端 Git 地址（可留空）: ")
+        out("[前端仓库]")
+        out("")
+        args.frontend = ask_url("Git 地址（可留空）：")
+        if args.frontend:
+            args.frontend_branch = ask_branch(
+                "代码分支 [可留空，使用远端默认分支]：", rid="frontend")
     if not (args.backend or args.frontend or args.app):
+        out("[单仓库 / Monorepo]")
+        out("")
         while True:
-            v = ask_url("单仓库 / Monorepo Git 地址（必填）: ")
+            v = ask_url("Git 地址（必填）：")
             if v:
                 args.app = v
                 break
-            out("前后端均为空时，必须提供一个单仓库 / Monorepo Git 地址。")
-    # 可选附加仓库
-    args.repo = list(args.repo or [])
+            _status("warning", "前后端均为空时，必须提供一个单仓库 / Monorepo Git 地址")
+        args.app_branch = ask_branch(
+            "代码分支 [可留空，使用远端默认分支]：", rid="app")
+    # 可选附加仓库：输入 id=url 后立即询问该仓库分支
+    out("[附加仓库]")
+    out("")
     while True:
-        raw = ask_input("附加仓库（id=url，回车结束，可多次）: ").strip()
+        raw = ask_input("附加仓库（id=url，回车结束，可输入多个）：").strip()
         if not raw:
             break
         rid, sep, url = raw.partition("=")
         if not sep or not rid.strip() or not url.strip():
-            out("格式错误：需要 id=url 形式。")
+            _status("warning", "格式错误：需要 id=url 形式")
             continue
         ok, msg, _ = validate_git_url(url.strip())
         if not ok:
-            out(f"URL 无效：{msg}")
+            _status("warning", f"URL 无效：{msg}")
             continue
         if not REPO_ID_RE.match(rid.strip()):
-            out("仓库 ID 必须是小写字母 / 数字 / 连字符 slug。")
+            _status("warning", "仓库 ID 必须是小写字母 / 数字 / 连字符 slug")
             continue
+        br = ask_branch("代码分支 [可留空，使用远端默认分支]：", rid=rid.strip())
         args.repo.append(f"{rid.strip()}={url.strip()}")
+        if br:
+            args.repo_branch.append(f"{rid.strip()}={br}")
 
     # Project ID：仅未提供时询问（项目名称已在向导开头询问）
     if not getattr(args, "project_id", None):
-        id_raw = ask_input("Project ID [自动生成，可留空]: ").strip()
+        id_raw = ask_input("Project ID [自动生成，可留空]：").strip()
         if id_raw:
             args.project_id = id_raw
 
@@ -1650,12 +2150,12 @@ def ask_url(prompt: str) -> str:
             return ""
         ok, msg, clean, info = validate_git_url_detailed(raw)
         if not ok:
-            out(f"URL 无效：{msg}")
+            _status("warning", f"URL 无效：{msg}")
             continue
         if info.get("insecure_http"):
-            out("检测到 HTTP Git 地址。该地址可以用于内网 Git 服务，但传输未加密。"
-                "建议优先使用 SSH 或 HTTPS。是否继续使用此地址？")
-            if not ask_confirm("是否继续使用此地址？[y/N]: "):
+            _status("warning", "检测到 HTTP Git 地址",
+                    "该地址可以用于内网 Git 服务，但传输未加密；建议优先使用 SSH 或 HTTPS")
+            if not ask_confirm("是否继续使用此地址？[y/N]："):
                 continue
         return clean
 
@@ -1715,9 +2215,9 @@ def build_init_plan(args, interactive: bool) -> tuple[InitPlan, str]:
                     workspace=ws_abs, instance_name=INSTANCE_NAME,
                     repositories=specs, instance_path=inst_abs)
     if used_hash:
-        out(f"[提示] 项目名“{project_name}”无可用 ASCII slug；"
-            f"已使用稳定哈希后备 Project ID：{plan.project_id}"
-            "（可用 --project-id 覆盖）。")
+        _status("info", f"项目名“{project_name}”无可用 ASCII slug",
+                f"已使用稳定哈希后备 Project ID：{plan.project_id}"
+                "（可用 --project-id 覆盖）")
     entry, entry_status = decide_agent_entry(Path(plan.workspace))
     return plan, entry
 
@@ -1731,24 +2231,29 @@ def install_deps_and_relaunch(args, plan: InitPlan, entry: str,
     仅在用户最终确认后调用（确认已覆盖依赖安装 + 远端验证 + Clone + 写入）。
     """
     venv_dir = PRODUCT_ROOT / ".venv"
-    out(f"[依赖] 正在创建产品仓库隔离虚拟环境：{venv_dir}")
+    _status("running", "依赖自举",
+            f"正在创建产品仓库隔离虚拟环境：{venv_dir}")
     r = subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], shell=False)
     if r.returncode != 0:
-        out("[错误] .venv 创建失败；已停止项目 Clone，未写入任何项目目录。")
-        out("       修复命令（任选其一）：")
+        _status("failed", "依赖自举",
+                ".venv 创建失败；已停止项目 Clone，未写入任何项目目录")
+        out("       修复建议（任选其一）：")
         out("       1) python -m pip install -r requirements.txt   # 安装到当前环境")
         out(f"       2) 手动创建 {venv_dir} 后重新运行 python pks.py init")
         return EXIT_ERROR
     vpy = venv_python(PRODUCT_ROOT)
     if vpy is None:
-        out("[错误] .venv 已创建但未找到解释器；已停止项目 Clone。")
+        _status("failed", "依赖自举",
+                ".venv 已创建但未找到解释器；已停止项目 Clone")
         return EXIT_ERROR
-    out(f"[依赖] 正在安装 requirements.txt（仅写入 {venv_dir}，不改全局环境/PATH）")
+    _status("running", "依赖自举",
+            f"正在安装 requirements.txt（仅写入 {venv_dir}，不改全局环境/PATH）")
     r = subprocess.run([str(vpy), "-m", "pip", "install", "-r",
                         str(PRODUCT_ROOT / "requirements.txt")], shell=False)
     if r.returncode != 0:
-        out("[错误] 依赖安装失败；已停止项目 Clone，未写入任何项目目录。")
-        out("       修复命令：检查网络后重试，或手动执行：")
+        _status("failed", "依赖自举",
+                "依赖安装失败；已停止项目 Clone，未写入任何项目目录")
+        out("       修复建议：检查网络后重试，或手动执行：")
         out(f"       {vpy} -m pip install -r requirements.txt")
         return EXIT_ERROR
 
@@ -1757,7 +2262,8 @@ def install_deps_and_relaunch(args, plan: InitPlan, entry: str,
     if not args.non_interactive:
         env[CONFIRMED_MARK] = "1"
     relaunch_argv = [str(vpy), str(Path(__file__).resolve()), "init"]
-    for key in ("workspace", "instance_path", "app", "backend", "frontend",
+    for key in ("workspace", "instance_path", "app", "app_branch",
+                "backend", "backend_branch", "frontend", "frontend_branch",
                 "project_name", "project_id"):
         v = getattr(args, key, None)
         if v:
@@ -1765,6 +2271,8 @@ def install_deps_and_relaunch(args, plan: InitPlan, entry: str,
             relaunch_argv += [flag, str(v)]
     for spec in args.repo or []:
         relaunch_argv += ["--repo", spec]
+    for spec in getattr(args, "repo_branch", None) or []:
+        relaunch_argv += ["--repo-branch", spec]
     if args.non_interactive:
         relaunch_argv += ["--non-interactive", "--yes"]
     if args.dry_run:
@@ -1773,7 +2281,9 @@ def install_deps_and_relaunch(args, plan: InitPlan, entry: str,
         relaunch_argv += ["--resume"]
     if getattr(args, "reconfigure", False):
         relaunch_argv += ["--reconfigure"]
-    out("[依赖] 安装完成；使用 .venv Python 重新启动初始化 CLI……")
+    if getattr(args, "verbose", False):
+        relaunch_argv += ["--verbose"]
+    _status("done", "依赖自举", "安装完成；使用 .venv Python 重新启动初始化 CLI")
     proc = subprocess.run(relaunch_argv, env=env, shell=False)
     return proc.returncode
 
@@ -1805,14 +2315,15 @@ def already_initialized_report(workspace: Path, pointer: dict) -> int:
     """已初始化项目模式：展示现有配置与检查结果，不再询问 / Clone / B0 / B1。"""
     inst_raw = str(pointer.get("pks_instance_path") or "")
     inst = Path(inst_raw) if inst_raw else workspace / INSTANCE_NAME
-    out("== 已初始化项目 ==")
-    out(f"  Workspace  : {workspace}")
-    out(f"  PKS 实例   : {inst}（来源：.pks-workspace.yaml）")
+    out(ui.section("已初始化项目", stream=sys.stdout))
+    out("")
+    out(f"  Workspace  ：{workspace}")
+    out(f"  PKS 实例    ：{inst}（来源：.pks-workspace.yaml）")
     if pointer.get("project_id"):
-        out(f"  Project ID : {pointer['project_id']}")
+        out(f"  Project ID ：{pointer['project_id']}")
     if not inst.is_dir():
-        out("[阻断] 指针指向的实例目录不存在（可能被移动或删除）；"
-            "请人工确认后修正 .pks-workspace.yaml，本工具不自动接管。")
+        _status("blocked", "指针指向的实例目录不存在（可能被移动或删除）",
+                "请人工确认后修正 .pks-workspace.yaml，本工具不自动接管")
         return EXIT_BLOCKED
 
     # 读取 Bootstrap 状态与 Profile（只读展示）
@@ -1823,11 +2334,12 @@ def already_initialized_report(workspace: Path, pointer: dict) -> int:
         import yaml  # 延迟导入
         cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
     except Exception as e:  # noqa: BLE001
-        out(f"[阻断] 实例 config.yaml 无法解析：{e.__class__.__name__}: {e}")
+        _status("blocked", "实例 config.yaml 无法解析",
+                f"{e.__class__.__name__}: {e}")
         return EXIT_BLOCKED
     from pks_paths import PathResolveError, resolve_repo_path
     repos = cfg.get("repositories") or {}
-    out("  仓库映射   :")
+    out("  仓库映射：")
     for rid, entry in repos.items():
         try:
             rp = resolve_repo_path(inst, rid, entry, cfg)
@@ -1835,7 +2347,7 @@ def already_initialized_report(workspace: Path, pointer: dict) -> int:
         except PathResolveError as e:
             shown = f"<解析失败：{e}>"
         out(f"    - {rid:<10} base={entry.get('base', 'instance'):<9} -> {shown}")
-    out(f"  初始化状态 : overall_status={overall}")
+    out(f"  初始化状态：overall_status={overall}")
 
     # 只读校验：validate_instance.py（不改任何文件）
     r = subprocess.run(
@@ -1843,17 +2355,18 @@ def already_initialized_report(workspace: Path, pointer: dict) -> int:
          "--instance", str(inst)],
         capture_output=True, shell=False, encoding="utf-8", errors="replace")
     ok = r.returncode == 0
-    out(f"  配置校验   : validate_instance.py {'Passed' if ok else 'Failed'}")
+    out("  配置校验：" + ui.format_status("passed" if ok else "failed",
+                                         "validate_instance.py 实例配置校验", sys.stdout))
     if not ok:
         for line in sanitize_git_output((r.stdout or "")).splitlines():
-            if line.startswith("[Failed]"):
+            if line.startswith(("[Failed]", "[失败]")):
                 out("    " + line.strip()[:200])
 
     label = ("already_initialized / " + overall) if ok else "already_initialized（配置校验未通过）"
-    out(f"  结论       : {label}")
-    out("  说明       : 检测到 .pks-workspace.yaml，已进入已初始化项目模式；"
-        "未重新询问、未 Clone、未运行 B0/B1。")
-    out("  更改配置   : 如需变更路径或仓库，请显式使用 --reconfigure（展示差异计划并重新确认）。")
+    out(f"  结论：{label}")
+    out("  说明：检测到 .pks-workspace.yaml，已进入已初始化项目模式；"
+        "未重新询问、未 Clone、未执行后续初始化。")
+    out("  更改配置：如需变更路径或仓库，请显式使用 --reconfigure（展示差异计划并重新确认）。")
     return EXIT_OK if ok else EXIT_ERROR
 
 
@@ -1875,7 +2388,8 @@ def cmd_reconfigure(args, interactive: bool, deps_missing: list[str]) -> int:
         import yaml  # 延迟导入
         cfg = yaml.safe_load((inst / ".pks" / "config.yaml").read_text(encoding="utf-8")) or {}
     except Exception as e:  # noqa: BLE001
-        out(f"[阻断] 实例 config.yaml 无法解析：{e.__class__.__name__}: {e}")
+        _status("blocked", "实例 config.yaml 无法解析",
+                f"{e.__class__.__name__}: {e}")
         return EXIT_BLOCKED
     from pks_paths import build_local_paths, resolve_repo_path
 
@@ -1886,19 +2400,20 @@ def cmd_reconfigure(args, interactive: bool, deps_missing: list[str]) -> int:
     inst_changed = bool(getattr(args, "instance_path", None)) \
         and not same_path(inst, Path(args.instance_path))
 
-    lines = ["== Reconfigure 差异计划 ==",
-             f"  Workspace  : {ws}",
-             f"  PKS 实例   : {inst}" + ("（请求变更 → 仅展示人工迁移计划，不自动移动）"
-                                        if inst_changed else "（不变）")]
+    lines = [ui.section("Reconfigure 差异计划", stream=sys.stdout),
+             f"  Workspace  ：{ws}",
+             f"  PKS 实例    ：{inst}" + ("（请求变更 → 仅展示人工迁移计划，不自动移动）"
+                                         if inst_changed else "（不变）")]
     if to_add:
-        lines.append("  将新增仓库 :")
+        lines.append("  将新增仓库：")
         for s in to_add:
             lines.append(f"    - {s.id:<10} {s.sanitized_url()} -> {ws / s.target_name}"
-                         + ("（HTTP 明文，已确认）" if s.insecure_http else ""))
+                         + ("（HTTP 明文，已确认）" if s.insecure_http else "")
+                         + f"；代码分支：{s.branch_label()}")
     else:
-        lines.append("  将新增仓库 : 无")
+        lines.append("  将新增仓库：无")
     if unchanged:
-        lines.append("  请求但已存在（不重复注册）: " + ", ".join(s.id for s in unchanged))
+        lines.append("  请求但已存在（不重复注册）：" + ", ".join(s.id for s in unchanged))
     lines += [
         "  将执行     : 新增仓库远端验证 → staging Clone → 放置 → "
         "追加 config 条目（base: workspace）→ B1 增量合并 → 实例校验",
@@ -1914,10 +2429,10 @@ def cmd_reconfigure(args, interactive: bool, deps_missing: list[str]) -> int:
     out("\n".join(lines))
     if args.dry_run:
         out("")
-        out("[dry-run] 仅展示差异计划；未访问网络、未写入任何文件。")
+        _status("info", "dry-run", "仅展示差异计划；未访问网络、未写入任何文件")
         return EXIT_OK
     if interactive and not args.yes:
-        if not ask_confirm("确认执行上述变更？[y/N]: "):
+        if not ask_confirm("确认执行上述变更？[y/N]："):
             out("已取消；未做任何修改。")
             return EXIT_USAGE
     elif not interactive and not args.yes:
@@ -1925,7 +2440,7 @@ def cmd_reconfigure(args, interactive: bool, deps_missing: list[str]) -> int:
         return EXIT_USAGE
 
     if not to_add:
-        out("[完成] 无可安全自动应用的新增仓库；差异计划已展示（未做任何修改）。")
+        _status("done", "无可安全自动应用的新增仓库；差异计划已展示（未做任何修改）")
         return EXIT_OK
 
     # 逐个新增：验证 → staging clone → 放置 → 追加 config
@@ -1938,26 +2453,37 @@ def cmd_reconfigure(args, interactive: bool, deps_missing: list[str]) -> int:
     for s in to_add:
         target = ws / s.target_name
         if target.exists():
-            out(f"[阻断] 目标目录已存在，不覆盖：{target}；已中止（未写入 config）。")
+            _status("blocked", f"目标目录已存在，不覆盖：{target}；已中止（未写入 config）")
             return EXIT_BLOCKED
+        _status("running", f"远端仓库验证：{s.id}", f"分支={s.branch_label()}")
         rc, _so, se, timed_out = git_ls_remote(s.clone_url)
         if rc != 0:
             code = "timeout" if timed_out else classify_git_failure(se, rc)[0]
             zh = "连接超时" if timed_out else classify_git_failure(se, rc)[1]
-            out(f"[暂停] 远端验证失败：{s.id}（{code}：{zh}）；"
-                "未写入 config，可修复后重跑 --reconfigure。")
+            _status("failed", f"远端仓库验证：{s.id}", f"{code}：{zh}")
+            out("       未写入 config，可修复后重跑 --reconfigure。")
+            return EXIT_PAUSED
+        if s.branch and s.branch not in parse_remote_heads(_so):
+            _status("failed", f"远端仓库验证：{s.id}",
+                    f"远端仓库不存在指定分支：{s.branch}")
+            out("       未写入 config，可修复后重跑 --reconfigure（不自动回退到远端默认分支）。")
             return EXIT_PAUSED
         staging = staging_root / s.id
-        rc, se = git_clone(s.clone_url, staging)
+        _status("running", f"仓库克隆：{s.id}", f"分支={s.branch_label()}")
+        rc, se = git_clone(s.clone_url, staging, s.branch)
         if rc != 0:
-            out(f"[暂停] Clone 失败：{s.id}（退出码 {rc}）；staging 已保留。")
+            _status("failed", f"仓库克隆：{s.id}", f"退出码 {rc}；staging 已保留")
             return EXIT_PAUSED
         root = git_root_of(staging)
         if root is None or not same_path(root, staging):
-            out(f"[阻断] staging Git Root 校验失败：{s.id}")
+            _status("blocked", f"staging Git Root 校验失败：{s.id}")
+            return EXIT_BLOCKED
+        if s.branch and git_current_branch(staging) != s.branch:
+            _status("blocked", f"仓库分支校验失败：{s.id}",
+                    f"实际 {git_current_branch(staging) or '（无法确定）'} != 指定 {s.branch}")
             return EXIT_BLOCKED
         shutil.move(str(staging), str(target))
-        out(f"[完成] 已放置：{s.id} → {target}")
+        _status("done", f"仓库安全放置：{s.id}", f"→ {target}")
         added.append(s)
 
     # 追加 config 条目（base: workspace；读-校验-原子写）
@@ -1967,30 +2493,30 @@ def cmd_reconfigure(args, interactive: bool, deps_missing: list[str]) -> int:
             "path": s.target_name, "kind": "source", "base": "workspace"}
     errs = validate_against(cfg, "config.schema.json")
     if errs:
-        out("[错误] 更新后的 config.yaml 未通过 Schema 校验（保留原文件）："
-            + "; ".join(errs[:3]))
+        _status("failed", "更新后的 config.yaml 未通过 Schema 校验（保留原文件）",
+                "; ".join(errs[:3]))
         return EXIT_ERROR
     cfg_path = inst / ".pks" / "config.yaml"
     tmp = cfg_path.with_suffix(".yaml.tmp")
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         yaml_dump(f, cfg)
     os.replace(tmp, cfg_path)
-    out(f"[完成] config.yaml 已更新（+{len(added)} 个仓库，base: workspace）。")
+    _status("done", f"config.yaml 已更新（+{len(added)} 个仓库，base: workspace）")
 
     # 本机定位文件补全（缺失时写入，保证 resolver 可解析）
     lp = inst / ".pks" / "local-paths.yaml"
     if not lp.exists():
         if exclusive_yaml_dump(lp, build_local_paths(ws)):
-            out(f"[完成] .pks/local-paths.yaml 已补全（workspace_root={ws}）。")
+            _status("done", f".pks/local-paths.yaml 已补全（workspace_root={ws}）")
 
     # B1 增量合并 + 校验
     rc = run_b1(ReconfigurePlanAdapter(ws, inst, pointer), None)
     if rc != 0:
-        out(f"[暂停] B1 增量合并退出码 {rc}；仓库已 Clone 且 config 已更新，"
-            "可稍后手动运行 b1_profile.py 合并 Profile。")
+        _status("paused", f"B1 增量合并退出码 {rc}；仓库已 Clone 且 config 已更新",
+                "可稍后手动运行 b1_profile.py 合并 Profile")
         return {3: EXIT_PAUSED, 4: EXIT_BLOCKED}.get(rc, EXIT_ERROR)
     shutil.rmtree(staging_root, ignore_errors=True)
-    out("[完成] Reconfigure 完成；建议运行 pks_check.py all 做全量检查。")
+    _status("done", "Reconfigure 完成；建议运行 pks_check.py all 做全量检查")
     return EXIT_OK
 
 
@@ -2027,6 +2553,8 @@ def exclusive_yaml_dump(path: Path, data) -> bool:
 
 
 def cmd_init(args) -> int:
+    verbose = bool(getattr(args, "verbose", False))
+    _banner()
     interactive = not args.non_interactive
     if interactive and not stdin_is_tty():
         # 无 TTY（管道 / 计划任务 / IDE 集成）：交互向导无法工作，
@@ -2036,8 +2564,8 @@ def cmd_init(args) -> int:
     # ---- Phase 0：产品完整性（缺文件 → blocked，不进入任何写操作）----
     missing = check_product_files()
     if missing:
-        out("[阻断] 产品仓库缺少必要文件：" + ", ".join(missing))
-        out("       请确认在 PKS 产品仓库根目录运行本命令。")
+        _status("blocked", "产品仓库缺少必要文件：" + ", ".join(missing),
+                "请确认在 PKS 产品仓库根目录运行本命令")
         return EXIT_BLOCKED
 
     deps = dep_status()
@@ -2050,17 +2578,17 @@ def cmd_init(args) -> int:
         errors = precheck_resume_paths(plan, state)
         if errors:
             for e in errors:
-                out("[阻断] " + e)
+                _status("blocked", "恢复预检失败", e)
             return EXIT_BLOCKED
         if interactive and not args.yes:
             out(render_plan(plan, entry, state.get("agent_entry_status", "unknown"),
                             [], resume=True))
-            if not ask_confirm("确认按上述状态恢复？[y/N]: "):
+            if not ask_confirm("确认按上述状态恢复？[y/N]："):
                 out("已取消。")
                 return EXIT_USAGE
         ws = Path(plan.workspace).resolve()
         update_phase(ws, state, state.get("phase") or "planned")
-        return execute_plan(plan, entry, state, plan.project_name)
+        return execute_plan(plan, entry, state, plan.project_name, verbose=verbose)
 
     # ---- 已初始化项目模式：发现 .pks-workspace.yaml → 不再询问 / Clone / B0 / B1 ----
     if getattr(args, "workspace", None) and not getattr(args, "reconfigure", False) \
@@ -2102,27 +2630,28 @@ def cmd_init(args) -> int:
     errors = precheck_paths(plan)
     if errors:
         for e in errors:
-            out("[阻断] " + e)
+            _status("blocked", "本地路径预检未通过", e)
         return EXIT_BLOCKED
 
     # ---- Phase 2：计划展示与确认（网络 / 写入之前）----
     out(render_plan(plan, entry, entry_status, deps_missing, resume=False))
+    out("")
     if args.dry_run:
-        out("")
-        out("[dry-run] 仅完成本地输入与路径计划检查；未访问网络、未创建 .venv、"
-            "未安装依赖、未写入任何文件。")
+        _status("info", "dry-run",
+                "仅完成本地输入与路径计划检查；未访问网络、未创建 .venv、"
+                "未安装依赖、未写入任何文件")
         return EXIT_OK
     if interactive and not args.yes and os.environ.get(CONFIRMED_MARK) != "1":
-        if not ask_confirm("确认继续？[y/N]: "):
+        if not ask_confirm("确认开始初始化？[y/N]："):
             out("已取消；本次未执行任何安装、网络访问、Clone 或写入。")
             return EXIT_USAGE
     if os.environ.get(CONFIRMED_MARK) == "1":
-        out("[计划] 本次计划已在上次确认中授权（依赖安装后自动继续）。")
+        _status("info", "本次计划已在上次确认中授权（依赖安装后自动继续）")
 
     # ---- 依赖自举：缺依赖 → .venv → 重启 CLI ----
     if deps_missing:
         if os.environ.get(VENV_RELAUNCH_MARK) == "1":
-            out("[阻断] .venv 环境仍缺少依赖：" + ", ".join(deps_missing))
+            _status("blocked", ".venv 环境仍缺少依赖：" + ", ".join(deps_missing))
             out("       不再递归重试；请检查 .venv 与 requirements.txt 后手动安装：")
             out("       python -m pip install -r requirements.txt")
             return EXIT_BLOCKED
@@ -2131,18 +2660,19 @@ def cmd_init(args) -> int:
 
     # ---- 执行 ----
     state = new_state(plan, entry_status)
-    return execute_plan(plan, entry, state, plan.project_name)
+    return execute_plan(plan, entry, state, plan.project_name, verbose=verbose)
 
 
 # ---------------------------------------------------------------- doctor
 
 def cmd_doctor(args) -> int:
-    out("== PKS doctor：本机与产品检查 ==")
+    out(ui.section("PKS doctor：本机与产品检查", stream=sys.stdout))
     failures = 0
 
     def row(label: str, ok: bool, detail: str = ""):
         nonlocal failures
-        out(f"[{'Passed' if ok else 'Failed'}] {label}" + (f" — {detail}" if detail else ""))
+        out(ui.format_status("passed" if ok else "failed", label, sys.stdout)
+            + (f" — {detail}" if detail else ""))
         if not ok:
             failures += 1
 
@@ -2162,12 +2692,14 @@ def cmd_doctor(args) -> int:
     row("产品 Manifest 与必要文件", not missing_files,
         "全部存在" if not missing_files else "缺失: " + ", ".join(missing_files))
     vpy = venv_python()
-    out(f"[Info] 产品本地 .venv：{'存在（' + str(vpy) + '）' if vpy else '不存在（首次 init 缺依赖时自动创建）'}")
+    out(ui.format_status("info", "产品本地 .venv："
+                         + ('存在（' + str(vpy) + '）' if vpy
+                            else '不存在（首次 init 缺依赖时自动创建）'), sys.stdout))
     pg = product_git_root()
-    out(f"[Info] 产品 Git Root：{pg or '（未检测到 .git）'}")
+    out(ui.format_status("info", f"产品 Git Root：{pg or '（未检测到 .git）'}", sys.stdout))
 
     out("")
-    out(f"SUMMARY: {'ALL Passed' if failures == 0 else f'{failures} Failed'}")
+    out("SUMMARY: " + ("全部通过" if failures == 0 else f"{failures} 项失败"))
     return EXIT_OK if failures == 0 else EXIT_ERROR
 
 
@@ -2191,10 +2723,20 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Project PKS Instance 独立目录（默认 <Workspace>/project-pks；"
                              "可位于 Workspace 外部或不同盘符）")
     p_init.add_argument("--backend", metavar="URL", help="后端 Git URL")
+    p_init.add_argument("--backend-branch", metavar="BRANCH",
+                        help="后端仓库目标代码分支（默认：远端默认分支）")
     p_init.add_argument("--frontend", metavar="URL", help="前端 Git URL")
+    p_init.add_argument("--frontend-branch", metavar="BRANCH",
+                        help="前端仓库目标代码分支（默认：远端默认分支）")
     p_init.add_argument("--app", metavar="URL", help="单仓库 / Monorepo Git URL（前后端都为空时必填其一）")
+    p_init.add_argument("--app-branch", metavar="BRANCH",
+                        help="单仓库 / Monorepo 目标代码分支（默认：远端默认分支）")
     p_init.add_argument("--repo", metavar="ID=URL", action="append", default=[],
                         help="附加仓库（可多次，如 --repo docs=https://host/org/docs.git）")
+    p_init.add_argument("--repo-branch", metavar="ID=BRANCH", action="append", default=[],
+                        help="附加仓库目标代码分支（可多次，如 --repo-branch docs=develop）")
+    p_init.add_argument("--verbose", action="store_true",
+                        help="详细模式：展示每项校验详情、子脚本原始技术输出与完整错误信息")
     p_init.add_argument("--project-name", help="项目展示名称（可选，默认从 Workspace / 仓库名推导）")
     p_init.add_argument("--project-id", metavar="SLUG",
                         help="稳定 Project ID（可选，自动生成；纯中文名会用稳定哈希后备并提示）")
@@ -2231,6 +2773,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         return e.code
     except KeyboardInterrupt:
         err("\n[取消] 用户中断；本次未产生新的写入（已确认执行的步骤保留运行状态）。")
+        return EXIT_ERROR
+    except Exception as e:  # noqa: BLE001
+        err(f"[失败] 发生未预期错误：{e.__class__.__name__}: {e}")
+        err("       恢复建议：检查输入与运行状态；必要时使用 --verbose 查看完整异常信息。")
+        if getattr(args, "verbose", False):
+            import traceback
+            traceback.print_exc()
         return EXIT_ERROR
 
 

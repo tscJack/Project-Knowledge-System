@@ -144,7 +144,7 @@ class TestToolChain(ChainBase):
         r = run_script("pks_check.py", "all", "--instance", str(self.instance),
                        "--only", "index")
         self.assertIn("生成区与源记录一致", r.stdout)
-        self.assertIn("Failed=0", r.stdout)
+        self.assertIn("失败=0", r.stdout)
 
     def test_bug12_existing_conflict_no_overwrite(self):
         """ID 冲突 / 已有同名缺陷文件 → 不覆盖，安全取下一序号。"""

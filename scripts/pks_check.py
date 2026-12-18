@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pks_bootstrap_common import (  # noqa: E402
     derive_overall_status, is_secret_file, load_yaml, validate_against, today,
 )
+import pks_ui as ui  # noqa: E402
 
 PRODUCT_ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {".git", ".workbuddy", "__pycache__", "node_modules", ".pytest_cache"}
@@ -48,7 +49,7 @@ class Collector:
 
     def emit(self, status: str, label: str, detail: str = ""):
         self.rows.append((status, label, detail))
-        print(f"[{status}] {label}" + (f" — {detail}" if detail else ""))
+        print(ui.format_status(status, label) + (f" — {detail}" if detail else ""))
 
     def counts(self) -> dict:
         c = {"Passed": 0, "Failed": 0, "Skipped": 0, "Blocked": 0}
@@ -87,7 +88,7 @@ def check_config(instance: Path, col: Collector):
 def check_profile(instance: Path, col: Collector):
     p = instance / "project" / "PROFILE.yaml"
     if not p.exists():
-        col.emit("Skipped", "project/PROFILE.yaml 检查", "B1 未完成（可选，跳过不计 Passed）")
+        col.emit("Skipped", "project/PROFILE.yaml 检查", "B1 未完成（可选，跳过不计通过）")
         return
     try:
         data = load_yaml(p)
@@ -507,7 +508,7 @@ def _collect_id(path: Path, ident, prefix: str, seen: dict, col: Collector,
 def check_secrets(instance: Path, col: Collector, fast: bool = False):
     """Secret / PII 静态检查。敏感文件名默认不读取内容（记 Skipped）；读失败记 Blocked。"""
     if fast:
-        col.emit("Skipped", "Secret/PII 静态检查", "fast 模式跳过（未扫描，不计 Passed）")
+        col.emit("Skipped", "Secret/PII 静态检查", "fast 模式跳过（未扫描，不计通过）")
         return
     scanned, skipped, blocked, failed = 0, 0, 0, 0
     for f in sorted(instance.rglob("*")):
@@ -585,7 +586,7 @@ def run_index(instance: Path, col: Collector):
 
 
 FAST_SKIPPED = [
-    ("knowledge", "fast 模式跳过 Knowledge 校验（未执行，不计 Passed）"),
+    ("knowledge", "fast 模式跳过 Knowledge 校验（未执行，不计通过）"),
     ("candidates", "fast 模式跳过 Candidate 校验"),
     ("acceptance", "fast 模式跳过 Acceptance Gate 检查"),
     ("integration", "fast 模式跳过 Integration 检查"),
@@ -681,7 +682,7 @@ def main(argv: list[str] | None = None) -> int:
         check_product(col)
     else:
         if not args.instance:
-            print("[Blocked] 缺少 --instance 参数（product 子命令除外）")
+            print(ui.format_status("blocked", "缺少 --instance 参数（product 子命令除外）"))
             return 2
         instance = Path(args.instance).resolve()
         if not instance.is_dir():
@@ -703,8 +704,8 @@ def main(argv: list[str] | None = None) -> int:
                 col.emit("Blocked", f"{args.command} 检查异常", f"{e.__class__.__name__}: {e}")
     counts = col.counts()
     print()
-    print(f"SUMMARY: Passed={counts['Passed']} Failed={counts['Failed']} "
-          f"Skipped={counts['Skipped']} Blocked={counts['Blocked']}")
+    print(f"SUMMARY: 通过={counts['Passed']} 失败={counts['Failed']} "
+          f"跳过={counts['Skipped']} 阻断={counts['Blocked']}")
     return 0 if counts["Failed"] == 0 and counts["Blocked"] == 0 else 1
 
 

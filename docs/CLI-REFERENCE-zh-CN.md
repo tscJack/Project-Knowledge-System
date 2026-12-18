@@ -19,9 +19,13 @@
 | `--workspace PATH` | Workspace 根目录；交互模式可留空（自动取 `~/Projects/<项目 slug>`） |
 | `--instance-path PATH` | Project PKS Instance 独立目录（默认 `<Workspace>/project-pks`；允许 Workspace 外部 / 不同盘符） |
 | `--backend URL` | 后端 Git URL（对应仓库 ID `backend`，目录 `backend/`） |
+| `--backend-branch BRANCH` | 后端仓库目标代码分支（可选；缺省使用远端默认分支，不推断 `main`/`master`） |
 | `--frontend URL` | 前端 Git URL（对应仓库 ID `frontend`，目录 `frontend/`） |
+| `--frontend-branch BRANCH` | 前端仓库目标代码分支（可选；缺省使用远端默认分支） |
 | `--app URL` | 单仓库 / Monorepo Git URL（对应仓库 ID `app`，目录 `app/`；前后端都为空时必填其一） |
+| `--app-branch BRANCH` | 单仓库 / Monorepo 目标代码分支（可选；缺省使用远端默认分支） |
 | `--repo ID=URL` | 附加仓库，可重复；`ID` 必须是小写字母 / 数字 / 连字符 slug，目录为 `<ID>/` |
+| `--repo-branch ID=BRANCH` | 附加仓库目标代码分支，可重复（`ID` 必须与某个 `--repo` 对应；缺省使用远端默认分支） |
 | `--project-name NAME` | 项目展示名称；缺省从 Workspace / 仓库名推导 |
 | `--project-id SLUG` | 稳定项目 ID；缺省自动推导，纯中文名等无 ASCII slug 时使用 `project-<稳定哈希>` 后备并提示 |
 | `--dry-run` | 只做本地输入与路径计划检查；不访问网络、不创建 `.venv`、不安装依赖、不写入任何文件 |
@@ -29,6 +33,7 @@
 | `--yes` | 显式授权计划执行（非交互模式必需；交互模式用于跳过确认提问） |
 | `--resume` | 从 `<workspace>/.pks-init/state.json` 恢复未完成的初始化 |
 | `--reconfigure` | 对已初始化 Workspace 修改配置：展示差异计划并重新确认（首版仅自动应用新增仓库） |
+| `--verbose` | 详细模式：展示逐项校验明细、子脚本完整输出与完整错误/异常信息（正常模式仅展示中文阶段状态与摘要） |
 
 规则：
 
@@ -37,6 +42,8 @@
 - 已初始化项目（存在 `.pks-workspace.yaml`）再次 `init --workspace` → `already_initialized`（只读展示，不重复 Clone / B0 / B1）；
 - 仓库 ID 不得重复；相同 Git URL 不得无提示重复注册；
 - 默认完整历史 Clone，跟随远端默认分支；空仓库合法（无分支亦可完成接入）；
+- 每个仓库（`backend` / `frontend` / `app` / 附加仓库）可独立指定代码分支：交互向导在填写 URL 后询问（留空 = 远端默认分支），非交互使用对应 `--*-branch` / `--repo-branch`；分支名先经 `git check-ref-format --branch` 校验，执行前经 `git ls-remote --heads` 确认远端存在；Clone 使用 `--branch <branch>`（不启用 `--single-branch`），并校验实际检出分支与指定一致后才放置；分支不存在时明确失败，不自动回退默认分支；B1 在 Profile 中记录实际检出分支；
+- 初始化输出为简体中文（统一 Banner / 计划 / 进度 / 结果 / 失败摘要），状态同时使用中文文字与 `[完成]` 等标签；颜色仅在交互终端启用并遵循 `NO_COLOR`；终端不支持 Unicode 时降级为 ASCII 框线（亦可用 `PKS_ASCII=1` 强制）；
 - 普通流程不询问模型、Harness、Role、用途、生命周期或技术栈；
 - 非交互模式缺少任一要素时返回参数错误（退出码 2）。
 

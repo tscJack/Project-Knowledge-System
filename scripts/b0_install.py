@@ -34,6 +34,11 @@ from pks_paths import (  # noqa: E402
     WORKSPACE_REF, build_local_paths, build_workspace_pointer,
     resolve_repo_path,
 )
+import pks_ui as ui  # noqa: E402
+
+
+def _zh(status: str, text: str, detail: str = "") -> None:
+    print_zh(ui.format_status(status, text) + (f" — {detail}" if detail else ""))
 
 # 模板内允许安装的文件集合（不包含 .git / 测试数据 / 示例业务数据）
 TEMPLATE_FILES = [
@@ -156,13 +161,13 @@ def ensure_workspace_pointer(workspace: Path, target: Path) -> int:
             from pks_bootstrap_common import load_yaml
             pointer = load_yaml(pointer_path)
         except Exception as e:  # noqa: BLE001
-            print_zh(f"[阻断] Workspace 指针无法解析（不自动接管）："
-                     f"{pointer_path} — {e.__class__.__name__}: {e}")
+            _zh("blocked", "Workspace 指针无法解析（不自动接管）",
+                f"{pointer_path} — {e.__class__.__name__}: {e}")
             return EXIT_BLOCKED
         recorded = str((pointer or {}).get("pks_instance_path") or "")
         if recorded and not is_within(target, Path(recorded)) \
                 and not is_within(Path(recorded), target):
-            print_zh(f"[阻断] Workspace 指针指向不同实例：{recorded} != {target}")
+            _zh("blocked", f"Workspace 指针指向不同实例：{recorded} != {target}")
             print_zh("       指针是本机定位的单一事实；如需更换实例请先人工处理该文件。")
             return EXIT_BLOCKED
         # 一致（含目录尚未创建时的前缀匹配）：补充缺失字段为 pending 状态由编排层更新
@@ -171,11 +176,10 @@ def ensure_workspace_pointer(workspace: Path, target: Path) -> int:
                                    agent_entry_status="pending")
     errs = validate_against(data, "workspace-pointer.schema.json")
     if errs:
-        print_zh("[阻断] 生成的 Workspace 指针未通过 Schema 校验：", "; ".join(errs[:3]))
+        _zh("blocked", "生成的 Workspace 指针未通过 Schema 校验", "; ".join(errs[:3]))
         return EXIT_ERROR
     if exclusive_write_yaml(data, pointer_path):
-        print_zh(f"[B0-00] Workspace 指针已创建：{pointer_path}"
-                 "（实例定位单一事实，本机文件）")
+        _zh("done", "已创建 Workspace 定位指针", f"{pointer_path}（实例定位单一事实，本机文件）")
         return EXIT_OK
     return EXIT_OK
 
@@ -213,13 +217,13 @@ def run(args: argparse.Namespace) -> int:
     instance_name = args.instance_name
     target, instance_path_mode, combo_err = _resolve_target(args, workspace)
     if combo_err:
-        print_zh(f"[错误] {combo_err}")
+        _zh("failed", combo_err)
         return EXIT_ERROR
     pending: list[str] = []
 
-    print_zh("== PKS B0：Install / Attach ==")
-    print_zh(f"Workspace Root : {workspace}")
-    print_zh(f"实例目标目录   : {target}"
+    print_zh("== PKS 初始化阶段：B0 项目安装与关联 ==")
+    print_zh(f"Workspace 根目录：{workspace}")
+    print_zh(f"实例目标目录    ：{target}"
              + ("（--instance-path 独立路径模式）" if instance_path_mode else ""))
 
     # ---------- B0-01 确认实例目标目录 ----------
@@ -231,7 +235,7 @@ def run(args: argparse.Namespace) -> int:
         None,
     )
     if enclosing_git_root is not None:
-        print_zh(f"[阻断] 实例目标位于现有 Git 仓库内部：{enclosing_git_root}")
+        _zh("blocked", f"实例目标位于现有 Git 仓库内部：{enclosing_git_root}")
         print_zh("       请将 Workspace / Project PKS Instance 放到源码仓库外部；本次未创建目标目录或写入任何文件。")
         return EXIT_BLOCKED
 
@@ -251,30 +255,33 @@ def run(args: argparse.Namespace) -> int:
     partial, conflicts, missing = check_partial_instance(target)
     if partial and conflicts:
         # 部分实例中已有模板与产品模板不同：可能是用户修改 → 不覆盖、不猜测
-        print_zh("[阻断] 检测到部分完成的 B0 实例，但以下已安装模板与产品模板不一致：")
+        _zh("blocked", "检测到部分完成的 B0 实例，但以下已安装模板与产品模板不一致：")
         for rel in conflicts:
             print_zh(f"       - {rel}")
         print_zh("       按设计不覆盖用户文件；请人工确认差异后再恢复。")
         return EXIT_BLOCKED
     if partial:
         resumable = True  # 允许安全补齐缺失步骤（git init / config / state）
-        print_zh(f"[B0-01] 检测到部分完成的 B0 实例（已安装 {len(TEMPLATE_FILES) - len(missing)}"
-                 f" 个模板，缺 {len(missing)} 个）；不删除、不覆盖，仅补齐缺失步骤。")
+        _zh("info", f"检测到部分完成的 B0 实例（已安装 {len(TEMPLATE_FILES) - len(missing)}"
+                    f" 个模板，缺 {len(missing)} 个）",
+            "不删除、不覆盖，仅补齐缺失步骤")
 
     if target.exists() and any(target.iterdir()) and not resumable:
         non_pks = [p.name for p in target.iterdir()]
-        print_zh(f"[阻断] 目标目录非空且不是 PKS 实例（含 {len(non_pks)} 项）。")
+        _zh("blocked", f"目标目录非空且不是 PKS 实例（含 {len(non_pks)} 项）")
         print_zh("       按设计不覆盖、不清空；请选择空目录或其他实例名。")
         return EXIT_BLOCKED
     if resumable:
-        print_zh("[B0-01] 检测到未完成的 B0 状态（bootstrap-state.yaml）：断点恢复，不覆盖已有文件。")
+        _zh("info", "检测到未完成的 B0 状态（bootstrap-state.yaml）",
+            "断点恢复，不覆盖已有文件")
 
     # ---------- B0-02 安装实例模板 ----------
     product_version = read_product_version()
     if not target.exists():
         target.mkdir(parents=True)
     installed = install_template(target)
-    print_zh(f"[B0-02] 模板安装：{len(installed)} 个文件（独占创建，product_version={product_version}）。")
+    _zh("done", "已安装 PKS 实例模板",
+        f"{len(installed)} 个文件（独占创建，product_version={product_version}）")
 
     # ---------- B0-03 独立 Git 边界 ----------
     git_root = detect_git(target)
@@ -283,9 +290,10 @@ def run(args: argparse.Namespace) -> int:
             subprocess.run(["git", "-C", str(target), "init", "-b", "main"],
                            capture_output=True, text=True)
             git_root = detect_git(target)
-            print_zh("[B0-03] 已按用户确认执行 git init（独立实例仓库，main 分支）。")
+            _zh("done", "已初始化独立实例 Git 仓库", "按用户确认执行 git init，main 分支")
         else:
-            print_zh("[B0-03] 用户未同意 Git 初始化：保留已创建文件；独立 Git 是 B0 完成的必需条件。")
+            _zh("warning", "用户未同意 Git 初始化",
+                "保留已创建文件；独立 Git 是 B0 完成的必需条件")
             state = new_bootstrap_state(
                 new_stage("paused", started_at=today(),
                           breakpoint="git init 未获用户同意；手动 git init 或以 --git 重新运行后恢复"),
@@ -293,10 +301,10 @@ def run(args: argparse.Namespace) -> int:
                 pending_items=["B0-03：等待独立 Git 边界（用户手动 init 或授权 --git）"],
             )
             dump_yaml(state, target / ".pks" / "bootstrap-state.yaml")
-            print_zh("[状态] B0=paused（.pks/bootstrap-state.yaml 已记录断点）。")
+            _zh("paused", "B0 状态：paused（.pks/bootstrap-state.yaml 已记录断点）")
             return EXIT_PAUSED
     else:
-        print_zh("[B0-03] 目录已存在 Git 仓库：保留现有 remote / 分支，不做任何改写。")
+        _zh("done", "目录已存在 Git 仓库", "保留现有 remote / 分支，不做任何改写")
 
     # ---------- B0-04 发现并关联 Source Repository ----------
     repos: dict[str, Path] = {}
@@ -306,21 +314,21 @@ def run(args: argparse.Namespace) -> int:
             repos[rid.strip()] = Path(rpath.strip()).resolve()
     elif args.discover_repos:
         repos = discover_repos(workspace)
-        print_zh(f"[B0-04] 第一层扫描发现 {len(repos)} 个 Git 仓库候选（仅一层，未递归）。")
+        _zh("done", f"第一层扫描发现 {len(repos)} 个 Git 仓库候选（仅一层，未递归）")
 
     valid_repos: dict[str, Path] = {}
     for rid, rpath in repos.items():
         if not rpath.is_dir():
             pending.append(f"B0-04：仓库路径不存在，待确认：{rid}={rpath}")
-            print_zh(f"[B0-04] 路径不存在，未写入配置（不生成虚假仓库记录）：{rid}={rpath}")
+            _zh("warning", f"路径不存在，未写入配置（不生成虚假仓库记录）：{rid}={rpath}")
             continue
         if is_within(rpath, target):
-            print_zh(f"[阻断] Source Repository {rid} 位于实例内部，将被实例 Git 跟踪，违反边界。")
+            _zh("blocked", f"Source Repository {rid} 位于实例内部，将被实例 Git 跟踪，违反边界")
             return EXIT_BLOCKED
         valid_repos[rid] = rpath
 
     if not valid_repos and not args.defer_repos:
-        print_zh("[阻断] 未关联任何 Source Repository 且用户未明确选择稍后关联（--defer-repos）。")
+        _zh("blocked", "未关联任何 Source Repository 且用户未明确选择稍后关联（--defer-repos）")
         print_zh("       B0 不能标记 completed；请提供 --repo 或 --discover-repos，或使用 --defer-repos。")
         return EXIT_BLOCKED
 
@@ -358,40 +366,44 @@ def run(args: argparse.Namespace) -> int:
             if instance_path_mode:
                 config["repositories"][rid]["base"] = "workspace"
         except ValueError as e:
-            print_zh(f"[阻断] {e}")
+            _zh("blocked", str(e))
             return EXIT_BLOCKED
 
     errs = validate_against(config, "config.schema.json")
     if errs:
-        print_zh("[阻断] 生成的 config.yaml 未通过 Schema 校验：", "; ".join(errs[:3]))
+        _zh("blocked", "生成的 config.yaml 未通过 Schema 校验", "; ".join(errs[:3]))
         return EXIT_ERROR
     if exclusive_write_yaml(config, target / ".pks" / "config.yaml"):
         base_note = ("workspace 基准（base: workspace）" if instance_path_mode
                      else "实例根基准")
-        print_zh(f"[B0-04] .pks/config.yaml 已创建（{len(config['repositories'])} 个仓库，"
-                 f"路径相对{base_note}解析）。")
+        _zh("done", "已生成项目配置 .pks/config.yaml",
+            f"{len(config['repositories'])} 个仓库，路径相对{base_note}解析")
     else:
-        print_zh("[B0-04] config.yaml 已存在（未覆盖）。")
+        _zh("info", "config.yaml 已存在（未覆盖）")
 
     # ---------- B0-04.5 本机运行时路径（instance-path 模式） ----------
     if instance_path_mode:
         if exclusive_write_yaml(build_local_paths(workspace),
                                 target / ".pks" / "local-paths.yaml"):
-            print_zh(f"[B0-04.5] .pks/local-paths.yaml 已创建"
-                     f"（workspace_root={workspace}；已加入实例 .gitignore，不提交）。")
+            _zh("done", "已生成本机路径配置 .pks/local-paths.yaml",
+                f"workspace_root={workspace}；已加入实例 .gitignore，不提交")
         else:
-            print_zh("[B0-04.5] .pks/local-paths.yaml 已存在（未覆盖）。")
+            _zh("info", ".pks/local-paths.yaml 已存在（未覆盖）")
 
     # ---------- B0-05 Agent 入口 ----------
     if args.entry in ("AGENTS.md", "CLAUDE.md"):
         status, note = check_entry(workspace, args.entry)
-        print_zh(f"[B0-05] 入口策略：{args.entry} → {status}。{note}")
+        status_zh = {"created": "已创建", "exists_ok": "已存在且已接入",
+                     "exists_suggestion": "已存在，需人工合并（未覆盖）",
+                     "skipped": "跳过"}.get(status, status)
+        _zh("done" if status == "created" else "warning",
+            f"Agent 入口策略：{args.entry} → {status_zh}", note)
         if status == "exists_suggestion":
             pending.append("B0-05：Workspace Root 已有入口文件，等待用户按建议合并")
     elif args.entry == "pks-root":
-        print_zh("[B0-05] 入口策略：直接以实例根为 Agent 工作区（pks-root），不创建 Workspace 入口。")
+        _zh("done", "Agent 入口策略：直接以实例根为 Agent 工作区（pks-root），不创建 Workspace 入口")
     else:
-        print_zh("[B0-05] 入口策略：暂不接入（manual）；可后续运行本脚本 --entry <name> 接入。")
+        _zh("info", "Agent 入口策略：暂不接入（manual）；可后续运行本脚本 --entry <name> 接入")
 
     # ---------- B0-06 边界检查 + B0-07 状态记录 ----------
     for rid, rel in config["repositories"].items():
@@ -420,43 +432,48 @@ def run(args: argparse.Namespace) -> int:
         dump_yaml(state, target / ".pks" / "bootstrap-state.yaml")
 
     print_zh("")
-    print_zh("== B0 摘要 ==")
-    print_zh(f"实例根目录       : {target}")
-    print_zh(f"已关联仓库       : {', '.join(config['repositories']) or '（暂无，用户选择稍后关联）'}")
-    print_zh(f"Agent 入口       : {args.entry}")
-    print_zh(f"Git 已初始化     : {git_root is not None}")
-    print_zh(f"待处理项         : {pending or '无'}")
-    print_zh(f"B0 状态          : {stage_status}")
-    print_zh("下一步           : B1 有限只读发现（python scripts/b1_profile.py --instance <实例根>）")
+    print_zh("== PKS 初始化阶段摘要：B0 项目安装与关联 ==")
+    print_zh(f"实例根目录：{target}")
+    print_zh(f"已关联仓库：{', '.join(config['repositories']) or '（暂无，用户选择稍后关联）'}")
+    print_zh(f"Agent 入口：{args.entry}")
+    print_zh(f"Git 已初始化：{'是' if git_root is not None else '否'}")
+    print_zh(f"待处理项：{pending or '无'}")
+    print_zh(f"B0 阶段状态：{stage_status}")
+    print_zh("下一步：生成项目最小画像 B1（python scripts/b1_profile.py --instance <实例根>）")
     return EXIT_OK
 
 
 def verify_existing(target: Path, args: argparse.Namespace) -> int:
     """B0-01.5：目标已是 PKS 实例 → 验证现有配置，不重新初始化。"""
-    print_zh("[B0-01] 目标目录已是 PKS 实例：转入验证模式，不重复初始化、不覆盖任何文件。")
+    _zh("info", "目标目录已是 PKS 实例", "转入验证模式，不重复初始化、不覆盖任何文件")
     config = None
     try:
         import yaml  # noqa: F401
         from pks_bootstrap_common import load_yaml
         config = load_yaml(target / ".pks" / "config.yaml")
     except Exception as e:
-        print_zh(f"[阻断] config.yaml 无法解析：{e}")
+        _zh("blocked", "config.yaml 无法解析", str(e))
         return EXIT_BLOCKED
     errs = validate_against(config, "config.schema.json")
-    print_zh(f"[B0-06] config.yaml Schema 校验：{'Passed' if not errs else 'Failed: ' + '; '.join(errs[:3])}")
+    if errs:
+        _zh("failed", "config.yaml Schema 校验", "; ".join(errs[:3]))
+    else:
+        _zh("passed", "config.yaml Schema 校验")
     git_root = detect_git(target)
-    print_zh(f"[B0-06] 独立 Git 边界：{'已建立' if git_root else '尚未建立（B0 未完成）'}")
+    _zh("passed" if git_root else "warning", "独立 Git 边界",
+        "已建立" if git_root else "尚未建立（B0 未完成）")
     state_path = target / ".pks" / "bootstrap-state.yaml"
     if state_path.exists():
         from pks_bootstrap_common import derive_overall_status, load_yaml as ly
         st = ly(state_path)
         derived = derive_overall_status(st["bootstrap"]["stages"])
         written = st["bootstrap"]["overall_status"]
-        print_zh(f"[B0-07] overall_status 派生核对：派生={derived} / 文件={written} "
-                 f"{'一致' if derived == written else '不一致（请运行 validate_instance.py 修复）'}")
+        _zh("passed" if derived == written else "failed", "overall_status 派生核对",
+            f"派生={derived} / 文件={written} "
+            + ("一致" if derived == written else "不一致（请运行 validate_instance.py 修复）"))
     if git_root is None and args.git:
         subprocess.run(["git", "-C", str(target), "init", "-b", "main"], capture_output=True, text=True)
-        print_zh("[B0-03] 按用户确认补充执行 git init（恢复断点）。")
+        _zh("done", "按用户确认补充执行 git init（恢复断点）")
         # 更新状态为 completed（保持 pending_items）
         st = ly(state_path)
         st["bootstrap"]["stages"]["B0"] = new_stage("completed", started_at=today(),
@@ -466,7 +483,7 @@ def verify_existing(target: Path, args: argparse.Namespace) -> int:
         st["bootstrap"]["overall_status"] = dv(st["bootstrap"]["stages"])
         st["bootstrap"]["last_updated_at"] = today()
         dump_yaml(st, state_path)
-        print_zh("[状态] B0=completed（断点已恢复）。")
+        _zh("done", "B0 状态：completed（断点已恢复）")
     return EXIT_OK if git_root else EXIT_PAUSED
 
 
@@ -497,7 +514,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return run(args)
     except Exception as e:  # noqa: BLE001
-        print_zh(f"[错误] {e}")
+        _zh("failed", str(e))
         return EXIT_ERROR
 
 

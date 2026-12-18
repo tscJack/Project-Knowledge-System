@@ -408,6 +408,7 @@ class TestWizardHTTPAndName(unittest.TestCase):
             "",                                        # Workspace（默认）
             "",                                        # PKS 实例目录（默认）
             "http://192.168.1.100/group/repo.git",     # 后端（HTTP）
+            "",                                        # 后端代码分支（默认）
             "",                                        # 前端
             "",                                        # 附加仓库结束
             "",                                        # Project ID
@@ -427,6 +428,7 @@ class TestWizardHTTPAndName(unittest.TestCase):
             "",                                        # PKS 实例目录（默认）
             "http://192.168.1.100/group/repo.git",     # 后端（HTTP，拒绝）
             "https://github.com/company/api.git",      # 重问后改用 HTTPS
+            "",                                        # 后端代码分支（默认）
             "", "", "",
         ])
         with mock.patch.object(pks, "ask_input",
@@ -444,6 +446,7 @@ class TestWizardHTTPAndName(unittest.TestCase):
             "",                                        # Workspace（回车接受默认）
             "",                                        # PKS 实例目录（默认）
             "git@github.com:company/api.git",          # 后端
+            "",                                        # 后端代码分支（默认）
             "", "", "",
         ])
         with mock.patch.object(pks, "ask_input",
@@ -461,6 +464,7 @@ class TestWizardHTTPAndName(unittest.TestCase):
             "D:\\code\\biz-app",                       # Workspace（自定义绝对路径）
             "",                                        # PKS 实例目录（默认）
             "git@github.com:company/api.git",          # 后端
+            "",                                        # 后端代码分支（默认）
             "", "", "",
         ])
         with mock.patch.object(pks, "ask_input",

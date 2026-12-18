@@ -50,7 +50,7 @@ def make_repo(path: Path, files: dict) -> Path:
 
 
 def parse_summary(stdout: str) -> dict:
-    m = re.search(r"SUMMARY: Passed=(\d+) Failed=(\d+) Skipped=(\d+) Blocked=(\d+)", stdout)
+    m = re.search(r"SUMMARY: 通过=(\d+) 失败=(\d+) 跳过=(\d+) 阻断=(\d+)", stdout)
     assert m, f"no SUMMARY in: {stdout[-400:]}"
     return {"Passed": int(m.group(1)), "Failed": int(m.group(2)),
             "Skipped": int(m.group(3)), "Blocked": int(m.group(4))}
@@ -58,10 +58,12 @@ def parse_summary(stdout: str) -> dict:
 
 def line_counts(stdout: str) -> dict:
     c = {"Passed": 0, "Failed": 0, "Skipped": 0, "Blocked": 0}
+    label_map = {"[通过]": "Passed", "[失败]": "Failed",
+                 "[跳过]": "Skipped", "[阻断]": "Blocked"}
     for line in stdout.splitlines():
-        for s in c:
-            if line.startswith(f"[{s}]"):
-                c[s] += 1
+        for prefix, key in label_map.items():
+            if line.startswith(prefix):
+                c[key] += 1
     return c
 
 
@@ -100,20 +102,20 @@ class TestStructuralChecks(B07TestBase):
     def test_config_positive_and_negative(self):
         r = self.check("config")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("[Passed] config.yaml -> config.schema.json", r.stdout)
+        self.assertIn("[通过] config.yaml -> config.schema.json", r.stdout)
         cfg = self.instance / ".pks" / "config.yaml"
         cfg.write_text(cfg.read_text(encoding="utf-8").replace("kind: source", "kind: other"),
                        encoding="utf-8")
         r2 = self.check("config")
         self.assertEqual(r2.returncode, 1)
-        self.assertIn("[Failed] config.yaml -> config.schema.json", r2.stdout)
+        self.assertIn("[失败] config.yaml -> config.schema.json", r2.stdout)
 
     def test_config_missing_blocked_readable(self):
         bad = self.tmp / "no-such-instance"
         bad.mkdir()
         r = run_script("pks_check.py", "config", "--instance", bad)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("[Blocked] .pks/config.yaml 缺失", r.stdout)
+        self.assertIn("[阻断] .pks/config.yaml 缺失", r.stdout)
         self.assertNotIn("Traceback", r.stderr)
 
     def test_profile_skipped_not_counted_as_passed(self):
@@ -121,7 +123,7 @@ class TestStructuralChecks(B07TestBase):
         s = parse_summary(r.stdout)
         self.assertGreaterEqual(s["Skipped"], 1)
         self.assertEqual(s["Passed"], 0)  # Skipped 不计 Passed
-        self.assertIn("[Skipped]", r.stdout)
+        self.assertIn("[跳过]", r.stdout)
 
     def test_profile_negative(self):
         self.with_b1()
@@ -130,7 +132,7 @@ class TestStructuralChecks(B07TestBase):
                      encoding="utf-8")
         r = self.check("profile")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("[Failed] PROFILE.yaml -> project-profile.schema.json", r.stdout)
+        self.assertIn("[失败] PROFILE.yaml -> project-profile.schema.json", r.stdout)
 
     def test_bootstrap_overall_mismatch(self):
         st = self.instance / ".pks" / "bootstrap-state.yaml"
@@ -140,7 +142,7 @@ class TestStructuralChecks(B07TestBase):
         r = self.check("bootstrap")
         self.assertEqual(r.returncode, 1)
         self.assertIn("overall_status == derived(stages)", r.stdout)
-        self.assertIn("[Failed]", r.stdout)
+        self.assertIn("[失败]", r.stdout)
 
 
 class TestDomainCheckers(B07TestBase):
@@ -167,7 +169,7 @@ class TestDomainCheckers(B07TestBase):
         p.write_text(text.replace("status: reported", "status: verified"), encoding="utf-8")
         r = self.check("bugs")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("[Failed] BUG Schema：work/bugs/BUG-DEMO-001-b1.md", r.stdout)  # Schema 报告
+        self.assertIn("[失败] BUG Schema：work/bugs/BUG-DEMO-001-b1.md", r.stdout)  # Schema 报告
         self.assertIn("verification", r.stdout)
         r2 = self.check("status")
         self.assertEqual(r2.returncode, 1)
@@ -336,7 +338,7 @@ class TestSecretsAndIndex(B07TestBase):
         envf.write_text("DB_PASSWORD=SUPERSECRET789\n", encoding="utf-8")
         r = self.check("secrets")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("[Skipped] 敏感文件名未读取：.env", r.stdout)
+        self.assertIn("[跳过] 敏感文件名未读取：.env", r.stdout)
         self.assertNotIn("SUPERSECRET789", r.stdout)  # 默认不读取敏感文件内容
         s = parse_summary(r.stdout)
         self.assertGreaterEqual(s["Skipped"], 1)
@@ -345,7 +347,7 @@ class TestSecretsAndIndex(B07TestBase):
     def test_fast_mode_skips_secrets_explicitly(self):
         r = self.check("all", "--fast")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("[Skipped] Secret/PII 静态检查 — fast 模式跳过", r.stdout)
+        self.assertIn("[跳过] Secret/PII 静态检查 — fast 模式跳过", r.stdout)
         s = parse_summary(r.stdout)
         self.assertGreaterEqual(s["Skipped"], 1)
         self.assert_summary_matches_lines(r)
@@ -438,7 +440,7 @@ class TestInfraAndRecovery(B07TestBase):
     def test_unknown_only_blocked(self):
         r = self.check("all", "--only", "nonsense")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("[Blocked] --only 含未知检查名", r.stdout)
+        self.assertIn("[阻断] --only 含未知检查名", r.stdout)
 
     def test_broken_yaml_failure_recovery_readable(self):
         d = self.instance / "work" / "bugs"
@@ -447,7 +449,7 @@ class TestInfraAndRecovery(B07TestBase):
             "---\nid: BUG-DEMO-001\nstatus: [unclosed\n---\n正文\n", encoding="utf-8")
         r = self.check("bugs")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("[Failed]", r.stdout)
+        self.assertIn("[失败]", r.stdout)
         self.assertNotIn("Traceback", r.stderr)
         r2 = self.check("all")
         self.assertEqual(r2.returncode, 1)
