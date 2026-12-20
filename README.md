@@ -50,7 +50,7 @@ Clone 本仓库后，在仓库根目录执行：
 python pks.py init
 ```
 
-按简体中文向导依次填写项目名称、Workspace 路径（回车接受默认）、PKS 实例目录（默认 `<Workspace>/project-pks`，可独立自定义——允许在 Workspace 外部或不同盘符）和一个或多个源码 Git URL，确认初始化计划后，PKS 自动完成：远端验证 → 源码 Clone → Project PKS Instance 创建（B0）→ 最小 Project Profile 生成（B1）→ 实例校验。
+按简体中文向导依次填写项目名称、Workspace 路径（默认为启动 `init` 命令时的当前终端工作目录，回车接受）、PKS 实例目录（默认 `<Workspace>/project-pks`，可独立自定义——允许在 Workspace 外部或不同盘符）和一个或多个源码 Git URL，确认初始化计划后，PKS 自动完成：远端验证 → 源码 Clone → Project PKS Instance 创建（B0）→ 最小 Project Profile 生成（B1）→ 实例校验。Workspace 已存在且非空时 PKS 不会自动接管；仓库目标目录与 PKS 实例保持 Workspace 下彼此平级的独立子目录。
 
 **支持的 Git URL 格式**：`http(s)://host[:port]/group/subgroup/repo.git`（HTTP 会提示传输未加密并需确认，适合内网 GitLab）、`ssh://git@host[:port]/path`、`git@host:path`（SSH SCP，支持 `~/.ssh/config` Host Alias）、IPv6 标准形式；`.git` 后缀可选，多级 Group 与反向代理子路径均可。认证使用系统 SSH Key / SSH Agent / Git Credential Manager，凭据不进入 PKS 配置与日志。缺少 `PyYAML` / `jsonschema` 时，确认后自动在产品仓库创建隔离 `.venv` 安装依赖并继续；不写入全局环境。
 

@@ -285,7 +285,7 @@ python scripts/pks_check.py product
 python pks.py init
 ```
 
-简体中文向导依次收集：项目名称（先问名称，避免与路径混淆）、Workspace 路径（回车自动取 `~/Projects/<项目名>`，或输入自定义绝对路径）、PKS 实例目录（默认 `<Workspace>/project-pks`，回车接受；也可输入独立绝对路径——允许在 Workspace 外部或不同盘符）、后端 Git 地址（可留空）、前端 Git 地址（可留空）、两端都留空时的单仓库 / Monorepo Git 地址、可选附加仓库（`id=url`）、Project ID（可全部回车自动推导）。确认初始化计划后，CLI 自动完成：
+简体中文向导依次收集：项目名称（先问名称，避免与路径混淆；例如：PKS，留空时根据工作区或仓库名称自动生成）、Workspace 路径（默认为启动 `init` 命令时的当前终端工作目录，回车接受；也可输入自定义绝对路径，相对路径按当前终端工作目录解析）、PKS 实例目录（默认 `<Workspace>/project-pks`，回车接受；也可输入独立绝对路径——允许在 Workspace 外部或不同盘符）、后端 Git 地址（可留空）、前端 Git 地址（可留空）、两端都留空时的单仓库 / Monorepo Git 地址、可选附加仓库（`id=url`）、Project ID（可全部回车自动推导）。确认初始化计划后，CLI 自动完成：
 
 1. `git ls-remote` 验证所有远端可达；
 2. Clone 到 Workspace 内隐藏 staging 目录，全部成功后移动到 `backend/`、`frontend/`、`app/` 或 `<id>/` 最终目录；
@@ -294,6 +294,28 @@ python pks.py init
 5. 运行 `validate_instance.py` 与 `pks_check.py all` 做最终校验并输出摘要。
 
 **路径与配置契约**：Workspace 与 PKS Instance 是两个独立可配置的路径；`.pks-workspace.yaml`（Workspace 根）是实例定位指针，`.pks/local-paths.yaml`（实例内，已加入实例 .gitignore）保存本机 Workspace 绝对路径，`.pks/config.yaml` 中仓库路径以 Workspace 为基准（`base: workspace`，如 `path: backend`），不含本机绝对路径，可随项目版本管理；旧配置（无 `base` 字段）仍按实例根基准向后兼容。
+
+**默认路径规则（第四轮优化后）：**
+
+- Workspace 默认路径为启动 `python pks.py init` 时的当前终端工作目录。它不是 PKS 脚本所在目录、不是 PKS 安装目录、不是用户 Home 目录，也不根据 Project ID 或项目名称自动拼接。例如在 `D:\Projects\MyWorkspace` 下执行 `python D:\PKS\Project-Knowledge-System\pks.py init`，默认 Workspace 就是 `D:\Projects\MyWorkspace`。
+- PKS Instance 默认路径为 Workspace 下的 `project-pks` 子目录（固定名称，不按 Project ID 或项目名称拼接）。修改 Workspace 后，默认 Instance 路径随之重新计算；用户也可以手动指定独立路径。
+- 从一个已经存在其他文件的项目目录启动 `init` 时，当前终端目录虽然是默认 Workspace，但 PKS 不会自动接管该目录（见下方安全规则）。
+
+**路径安全规则（向导与最终预检共同执行）：**
+
+- Workspace 已存在且非空时：PKS 不自动接管、不自动覆盖、不自动清理、不自动删除已有文件；请重新选择一个符合安全规则的目录。
+- PKS Instance 不能与 Workspace 相等，也不能是 Workspace 的祖先目录；已存在且不允许覆盖的实例目录会被阻断；用户可以指定其他符合规则的目录。
+- 仓库目标目录（`backend/`、`frontend/`、`<id>/`）与 PKS Instance 发生真正的路径重叠或嵌套冲突时，PKS 会阻断初始化。
+- Workspace 不得位于 PKS 产品仓库或任何源码 Git 仓库内部；Workspace 不能是磁盘根目录或用户主目录本身。
+
+以下布局属于预期的正常形态——三个目录是 Workspace 下彼此平级的独立子目录，不会被误判为冲突：
+
+```text
+MyWorkspace/
+├── backend/
+├── frontend/
+└── project-pks/
+```
 
 成功时显示 `ready_for_first_task` 与目录布局；随后在 Workspace 中打开受支持的 Agent，直接描述第一个真实任务即可（不需要手工执行 B0/B1/B2 命令）。
 
@@ -964,6 +986,32 @@ py -3.11 -m pip install PyYAML jsonschema
 ### 13.12 Agent 不读取 PKS 入口
 
 确认 Agent 的工作目录覆盖实例根，确认 Harness 支持并发现 `AGENTS.md` / `CLAUDE.md`。必要时按对应 Harness 的官方方式指定项目目录或指令文件。不要因此把全部规则复制进提示词或污染源码仓库。
+
+### 13.13 为什么默认 Workspace 是当前终端目录？
+
+这是 PKS 当前的默认路径规则：Workspace 默认为启动 `python pks.py init` 时的当前终端工作目录。这样可以用 `cd` 到目标目录后直接回车完成配置。如果希望使用其他目录，在向导的"工作区路径"一步输入自定义绝对路径，或在参数模式使用 `--workspace`；相对路径按当前终端工作目录解析。
+
+### 13.14 为什么当前终端目录无法通过初始化？
+
+当前目录可能已经存在其他文件或项目。PKS 为避免覆盖用户数据，不会自动接管非空目录：不覆盖、不清理、不删除已有文件。解决办法是输入一个符合安全规则的空目录（或在参数模式显式提供 `--workspace` 指向空目录）。如果该目录中已有本工具的初始化状态（`.pks-init/state.json`），请使用 `--resume` 恢复。
+
+### 13.15 为什么 PKS Instance 默认在 Workspace 下？
+
+默认采用 `Workspace/project-pks`，目的是让项目代码仓库和项目知识实例在同一工作区中形成清晰的平级目录结构（见 6.0 节的正常布局示例）。修改 Workspace 后，默认 Instance 路径随之重新计算。
+
+### 13.16 可以把 PKS Instance 放在其他盘符吗？
+
+可以。向导的"PKS 实例目录"一步输入独立绝对路径，或参数模式使用 `--instance-path`。通用示例：
+
+```text
+E:\PKSData\MyProject
+```
+
+该目录不能与 Workspace 相等、不能是 Workspace 的祖先目录，且不得已存在（PKS 不覆盖已有实例）。
+
+### 13.17 为什么 backend 与 project-pks 不能重叠？
+
+两者承担不同职责：`backend/` 是业务源码仓库（保持原有 Git），`project-pks/` 是项目知识与工程记录仓库（独立 Git 边界）。保持独立目录可以避免仓库 Clone、放置等操作影响 PKS 知识数据。`MyWorkspace/` 下三者平级（`backend/`、`frontend/`、`project-pks/`）是预期的正常布局；发生真正的路径重叠或嵌套冲突时，PKS 会阻断初始化。
 
 ---
 

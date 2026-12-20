@@ -2945,7 +2945,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="简化项目接入：填写一个或多个源码 Git URL，PKS 自动完成 Clone、"
                     "Project PKS Instance 创建（B0）、最小 Project Profile（B1）和最终校验。",
     )
-    p_init.add_argument("--workspace", metavar="PATH", help="Workspace 根目录（默认 ~/Projects/<项目名>）")
+    p_init.add_argument("--workspace", metavar="PATH", help="Workspace 根目录（默认：启动 init 时的当前终端工作目录）")
     p_init.add_argument("--instance-path", metavar="PATH",
                         help="Project PKS Instance 独立目录（默认 <Workspace>/project-pks；"
                              "可位于 Workspace 外部或不同盘符）")

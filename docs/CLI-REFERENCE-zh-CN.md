@@ -16,7 +16,7 @@
 
 | 参数 | 说明 |
 |---|---|
-| `--workspace PATH` | Workspace 根目录；交互模式可留空（自动取 `~/Projects/<项目 slug>`） |
+| `--workspace PATH` | Workspace 根目录；交互模式可留空（默认为启动 `init` 命令时的当前终端工作目录） |
 | `--instance-path PATH` | Project PKS Instance 独立目录（默认 `<Workspace>/project-pks`；允许 Workspace 外部 / 不同盘符） |
 | `--backend URL` | 后端 Git URL（对应仓库 ID `backend`，目录 `backend/`） |
 | `--backend-branch BRANCH` | 后端仓库目标代码分支（可选；缺省使用远端默认分支，不推断 `main`/`master`） |
@@ -38,7 +38,7 @@
 规则：
 
 - 至少提供一个仓库（`--backend` / `--frontend` / `--app` / `--repo`）；
-- Workspace 与 PKS Instance 是两个独立路径：默认 `<Workspace>/project-pks`；不允许二者相等、Instance 为 Workspace 祖先、Instance 落入任何源码 Git Root；
+- Workspace 与 PKS Instance 是两个独立路径：Workspace 默认为启动 `init` 命令时的当前终端工作目录（不是 PKS 脚本所在目录、用户 Home 目录，也不按 Project ID / 项目名拼接）；PKS Instance 默认为 `<Workspace>/project-pks`，修改 Workspace 后默认 Instance 路径随之重新计算；不允许二者相等、Instance 为 Workspace 祖先、Instance 落入任何源码 Git Root；
 - 已初始化项目（存在 `.pks-workspace.yaml`）再次 `init --workspace` → `already_initialized`（只读展示，不重复 Clone / B0 / B1）；
 - 仓库 ID 不得重复；相同 Git URL 不得无提示重复注册；
 - 默认完整历史 Clone，跟随远端默认分支；空仓库合法（无分支亦可完成接入）；
@@ -92,7 +92,9 @@
 
 ```bash
 python pks.py init
-# 向导：Workspace 回车 → 后端填 git@github.com:company/api.git → 前端回车 → 确认
+# 向导：项目名称回车 → 工作区路径回车（默认当前终端目录）→
+#       PKS 实例目录回车（默认 <工作区>/project-pks）→
+#       后端填 git@github.com:company/api.git → 前端回车 → 确认
 # 结果：workspace/{project-pks/, backend/}
 ```
 
@@ -100,12 +102,17 @@ python pks.py init
 
 ```bash
 python pks.py init
-# Workspace [自动]: D:\Projects\smart-business
-# 后端: git@github.com:company/sb-api.git
-# 前端: git@github.com:company/sb-web.git
-# 项目名称 [smart-business]: 回车
-# Project ID [smart-business]: 回车
-# 确认继续？[y/N]: y
+# 项目名称 [回车自动生成]: 回车
+# 请输入工作区路径 [回车使用当前目录]: D:\Projects\MyWorkspace
+# 请输入 PKS 实例目录 [回车使用默认路径]: 回车
+#   （默认 D:\Projects\MyWorkspace\project-pks）
+# 后端 Git 地址 [回车跳过]: git@github.com:company/sb-api.git
+#   代码分支 [回车使用远端默认分支]: 回车
+# 前端 Git 地址 [回车跳过]: git@github.com:company/sb-web.git
+#   代码分支 [回车使用远端默认分支]: 回车
+# 请输入附加仓库 [回车结束]: 回车
+# 请输入项目标识 [回车自动生成]: 回车
+# 确认开始初始化？[y/N]: y
 ```
 
 ### 4.3 单仓库 / Monorepo
