@@ -455,7 +455,8 @@ class TestWizardHTTPAndName(unittest.TestCase):
         self.assertEqual(plan.project_name, "智慧业务系统")
         # 中文名称 → 稳定哈希 ID；Workspace 是自动路径，而非把中文名称当作路径
         self.assertRegex(plan.project_id, r"^project-[0-9a-f]{8}$")
-        self.assertEqual(Path(plan.workspace).name, plan.project_id)
+        # 第四轮新规则：默认 Workspace = 当前终端目录；中文名称不作为路径
+        self.assertEqual(Path(plan.workspace).resolve(), Path.cwd().resolve())
         self.assertNotIn("智慧业务系统", plan.workspace)
 
     def test_name_with_custom_workspace_path(self):

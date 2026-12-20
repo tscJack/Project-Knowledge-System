@@ -56,6 +56,15 @@ RUNTIME_DEPS = [("PyYAML", "yaml"), ("jsonschema", "jsonschema")]
 VENV_RELAUNCH_MARK = "PKS_CLI_VENV_RELAUNCH"
 CONFIRMED_MARK = "PKS_CLI_PLAN_CONFIRMED"
 
+# 一次 init 调用开始时固定的"当前终端目录"。为保证同一次初始化中默认路径稳定，
+# 所有默认 Workspace 计算均以此为准；cmd_init 入口设置，未设置时回退 Path.cwd()。
+_INIT_CWD: Optional[Path] = None
+
+
+def init_cwd() -> Path:
+    """返回本次初始化的基准终端目录（绝对路径）。"""
+    return _INIT_CWD if _INIT_CWD is not None else Path.cwd()
+
 # 产品文件完整性检查（doctor 与 Phase 0 共用）
 REQUIRED_PRODUCT_FILES = [
     "product-manifest.json",
@@ -155,7 +164,23 @@ def _section(title: str) -> None:
 
 
 def _banner() -> None:
-    out(ui.product_banner(product_version(), stream=sys.stdout))
+    """简洁品牌区 + 欢迎语（替代旧双线大框）。"""
+    out(ui.brand_header(product_version(), stream=sys.stdout))
+    out("")
+    out(ui.welcome_block(stream=sys.stdout))
+
+
+def _step(current: int) -> None:
+    """输出步骤导航（1 项目配置 / 2 仓库配置 / 3 确认初始化）。"""
+    out("")
+    out(ui.step_nav(current, stream=sys.stdout))
+    out("")
+
+
+def _footer() -> None:
+    """底部页脚：PKS 主品牌 + 低调 LHM（全界面仅此一处）。"""
+    out("")
+    out(ui.footer(stream=sys.stdout))
 
 
 def validate_against(data, schema_name: str) -> list[str]:
@@ -273,20 +298,54 @@ def check_product_files(product_root: Path = PRODUCT_ROOT) -> list[str]:
             if not (product_root / rel).exists()]
 
 
+def git_executable() -> Optional[str]:
+    """返回当前 Python 进程可通过 PATH 找到的 git 可执行文件路径，否则 None。
+
+    所有需要调用 git 的路径都依赖它；初始化前置阶段先检查，避免把
+    "git 不在 PATH" 以 FileNotFoundError: [WinError 2] 的形式抛给普通用户。
+    """
+    return shutil.which("git")
+
+
+def git_missing_message() -> str:
+    """Git 缺失时的用户可读提示（不泄漏 WinError / 输入错误语义）。"""
+    return (
+        "初始化失败：未检测到 Git 命令。\n"
+        "当前初始化需要调用 Git，但系统无法找到 git 可执行程序。\n"
+        "请检查：\n"
+        "  1. 是否已安装 Git for Windows（或对应平台 Git）。\n"
+        "  2. Git 是否已加入 PATH。\n"
+        "  3. 重新打开 PowerShell / 终端后再试。\n"
+        "可执行 git --version 确认 Git 是否可用。"
+    )
+
+
+def _run_git(args: list[str], *, timeout: int | None = None) -> Optional[subprocess.CompletedProcess]:
+    """安全执行 git 只读命令：git 不可用时返回 None，不抛 FileNotFoundError。
+
+    用于初始化前置探测等"git 缺失也应优雅降级"的场景。执行性操作（Clone /
+    B0/B1）仍需前置 git 检查保证可用性，不在此处静默吞错。
+    """
+    if not git_executable():
+        return None
+    try:
+        return subprocess.run(["git", *args], capture_output=True, text=True,
+                              shell=False, encoding="utf-8", errors="replace",
+                              timeout=timeout)
+    except (FileNotFoundError, OSError):
+        return None
+
+
 def product_git_root() -> Optional[str]:
-    """产品仓库 Git Root（只读探测）；无 .git 时返回 None。"""
-    r = subprocess.run(
-        ["git", "-C", str(PRODUCT_ROOT), "rev-parse", "--show-toplevel"],
-        capture_output=True, text=True, shell=False, encoding="utf-8", errors="replace")
-    return r.stdout.strip() or None if r.returncode == 0 else None
+    """产品仓库 Git Root（只读探测）；无 .git 或 git 不可用时返回 None。"""
+    r = _run_git(["-C", str(PRODUCT_ROOT), "rev-parse", "--show-toplevel"])
+    return r.stdout.strip() or None if (r and r.returncode == 0) else None
 
 
 def git_root_of(path: Path) -> Optional[str]:
-    """任意目录的 Git Root（只读探测）。"""
-    r = subprocess.run(
-        ["git", "-C", str(path), "rev-parse", "--show-toplevel"],
-        capture_output=True, text=True, shell=False, encoding="utf-8", errors="replace")
-    return r.stdout.strip() or None if r.returncode == 0 else None
+    """任意目录的 Git Root（只读探测）；git 不可用时返回 None。"""
+    r = _run_git(["-C", str(path), "rev-parse", "--show-toplevel"])
+    return r.stdout.strip() or None if (r and r.returncode == 0) else None
 
 
 def nearest_existing_git_root(path: Path) -> Optional[Path]:
@@ -564,6 +623,50 @@ def precheck_paths(plan: InitPlan) -> list[str]:
     return errors
 
 
+def workspace_quick_check(ws: Path) -> list[str]:
+    """向导中 Workspace 输入后的即时只读安全检查（复用 precheck_paths 规则）。
+
+    不写任何文件；返回中文错误列表（空 = 可用）。
+    """
+    errors: list[str] = []
+    ws_abs = ws.resolve() if ws.exists() else Path(ws.absolute())
+    if ws_abs == ws_abs.anchor or ws_abs == Path(ws_abs.anchor):
+        return ["Workspace 不能是磁盘根目录"]
+    if ws_abs == Path.home().resolve():
+        return ["Workspace 不能是用户主目录本身"]
+    git_root = nearest_existing_git_root(ws)
+    prod_root = product_git_root()
+    if git_root is not None:
+        if prod_root and is_within(git_root, Path(prod_root)):
+            errors.append("该目录位于 PKS 产品仓库内部，必须在产品仓库之外独立存放")
+        else:
+            errors.append("该目录位于现有 Git 仓库内部，不得嵌套在任何源码 Git Root 内")
+    if ws.exists():
+        children = [p.name for p in ws.iterdir()]
+        if children:
+            if state_file(ws).exists():
+                errors.append("检测到本工具的初始化状态，请使用 --resume 恢复或确认后手动删除 .pks-init")
+            else:
+                errors.append(
+                    f"该目录已存在且包含其他内容（{len(children)} 项，如 "
+                    f"{', '.join(sorted(children)[:3])}）；PKS 不会自动接管或覆盖非空工作区")
+    return errors
+
+
+def instance_quick_check(ws: Path, inst: Path) -> list[str]:
+    """向导中 PKS 实例目录输入后的即时只读校验（复用 precheck_paths 规则）。"""
+    errors: list[str] = []
+    ws_abs = ws.resolve() if ws.exists() else Path(ws.absolute())
+    inst_abs = inst.resolve() if inst.exists() else Path(inst.absolute())
+    if same_path(inst_abs, ws_abs):
+        errors.append("PKS 实例目录不能与工作区目录相同")
+    if is_within(ws_abs, inst_abs) and not is_within(inst_abs, ws_abs):
+        errors.append("PKS 实例目录不能是工作区的祖先目录")
+    if inst.exists():
+        errors.append("该实例目录已存在，PKS 不会覆盖已有实例")
+    return errors
+
+
 def precheck_resume_paths(plan: InitPlan, state: dict) -> list[str]:
     """--resume 预检：逐项验证既有路径归属于本 run（Git Root / remote / 状态一致）。"""
     errors: list[str] = []
@@ -668,13 +771,16 @@ def render_plan(plan: InitPlan, entry: str, entry_status: str,
     ws = Path(plan.workspace).resolve()
     inst = plan.instance_dir().resolve()
     external_inst = not is_within(inst, ws)
-    lines = [ui.section("三、初始化计划", stream=sys.stdout), ""]
+    lines = ["", ui.section("三、初始化计划", stream=sys.stdout), ""]
+    lines.append(ui.step_nav(3, stream=sys.stdout))
+    lines.append("")
     lines += [
-        f"项目名称       ：{plan.project_name}",
-        f"Project ID    ：{plan.project_id}",
-        f"Workspace     ：{ws}"
+        "项目基本信息：",
+        f"  项目名称     ：{plan.project_name}",
+        f"  Project ID   ：{plan.project_id}",
+        f"  Workspace    ：{ws}"
         + ("（将创建）" if not ws.exists() else "（已存在，仅新增本计划目录）"),
-        f"PKS 实例目录   ：{inst}"
+        f"  PKS 实例目录 ：{inst}"
         + ("（独立路径，可在 Workspace 外部 / 不同盘符）" if external_inst else ""),
         "",
         "代码仓库：",
@@ -728,7 +834,7 @@ def render_plan(plan: InitPlan, entry: str, entry_status: str,
     return "\n".join(lines)
 
 
-def ask_confirm(prompt: str = "确认开始初始化？[y/N]：") -> bool:
+def ask_confirm(prompt: str = "确认执行初始化？[y] 确认 / [n] 取消：") -> bool:
     try:
         answer = input(prompt)
     except EOFError:
@@ -1367,6 +1473,8 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
     workspace = Path(plan.workspace).resolve()
     update_phase(workspace, state, "preparing")
     _section("四、初始化执行进度")
+    out("正在初始化 PKS，以下为各阶段真实状态：")
+    out("")
 
     # ---- preparing：创建 workspace 与 staging（确认已取得）----
     workspace.mkdir(parents=True, exist_ok=True)
@@ -1724,11 +1832,26 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
     out("检查结果：" + ui.format_status("passed" if (all_ok and not failed) else "failed",
                                        "", sys.stdout))
     out("")
+    out("已完成：")
+    out(ui.bullet("passed", "项目配置与目录结构", stream=sys.stdout))
+    out(ui.bullet("passed", "工作区检查与仓库放置", stream=sys.stdout))
+    out(ui.bullet("passed", "Agent 入口准备", stream=sys.stdout))
+    out(ui.bullet("passed" if (all_ok and not failed) else "failed",
+                  "实例完整性校验", stream=sys.stdout))
+    if failed or not all_ok:
+        out(ui.bullet("failed", "部分校验未通过，请按上述提示处理", stream=sys.stdout))
+    out("")
+    if state.get("agent_entry_status") == "needs_manual_merge":
+        out("注意：AGENTS.md 已存在且需人工合并（已保留原文件，未覆盖）。")
+        out("")
     out("B2 边界：")
     out("  尚未执行。第一个真实任务将通过实例 AGENTS.md 的任务路由与渐进发现规则完成。")
     out("")
     out("下一步：")
-    out("  在 Workspace 中打开支持的 Agent，描述并开始第一个真实开发任务。")
+    out("  1. 进入项目工作区。")
+    out("  2. 启动 AI Agent。")
+    out("  3. 按 PKS 指引开始项目知识初始化（B2 由首个真实任务触发）。")
+    _footer()
     return EXIT_OK
 
 
@@ -2051,6 +2174,23 @@ def ask_branch(prompt: str, rid: str = "") -> str:
         return raw
 
 
+def wizard_default_paths(args) -> tuple[str, str]:
+    """计算向导阶段展示的默认路径（只读，与 build_init_plan 使用同一规则）。
+
+    新规则（第四轮）：
+    - 工作区默认 = 本次初始化的当前终端目录（init_cwd()），绝对路径；
+    - PKS 实例默认 = <最终工作区>/project-pks。
+    若用户已显式给出 workspace，则实例默认基于该 workspace 计算，保证两者一致。
+    """
+    explicit_ws = getattr(args, "workspace", None)
+    if explicit_ws:
+        ws = Path(os.path.expandvars(str(explicit_ws))).expanduser()
+        ws_abs = str(Path(os.path.abspath(str(ws))))
+    else:
+        ws_abs = str(init_cwd().absolute())
+    return ws_abs, str(Path(ws_abs) / INSTANCE_NAME)
+
+
 def wizard_collect(args) -> None:
     """交互向导：就地填充 args 的项目名称 / 路径 / 仓库 / 分支 / Project ID 字段。
 
@@ -2059,64 +2199,129 @@ def wizard_collect(args) -> None:
     每个仓库填写地址后再询问代码分支；地址留空则不询问该仓库分支。
     普通流程不询问模型、Harness、Role、用途、生命周期或技术栈。
     """
-    _section("一、项目初始化配置")
-    out("提示：直接回车接受 [方括号] 内默认值；仓库地址与代码分支均可留空。")
-    out("")
+    _step(1)  # 步骤导航：项目配置（当前）；内容标题只说明"填什么"，不与流程重复
+    _section("项目基本信息")
 
     # 1) 项目名称（纯名称，不是路径；中文名称合法，Project ID 会自动推导）
     if not getattr(args, "project_name", None):
-        name_raw = ask_input("项目名称 [可留空，自动从 Workspace 或仓库名称推导]：").strip()
+        out(ui.field_block("项目名称", "例如：PKS；留空时根据工作区或仓库名称自动生成。",
+                           stream=sys.stdout))
+        name_raw = ask_input("请输入项目名称 [回车自动生成]：").strip()
         if name_raw:
             args.project_name = name_raw
 
-    # 2) Workspace：回车接受默认（自动 = ~/Projects/<项目 slug>），或输入自定义绝对路径
+    # 2) 工作区路径：回车接受当前终端目录；输入自定义路径后立即做路径安全检查
     if not args.workspace:
-        ws_raw = ask_input("Workspace 路径 [默认：~/Projects/<项目名称>]：").strip()
+        out("")
+        ws_default, _ = wizard_default_paths(args)
+        out(ui.field_block("工作区路径", "用于存放项目代码仓库的目录。",
+                           default=f"（当前终端目录）{ws_default}", mark="有默认值",
+                           stream=sys.stdout))
+        ws_raw = ask_input("请输入工作区路径 [回车使用当前目录]：").strip()
         if ws_raw:
             args.workspace = ws_raw
-        # 回车 = 接受自动路径（保持 None，由 build_init_plan 按项目名推导）
+        # 回车 = 使用当前终端目录（保持 None，由 build_init_plan 按 init_cwd 推导）
+        # 立即做只读路径安全检查（不写文件）。用户显式输入不通过时重输；
+        # 回车接受默认（当前目录）时只警告，最终预检仍会阻断，安全规则不降低。
+        chosen_ws = Path(os.path.expandvars(str(args.workspace))).expanduser() \
+            if args.workspace else init_cwd()
+        ws_errors = workspace_quick_check(chosen_ws)
+        user_typed_ws = bool(ws_raw)
+        while ws_errors and user_typed_ws:
+            out("")
+            out(ui.format_status("warning", "路径不可用", sys.stdout))
+            for e in ws_errors:
+                out(f"  {e}")
+            out("PKS 不会自动接管或覆盖非空工作区；请重新选择一个安全的工作区路径。")
+            ws_raw2 = ask_input("请输入其他工作区路径 [回车取消]：").strip()
+            if not ws_raw2:
+                raise SystemExitWithCode(EXIT_USAGE, "[取消] 工作区路径未通过安全检查。")
+            args.workspace = ws_raw2
+            chosen_ws = Path(os.path.expandvars(str(ws_raw2))).expanduser()
+            ws_errors = workspace_quick_check(chosen_ws)
+        if ws_errors and not user_typed_ws:
+            # 默认当前目录非空：明确警告，不自动清理/接管；最终预检负责阻断
+            out("")
+            out(ui.format_status("warning", "当前终端目录安全检查提示", sys.stdout))
+            for e in ws_errors:
+                out(f"  {e}")
+            out("按回车选择该目录可能无法通过最终检查；如需继续请输入另一个安全路径。")
 
-    # 3) Project PKS Instance 目录：默认 <Workspace>/project-pks；回车接受默认，
-    #    也可输入独立绝对路径（允许 Workspace 外部 / 不同盘符）
+    # 3) PKS 实例目录：默认 <最终工作区>/project-pks；输入后立即校验
     if not getattr(args, "instance_path", None):
-        inst_raw = ask_input("PKS 实例目录 [默认：<Workspace>/project-pks，"
-                             "可指定独立绝对路径]：").strip()
+        out("")
+        ws_default, inst_default = wizard_default_paths(args)
+        out(ui.field_block("PKS 实例目录", "用于保存当前项目的 PKS 数据与项目知识。",
+                           default=inst_default, mark="有默认值", stream=sys.stdout))
+        inst_raw = ask_input("请输入 PKS 实例目录 [回车使用默认路径]：").strip()
         if inst_raw:
             args.instance_path = inst_raw
+        # 立即校验：Instance 不得与最终 Workspace 相等 / 落入非法嵌套
+        final_ws = Path(os.path.expandvars(str(args.workspace))).expanduser() \
+            if args.workspace else init_cwd()
+        final_ws = Path(os.path.abspath(str(final_ws)))
+        chosen_inst = Path(os.path.expandvars(str(args.instance_path))).expanduser() \
+            if getattr(args, "instance_path", None) else Path(final_ws) / INSTANCE_NAME
+        chosen_inst = Path(os.path.abspath(str(chosen_inst)))
+        while True:
+            inst_errors = instance_quick_check(final_ws, chosen_inst)
+            if not inst_errors:
+                break
+            out("")
+            out(ui.format_status("warning", "路径冲突", sys.stdout))
+            for e in inst_errors:
+                out(f"  {e}")
+            out(f"  默认建议：{final_ws / INSTANCE_NAME}")
+            inst_raw2 = ask_input("请重新输入 PKS 实例目录 [回车使用默认路径]：").strip()
+            if not inst_raw2:
+                args.instance_path = str(final_ws / INSTANCE_NAME)
+                chosen_inst = Path(final_ws) / INSTANCE_NAME
+                break
+            args.instance_path = inst_raw2
+            chosen_inst = Path(os.path.abspath(str(Path(os.path.expandvars(inst_raw2)).expanduser())))
 
     # 4) 仓库地址与独立分支（即时语法校验，无效重问）；命令行已提供的参数不再重复询问
-    _section("二、代码仓库配置")
+    _step(2)  # 步骤导航：仓库配置（当前）
+    _section("代码仓库配置")
+    out("可以分别配置后端和前端仓库；两者都不配置时，需要提供一个完整的项目仓库。")
     args.repo_branch = list(getattr(args, "repo_branch", None) or [])
     if not args.backend:
         out("[后端仓库]")
-        out("")
-        args.backend = ask_url("Git 地址（可留空）：")
+        out(ui.field_block("Git 地址", "后端仓库地址（HTTPS / SSH / 内网 HTTP）。",
+                           stream=sys.stdout))
+        args.backend = ask_url("请输入 Git 地址 [回车跳过]：")
         if args.backend:
             args.backend_branch = ask_branch(
-                "代码分支 [可留空，使用远端默认分支]：", rid="backend")
+                "代码分支 [回车使用远端默认分支]：", rid="backend")
+        out("")
     if not args.frontend:
         out("[前端仓库]")
-        out("")
-        args.frontend = ask_url("Git 地址（可留空）：")
+        out(ui.field_block("Git 地址", "前端仓库地址（HTTPS / SSH / 内网 HTTP）。",
+                           stream=sys.stdout))
+        args.frontend = ask_url("请输入 Git 地址 [回车跳过]：")
         if args.frontend:
             args.frontend_branch = ask_branch(
-                "代码分支 [可留空，使用远端默认分支]：", rid="frontend")
+                "代码分支 [回车使用远端默认分支]：", rid="frontend")
+        out("")
     if not (args.backend or args.frontend or args.app):
         out("[单仓库 / Monorepo]")
-        out("")
+        out(ui.field_block("Git 地址", "前后端均为空时必填。",
+                           required=True, stream=sys.stdout))
         while True:
-            v = ask_url("Git 地址（必填）：")
+            v = ask_url("请输入 Git 地址：")
             if v:
                 args.app = v
                 break
             _status("warning", "前后端均为空时，必须提供一个单仓库 / Monorepo Git 地址")
         args.app_branch = ask_branch(
-            "代码分支 [可留空，使用远端默认分支]：", rid="app")
+            "代码分支 [回车使用远端默认分支]：", rid="app")
+        out("")
     # 可选附加仓库：输入 id=url 后立即询问该仓库分支
     out("[附加仓库]")
-    out("")
+    out(ui.field_block("附加仓库", "格式：<仓库ID>=<Git地址>，例如 docs=https://git.example.com/org/docs.git；可输入多个。",
+                       stream=sys.stdout))
     while True:
-        raw = ask_input("附加仓库（id=url，回车结束，可输入多个）：").strip()
+        raw = ask_input("请输入附加仓库 [回车结束]：").strip()
         if not raw:
             break
         rid, sep, url = raw.partition("=")
@@ -2130,14 +2335,18 @@ def wizard_collect(args) -> None:
         if not REPO_ID_RE.match(rid.strip()):
             _status("warning", "仓库 ID 必须是小写字母 / 数字 / 连字符 slug")
             continue
-        br = ask_branch("代码分支 [可留空，使用远端默认分支]：", rid=rid.strip())
+        br = ask_branch("代码分支 [回车使用远端默认分支]：", rid=rid.strip())
         args.repo.append(f"{rid.strip()}={url.strip()}")
         if br:
             args.repo_branch.append(f"{rid.strip()}={br}")
 
-    # Project ID：仅未提供时询问（项目名称已在向导开头询问）
+    # 项目标识（Project ID）：默认推导依赖仓库名，故保留在仓库配置之后询问；
+    # 仅优化中文标题与说明，不改变输入顺序与生成逻辑。
     if not getattr(args, "project_id", None):
-        id_raw = ask_input("Project ID [自动生成，可留空]：").strip()
+        out("")
+        out(ui.field_block("项目标识", "用于唯一识别当前项目；留空时由 PKS 自动生成。",
+                           auto="技术字段名：Project ID。", stream=sys.stdout))
+        id_raw = ask_input("请输入项目标识 [回车自动生成]：").strip()
         if id_raw:
             args.project_id = id_raw
 
@@ -2195,10 +2404,11 @@ def build_init_plan(args, interactive: bool) -> tuple[InitPlan, str]:
         project_id, used_hash = explicit_id, False
 
     if explicit_ws:
-        ws = Path(explicit_ws).expanduser()
-        ws_abs = str(Path(ws.absolute()))
+        ws = Path(os.path.expandvars(str(explicit_ws))).expanduser()
+        ws_abs = str(Path(os.path.abspath(str(ws))))
     else:
-        ws_abs = str((Path.home() / "Projects" / project_id).absolute())
+        # 新规则：默认 Workspace = 本次初始化启动时的当前终端目录（非 Home/Projects）
+        ws_abs = str(init_cwd().absolute())
 
     project_name = explicit_name or seed_source
 
@@ -2215,8 +2425,8 @@ def build_init_plan(args, interactive: bool) -> tuple[InitPlan, str]:
                     workspace=ws_abs, instance_name=INSTANCE_NAME,
                     repositories=specs, instance_path=inst_abs)
     if used_hash:
-        _status("info", f"项目名“{project_name}”无可用 ASCII slug",
-                f"已使用稳定哈希后备 Project ID：{plan.project_id}"
+        _status("info", "项目名称包含中文，无法直接生成英文项目标识。",
+                f"已自动生成项目标识：{plan.project_id}"
                 "（可用 --project-id 覆盖）")
     entry, entry_status = decide_agent_entry(Path(plan.workspace))
     return plan, entry
@@ -2553,6 +2763,10 @@ def exclusive_yaml_dump(path: Path, data) -> bool:
 
 
 def cmd_init(args) -> int:
+    global _INIT_CWD
+    # 固定本次初始化的基准终端目录：默认 Workspace 与实例路径全程以它为准，
+    # 避免多次读取 cwd 导致同一次初始化出现不同默认值。
+    _INIT_CWD = Path.cwd()
     verbose = bool(getattr(args, "verbose", False))
     _banner()
     interactive = not args.non_interactive
@@ -2566,6 +2780,19 @@ def cmd_init(args) -> int:
     if missing:
         _status("blocked", "产品仓库缺少必要文件：" + ", ".join(missing),
                 "请确认在 PKS 产品仓库根目录运行本命令")
+        return EXIT_BLOCKED
+
+    # ---- Phase 0b：Git 可用性（初始化全流程依赖 git；缺失时给出明确提示）----
+    # 在路径预检 / Clone / B0 / B1 之前检查，避免以 FileNotFoundError: WinError 2
+    # 中断。不自动安装 Git，不把 Git 缺失伪装为普通输入错误。
+    if not git_executable():
+        err("[失败] 初始化失败：未检测到 Git 命令。")
+        err("当前初始化需要调用 Git，但系统无法找到 git 可执行程序。")
+        err("请检查：")
+        err("  1. 是否已安装 Git for Windows（或对应平台 Git）。")
+        err("  2. Git 是否已加入 PATH。")
+        err("  3. 重新打开 PowerShell / 终端后再试。")
+        err("可执行 git --version 确认 Git 是否可用。")
         return EXIT_BLOCKED
 
     deps = dep_status()
@@ -2773,6 +3000,24 @@ def main(argv: Optional[list[str]] = None) -> int:
         return e.code
     except KeyboardInterrupt:
         err("\n[取消] 用户中断；本次未产生新的写入（已确认执行的步骤保留运行状态）。")
+        return EXIT_ERROR
+    except FileNotFoundError as e:
+        # 外部程序或文件缺失；区分 git 与其他，避免一律解释为 Git 缺失。
+        missing = getattr(e, "filename", None) or ""
+        if missing and os.path.basename(str(missing)).lower() in ("git", "git.exe"):
+            err("[失败] 初始化失败：未检测到 Git 命令。")
+            err("当前操作需要调用 Git，但系统无法找到 git 可执行程序。")
+            err("请检查：1. 是否已安装 Git for Windows；2. Git 是否加入 PATH；"
+                "3. 重新打开终端后重试。可执行 git --version 确认。")
+        else:
+            err(f"[失败] 初始化失败：找不到需要的文件或程序。")
+            err(f"       缺失目标：{missing or '未知（见 verbose 详情）'}")
+            err("       请检查相关程序是否已安装、路径是否正确；"
+                "若为初始化中断，可用 --resume 恢复。")
+        err("       如需完整异常信息，请加 --verbose 重新执行。")
+        if getattr(args, "verbose", False):
+            import traceback
+            traceback.print_exc()
         return EXIT_ERROR
     except Exception as e:  # noqa: BLE001
         err(f"[失败] 发生未预期错误：{e.__class__.__name__}: {e}")

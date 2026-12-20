@@ -75,8 +75,50 @@ def status_label(status: str) -> str:
     return STATUS_LABELS.get(key, "提示")
 
 
+def _windows_vt_enabled(stream) -> bool:
+    """Windows：检测并尝试启用控制台虚拟终端（VT）处理，避免 ANSI 原样打印。
+
+    Windows 10 1511+ 的 conhost / Windows Terminal 支持 VT，但默认可能未开启
+    ENABLE_VIRTUAL_TERMINAL_PROCESSING。仅当该标志可用（原有或成功启用）时才
+    输出 ANSI；否则返回 False，走纯文本。非 Windows 或非控制台句柄返回 False。
+    仅使用标准库 ctypes，不引入第三方依赖。
+    """
+    if os.name != "nt":
+        return True  # 非 Windows 由 TERM / isatty 判断
+    try:
+        import ctypes
+        from ctypes import wintypes
+        # 仅对真实控制台流尝试；管道/重定向/字符串流无控制台句柄
+        if getattr(stream, "fileno", None) is None:
+            return False
+        handle = ctypes.windll.kernel32.GetStdHandle(
+            -11 if stream is sys.stdout else -12)  # STD_OUTPUT_HANDLE=-11, STD_ERROR=-12
+        if handle in (None, 0, -1):  # INVALID_HANDLE_VALUE / 无句柄
+            return False
+        mode = wintypes.DWORD()
+        if not ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return False  # 非控制台（管道/文件）→ 不输出 ANSI
+        ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
+        if mode.value & ENABLE_VIRTUAL_TERMINAL_PROCESSING:
+            return True
+        new_mode = mode.value | ENABLE_VIRTUAL_TERMINAL_PROCESSING
+        if ctypes.windll.kernel32.SetConsoleMode(handle, new_mode):
+            return True
+        return False
+    except Exception:  # noqa: BLE001
+        return False  # 任何异常一律降级为纯文本，绝不把 ANSI 原样打印
+
+
 def supports_color(stream=None) -> bool:
-    """颜色仅在交互终端启用；遵循 NO_COLOR 环境变量与 PKS_NO_COLOR。"""
+    """判断是否可安全输出 ANSI 颜色。
+
+    规则（任一不满足即纯文本）：
+    - NO_COLOR / PKS_NO_COLOR 非空 → 关闭；
+    - 非 TTY（管道 / 重定向 / 捕获） → 关闭；
+    - TERM=dumb → 关闭；
+    - Windows：必须通过 ctypes 确认控制台 VT 处理可用（防止 ANSI 原样打印）。
+    颜色仅为辅助，状态含义始终由中文文字表达。
+    """
     if os.environ.get("NO_COLOR") not in (None, ""):
         return False
     if os.environ.get("PKS_NO_COLOR") not in (None, ""):
@@ -88,7 +130,11 @@ def supports_color(stream=None) -> bool:
     except Exception:  # noqa: BLE001
         return False
     term = os.environ.get("TERM", "")
-    return term != "dumb"
+    if term == "dumb":
+        return False
+    if os.name == "nt":
+        return _windows_vt_enabled(s)
+    return True
 
 
 def supports_unicode(stream=None) -> bool:
@@ -168,30 +214,145 @@ def banner_box(lines: list[str], stream=None, width: int = BOX_WIDTH,
     return "\n".join(rows)
 
 
-def section(title: str, stream=None, width: int = BOX_WIDTH) -> str:
-    """信息区块标题框（三行单线框）。"""
+def terminal_width(default: int = 78) -> int:
+    """读取终端列宽；COLUMNS 优先，失败回退 default（40–240 之外视为无效）。"""
+    raw = os.environ.get("COLUMNS")
+    if raw:
+        try:
+            width = int(raw)
+            if 40 <= width <= 240:
+                return width
+        except ValueError:
+            pass
+    try:
+        import shutil
+        width = shutil.get_terminal_size((default, 20)).columns
+        return width if 40 <= width <= 240 else default
+    except Exception:  # noqa: BLE001
+        return default
+
+
+def rule_line(stream=None, width: int | None = None) -> str:
+    """单条水平分隔线（替代多重边框）。宽度按终端自适应。"""
     c = _box_chars(stream)
-    top = c["tl"] + c["h"] * (width + 2) + c["tr"]
-    mid = c["v"] + " " + pad_display(title, width) + " " + c["v"]
-    bottom = c["bl"] + c["h"] * (width + 2) + c["br"]
-    return "\n".join([top, mid, bottom])
+    use = width if width is not None else min(BOX_WIDTH, max(24, terminal_width() - 4))
+    return c["h"] * use
+
+
+def section(title: str, stream=None, width: int = BOX_WIDTH) -> str:
+    """简洁分区标题：标题 + 单分隔线（替代旧三行框，减少重复边框）。"""
+    return f"{title}\n{rule_line(stream, width=min(width, max(24, terminal_width() - 4)))}"
 
 
 def product_banner(version: str, stream=None) -> str:
-    """PKS CLI 统一 Banner；版本号由调用方从产品 Manifest 读取。"""
+    """PKS CLI 统一 Banner（单线框）；版本号由调用方从 Manifest 读取。
+
+    保留等宽框契约与关键文案（PKS / 项目知识系统 / PROJECT KNOWLEDGE SYSTEM /
+    项目初始化 / 产品版本），仅将双线降为单线以减轻视觉重量。新向导使用
+    brand_header()，本函数保留供 doctor 等既有调用与兼容测试。
+    """
     lines = [
         "",
         "  PKS  项目知识系统",
         "  PROJECT KNOWLEDGE SYSTEM",
         "",
-        "  项目初始化",
-        "  PROJECT INITIALIZATION",
-        "",
-        f"  产品版本：{version}",
+        f"  项目初始化 · 产品版本：{version}",
         "",
     ]
-    return banner_box(lines, stream=stream, center=False, double=True)
+    return banner_box(lines, stream=stream, center=False, double=False)
 
 
 def completion_banner(text: str = "初始化完成", stream=None) -> str:
-    return banner_box(["", f"{text}", ""], stream=stream, center=True, double=True)
+    """简洁完成标识：分隔线 + 文本 + 分隔线（替代双线盒）。"""
+    rule = rule_line(stream)
+    return f"{rule}\n{text}\n{rule}"
+
+
+# ---------------------------------------------------------------- 现代向导 UI
+#
+# 以下函数只负责展示、排版与终端能力适配，不含任何业务逻辑。
+# 颜色/符号仅为辅助，状态含义始终由中文文字表达。
+
+def brand_header(version: str, stream=None) -> str:
+    """顶部品牌区：主品牌 + 英文辅助 + 版本，单分隔线，不占用大块终端空间。
+
+    主标题保留 "PKS  项目知识系统" 双空格写法（既有 CLI 契约，效果图亦为
+    PKS 与中文名分列），英文辅助名保留 "Project Knowledge System"。
+    """
+    return "\n".join([
+        "PKS  项目知识系统",
+        f"Project Knowledge System · 版本 {version}",
+    ])
+
+
+def welcome_block(stream=None) -> str:
+    """精简欢迎区：一行标题 + 一行用途说明（不重复宣传、不铺陈原理）。"""
+    return "\n".join([
+        "初始化项目",
+        "配置项目基本信息和代码仓库，为 AI Agent 准备项目知识环境。",
+    ])
+
+
+def step_nav(current: int, stream=None) -> str:
+    """步骤导航：1 项目配置 > 2 仓库配置 > 3 确认初始化。
+
+    仅描述整体流程与当前步骤（当前项加 `▶` 标记，支持颜色时用青色强调），
+    不承载内容标题职责，避免与「项目基本信息」等分区标题语义重复。
+    不提供"上一步/下一步"交互，仅反映真实进度，不虚报完成。
+    """
+    steps = ("项目配置", "仓库配置", "确认初始化")
+    parts: list[str] = []
+    for idx, name in enumerate(steps, 1):
+        part = f"{idx} {name}"
+        if idx == current:
+            part = colorize(f"▶ {part}", "running", stream)
+        parts.append(part)
+    return " > ".join(parts)
+
+
+def field_block(label: str, hint: str, *, required: bool = False,
+                default: str = "", auto: str = "", mark: str = "",
+                stream=None) -> str:
+    """统一字段说明块：字段名（必填/选填/有默认值）+ 用途 + 默认值说明。
+
+    - `default`：真正存在且固定的默认值 → 显示「默认值：…」；
+    - `auto`：留空时由系统动态生成（非固定默认值）→ 单独一行说明；
+    - `mark`：自定义字段语义标记（如"有默认值"），缺省按 required 推导；
+    - 二者不同时出现，避免把动态推导规则误写成固定默认值。
+    不含输入提示符，提示符由调用方的 input() 给出。
+    """
+    label_mark = mark or ("必填" if required else "选填")
+    lines = [f"{label}（{label_mark}）", "", hint]
+    if default:
+        lines.append(f"默认值：{default}")
+    if auto:
+        lines.append(auto)
+    return "\n".join(lines)
+
+
+def footer(stream=None) -> str:
+    """底部页脚：PKS 主品牌 + 低调 LHM（全界面仅此一处，无作者前缀、无装饰）。"""
+    left = "PKS · 项目知识系统"
+    right = colorize("LHM", "skipped", stream) if supports_color(stream) else "LHM"
+    width = min(BOX_WIDTH, max(32, terminal_width() - 4))
+    gap = max(1, width - display_width(left) - display_width("LHM"))
+    return left + " " * gap + right
+
+
+def bullet(status: str, text: str, stream=None) -> str:
+    """状态清单行：Unicode 用 ✓ / ! / ×，ASCII 用 [+] / [!] / [x]。
+
+    符号只是辅助，状态含义由中文文字（成功/警告/失败）与状态词共同表达。
+    """
+    key = normalize_status(status)
+    unicode_ok = supports_unicode(stream)
+    if key in ("passed", "done", "success"):
+        mark, word = ("✓", "完成") if unicode_ok else ("[+]", "完成")
+    elif key in ("warning", "warn", "paused"):
+        mark, word = ("!", "警告") if unicode_ok else ("[!]", "警告")
+    elif key in ("failed", "error", "blocked"):
+        mark, word = ("×", "失败") if unicode_ok else ("[x]", "失败")
+    else:
+        mark, word = ("·", "提示") if unicode_ok else ("[*]", "提示")
+    body = f"{mark} {word} {text}"
+    return colorize(body, key, stream) if supports_color(stream) else body

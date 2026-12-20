@@ -175,7 +175,10 @@ class TestSharedUi(unittest.TestCase):
 
     def test_color_only_when_tty_and_no_color_respected(self):
         tty = _FakeStream(tty=True)
-        with mock.patch.dict(os.environ, {}, clear=False):
+        # Windows 上颜色需真实控制台 VT 支持；FakeStream 无控制台句柄，
+        # 这里 mock VT 检测为可用，以验证"VT 可用时输出颜色"分支。
+        with mock.patch.object(ui, "_windows_vt_enabled", return_value=True), \
+                mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("NO_COLOR", None)
             os.environ.pop("PKS_NO_COLOR", None)
             os.environ.pop("TERM", None)
@@ -220,10 +223,11 @@ class TestWizardPromptsZhAndBranches(unittest.TestCase):
         with mock.patch.object(pks, "ask_input", side_effect=fake_ask):
             _, out = capture(lambda: pks.build_init_plan(self._args(), interactive=True))
         joined = "\n".join(prompts)
-        for phrase in ("项目名称", "Workspace 路径", "PKS 实例目录", "Git 地址", "代码分支"):
+        for phrase in ("项目名称", "工作区路径", "PKS 实例目录", "Git 地址", "代码分支"):
             self.assertIn(phrase, joined)
-        self.assertIn("一、项目初始化配置", out)
-        self.assertIn("二、代码仓库配置", out)
+        # 内容标题与步骤导航职责分离，不再重复「一、项目初始化配置」
+        self.assertIn("项目基本信息", out)
+        self.assertIn("代码仓库配置", out)
         self.assertIn("[后端仓库]", out)
         self.assertIn("[前端仓库]", out)
         self.assertIn("[附加仓库]", out)

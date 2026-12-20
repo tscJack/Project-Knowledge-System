@@ -384,7 +384,8 @@ class TestWizard(B09TestBase):
             plan, entry = pks.build_init_plan(self._args(), interactive=True)
         self.assertEqual([r.id for r in plan.repositories], ["backend", "frontend"])
         self.assertEqual(plan.project_id, "api")
-        self.assertEqual(Path(plan.workspace).name, "api")
+        # 第四轮新规则：默认 Workspace = 当前终端目录（不再按仓库名派生）
+        self.assertEqual(Path(plan.workspace).resolve(), Path.cwd().resolve())
         self.assertEqual(entry, "AGENTS.md")
 
     def test_wizard_app_required_when_both_empty(self):
@@ -421,8 +422,8 @@ class TestWizard(B09TestBase):
                                side_effect=lambda *a, **k: next(answers)):
             plan, _ = pks.build_init_plan(self._args(), interactive=True)
         self.assertRegex(plan.project_id, r"^project-[0-9a-f]{8}$")
-        # workspace 名称使用稳定派生的 project id
-        self.assertEqual(Path(plan.workspace).name, plan.project_id)
+        # 第四轮新规则：默认 Workspace = 当前终端目录（非 project_id 派生）
+        self.assertEqual(Path(plan.workspace).resolve(), Path.cwd().resolve())
 
     def test_wizard_invalid_url_re_asked(self):
         answers = iter([
