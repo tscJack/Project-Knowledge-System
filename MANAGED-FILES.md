@@ -1,6 +1,6 @@
 # MANAGED-FILES（产品源文件 → 实例安装目的地映射）
 
-> 本清单是 Batch 01 交付的 Managed / User-owned / Generated 边界权威文件（对应审查项 P1-08）。上游升级时按本表处理；升级引擎本身延期到后续版本，当前使用安全的人工升级流程。
+> 本清单定义 Managed / User-owned / Generated 文件边界。上游升级时按本表处理；当前使用安全的人工升级流程。
 
 ## 1. Ownership 定义
 
@@ -65,8 +65,8 @@
 
 | Instance Path | 生成器 | 规则 |
 |---|---|---|
-| `state/ACTIVE-BUGS.md` | 索引生成器（Batch 07 交付） | 只读投影；处理中与处置/重复引用分区 |
-| `state/ACTIVE-FEATURES.md` | 索引生成器（Batch 07 交付） | 只读投影 |
+| `state/ACTIVE-BUGS.md` | 索引生成器 | 只读投影；处理中与处置/重复引用分区 |
+| `state/ACTIVE-FEATURES.md` | 索引生成器 | 只读投影 |
 
 ### 2.6 CLI 与运行状态（B09 起不进入实例安装映射）
 

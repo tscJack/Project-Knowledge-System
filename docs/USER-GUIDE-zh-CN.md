@@ -1069,7 +1069,7 @@ E:\PKSData\MyProject
 - Feature 工作流、TASKS、Contract、Integration 和验收门禁；
 - 索引生成和离线统一 Checker。
 
-B08 的模型 / Harness 兼容性记录并未全部通过：GLM 测试受供应商端点资源限制阻断，部分扩展探针和同 Harness A/B 未完成，部分角色的真实代码任务覆盖也不完整。请以 `docs/AGENT-HARNESS-COMPATIBILITY.md` 和实施工作区中的 B08 报告为准。
+模型 / Harness 兼容性尚未全面验证：GLM 测试受供应商端点资源限制阻断，部分扩展探针和同 Harness A/B 未完成，部分角色的真实代码任务覆盖也不完整。具体情况见 `docs/AGENT-HARNESS-COMPATIBILITY.md`。
 
 模型版本、Harness 版本和供应商服务状态可能变化。未列入兼容矩阵的组合视为未验证，不代表不兼容，也不代表已兼容。
 

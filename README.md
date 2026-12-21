@@ -16,7 +16,7 @@
 6. 简体中文规则 + 稳定英文机器标识，避免维护模型专属的重复规则；
 7. Project PKS Instance 独立存放，不污染业务源码仓库。
 
-产品目标与设计原则的唯一权威来源见 [`docs/PRODUCT-VISION.md`](docs/PRODUCT-VISION.md)；本页其余文档均引用而不复制它。
+产品目标与设计原则见 [`docs/PRODUCT-VISION.md`](docs/PRODUCT-VISION.md)。
 
 ## 按需阅读
 
@@ -108,15 +108,15 @@ python scripts/pks_check.py all --instance /path/to/project-pks
 
 ## 当前能力状态
 
-目前产品仓库已包含 B0–B7 的核心脚本和测试资产，并完成 B08 的跨项目、Agent / 模型验证工作。已在真实 Brownfield Spring Boot 项目上验证完整 B0/B1/B2 接入和一次 BUG 修复、回归与知识收尾；前端项目完成接入和路由/门禁验证。
+核心脚本与测试资产已就绪。已在真实 Brownfield Spring Boot 项目上验证完整初始化接入和一次 BUG 修复、回归与知识收尾；前端项目完成接入和路由/门禁验证。
 
-**B08 Gate 8 未完全通过。** GLM 组合受供应商资源限制阻断，部分扩展模型探针、同 Harness A/B 和不同角色的端到端代码任务覆盖未完成。具体组合及范围见 [`docs/AGENT-HARNESS-COMPATIBILITY.md`](docs/AGENT-HARNESS-COMPATIBILITY.md)。不得宣称全 Agent / 全模型兼容。
+**尚未全面验证：** GLM 组合受供应商资源限制阻断，部分扩展模型探针、同 Harness A/B 和不同角色的端到端代码任务覆盖未完成。具体组合及范围见 [`docs/AGENT-HARNESS-COMPATIBILITY.md`](docs/AGENT-HARNESS-COMPATIBILITY.md)。不得宣称全 Agent / 全模型兼容。
 
 当前版本为预发行开发版，不代表已正式开源发布。许可证待决定，详见 [`docs/LICENSE-NOTE.md`](docs/LICENSE-NOTE.md)。
 
 ## 更多文档
 
-- [产品愿景与设计原则（唯一权威产品目标，功能取舍与设计评审的上层依据）](docs/PRODUCT-VISION.md)
+- [产品目标与设计原则](docs/PRODUCT-VISION.md)
 - [完整使用手册（简体中文）](docs/USER-GUIDE-zh-CN.md)
 - [CLI 参考（pks.py init / doctor）](docs/CLI-REFERENCE-zh-CN.md)
 - [脚本职责与运行约束](scripts/README.md)

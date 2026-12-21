@@ -1,6 +1,6 @@
 # LANGUAGE-POLICY（语言与本地化规则·实例版）
 
-> 本文件是产品语言政策在实例中的受管副本来源：上游唯一源为产品仓库 `core/agent-system/LANGUAGE-POLICY.md`，政策全文见设计包 `00-product/PKS-Language-and-Localization-Policy-v0.1.md`。实例不得另建第二份语言规则。
+> 本文件是产品语言政策在实例中的受管副本来源：上游源为产品仓库 `core/agent-system/LANGUAGE-POLICY.md`。实例不得另建第二份语言规则。
 
 ## 1. 语言分层
 

@@ -2,13 +2,12 @@
 
 > 本文件只记录在真实 Agent / Harness 组合上**实际执行过**的验证结果与已知限制。
 > 未测试的组合不代表不兼容，也不代表兼容；**禁止据此宣称“全 Agent 兼容”**。
-> 验证方法见 `tests/MODEL-COMPATIBILITY-PLAN.md`；原始输入、输出与执行记录位于 PKS 实施工作区的
-> `implementation/validation/b08/`（不随产品发行）。
+> 验证方法见 `tests/MODEL-COMPATIBILITY-PLAN.md`。
 
 ## 1. 测试环境
 
 - 日期：2026-12-17
-- PKS 产品版本：v0.1.0-dev（B07 之后、B08 验证提交）
+- PKS 产品版本：v0.1.0-dev
 - 操作系统：Windows（Git Bash / Python 3.13；JDK 8；Maven 3.8.3）
 - 语言基线：简体中文 Core 规则（同一份 `core/` 文本，无模型专属重复规则）
 
