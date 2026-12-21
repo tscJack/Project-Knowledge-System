@@ -873,7 +873,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--feature-id", required=True)
     p.add_argument("--impact", required=True)
     p.add_argument("--reconfirm", action="store_true")
-    p.add_argument("--add-ac", default="AC-02|Given|When|Then|Yes")
+    p.add_argument("--add-ac", default=None)
     p.add_argument("--reason", default="")
 
     p = sub.add_parser("closeout", help="F-10 Knowledge Closeout")

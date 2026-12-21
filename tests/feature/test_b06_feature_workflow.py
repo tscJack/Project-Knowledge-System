@@ -487,6 +487,112 @@ class TestReleaseAndCloseout(B06TestBase):
         self.assertIn("agent-fe", tasks_text)
 
 
+class TestScopeChangeAddAc(B06TestBase):
+    """PKS-FEATURE-SCOPE-CHANGE-ADD-AC-DEFAULT-001：--add-ac 默认值缺陷回归。
+
+    Test A 不传 --add-ac：不新增 AC、无占位行、Change Log 无「新增 AC」；
+    Test B 显式 --add-ac：仅新增指定 AC，字段正确、默认 Not Run、Change Log 含「新增 AC-02」；
+    Test C 连续两次不传 --add-ac：两次都不产生占位 AC，spec_version 逐次递增；
+    Test D AC 完整性：表格格式正确、原有 AC 不丢、无重复 AC、Checker 正常读取。
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.fid, self.fdir = self.create_feature(slug="scope-ac-default",
+                                                   title="Scope Change 验收默认值")
+
+    def _feature_text(self):
+        return (self.fdir / "FEATURE.md").read_text(encoding="utf-8")
+
+    def _ac_section(self, text):
+        m = re.search(r"## Acceptance criteria\n(.*?)(?=\n## |\Z)", text, re.S)
+        return m.group(1) if m else ""
+
+    def _ac_ids(self, text):
+        return re.findall(r"^\| (AC-\d+) \|", self._ac_section(text), re.M)
+
+    def _spec_version(self, text):
+        import yaml
+        raw = re.match(r"^---\s*\n(.*?)\n---\s*\n", text, re.S).group(1)
+        return str(yaml.safe_load(raw)["spec_version"])
+
+    def _scope_change(self, *extra):
+        return run_script("feature_workflow.py", "scope-change", "--instance", self.instance,
+                          "--feature-id", self.fid, "--impact", "调整需求范围",
+                          "--reconfirm", *extra)
+
+    def test_a_no_add_ac_does_not_insert_placeholder(self):
+        before = self._feature_text()
+        before_ids = self._ac_ids(before)
+        self.assertEqual(before_ids, ["AC-01"])
+        r = self._scope_change()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        after = self._feature_text()
+        # 无新增 AC、无占位 AC-02
+        self.assertEqual(self._ac_ids(after), before_ids)
+        self.assertNotIn("AC-02", after)
+        self.assertNotIn("| AC-02 |", after)
+        # spec_version 递增；影响分析与重新确认写入
+        self.assertEqual(self._spec_version(after), "0.2")
+        self.assertIn("调整需求范围", after)
+        cl = after.split("## Change log", 1)[1]
+        self.assertIn("Scope Change v0.2", cl)
+        self.assertNotIn("新增 AC", cl)
+        self.assertNotIn("新增", cl)
+
+    def test_b_explicit_add_ac_inserts_only_given_ac(self):
+        before = self._feature_text()
+        ac01_row = next(l for l in before.splitlines() if l.startswith("| AC-01 |"))
+        r = self._scope_change("--add-ac", "AC-02|用户已登录|访问目标页面|显示对应内容|Yes")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        after = self._feature_text()
+        self.assertEqual(self._ac_ids(after), ["AC-01", "AC-02"])
+        self.assertIn("| AC-02 | 用户已登录 | 访问目标页面 | 显示对应内容 | Yes | Not Run | — |", after)
+        # 原有 AC-01 保持不变
+        self.assertIn(ac01_row, after)
+        self.assertEqual(self._spec_version(after), "0.2")
+        cl = after.split("## Change log", 1)[1]
+        self.assertIn("新增 AC-02", cl)
+
+    def test_c_repeated_without_add_ac_never_creates_placeholder(self):
+        before = self._feature_text()
+        before_ids = self._ac_ids(before)
+        r1 = self._scope_change()
+        self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+        after1 = self._feature_text()
+        self.assertEqual(self._spec_version(after1), "0.2")
+        self.assertEqual(self._ac_ids(after1), before_ids)
+        r2 = self._scope_change()
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        after2 = self._feature_text()
+        self.assertEqual(self._spec_version(after2), "0.3")
+        self.assertEqual(self._ac_ids(after2), before_ids)
+        self.assertNotIn("AC-02", after2)
+        cl = after2.split("## Change log", 1)[1]
+        self.assertIn("Scope Change v0.2", cl)
+        self.assertIn("Scope Change v0.3", cl)
+        self.assertNotIn("新增 AC", cl)
+
+    def test_d_ac_table_integrity_and_checker_read(self):
+        r = self._scope_change()  # 无 --add-ac 的 Scope Change 后检查 AC 完整性
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        text = self._feature_text()
+        ids = self._ac_ids(text)
+        self.assertEqual(len(ids), len(set(ids)), "出现重复 AC ID")
+        self.assertEqual(ids, ["AC-01"])
+        # 每条 AC 行 7 列：AC ID | Given | When | Then | Mandatory | Result | Evidence
+        for line in self._ac_section(text).splitlines():
+            if re.match(r"^\| AC-\d+ \|", line):
+                cells = [c.strip() for c in line.strip("|").split("|")]
+                self.assertEqual(len(cells), 7, f"AC 行格式异常: {line}")
+                self.assertEqual(cells[5], "Not Run")
+        # Checker 能正常读取（无 Failed；按既有流程先重建索引）
+        run_script("feature_workflow.py", "index", "--instance", self.instance)
+        rc = run_script("feature_workflow.py", "check", "--instance", self.instance)
+        self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+        self.assertIn("failures: 0", rc.stdout)
+
+
 class TestSharedRules(unittest.TestCase):
     """FEAT-T35/T36：DeepSeek/GLM 共用同一机器协议（静态约束）。"""
 
