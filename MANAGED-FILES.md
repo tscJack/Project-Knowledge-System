@@ -59,6 +59,7 @@
 | `project/PROFILE.yaml` | B1 | 唯一项目档案 |
 | `work/`、`knowledge/`、`memory/` 下全部记录 | 真实任务 | BUG / Feature / Knowledge / Candidate 等 |
 | `knowledge/INDEX.md` | 首条 Canonical Knowledge | 只索引 Canonical Owner |
+| `skills/` | 项目维护者按需创建 | 项目专属 Agent Skill，由项目维护者管理，产品初始化不自动安装或覆盖 |
 | `.pks/id-sequences.yaml`（可选） | 需要本地序号计数时 | 无中央服务的轻量辅助 |
 
 ### 2.5 Generated 文件
