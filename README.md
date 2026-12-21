@@ -151,6 +151,7 @@ python scripts/pks_check.py all --instance /path/to/project-pks
 
 ## 更多文档
 
+- [产品愿景与设计原则（唯一权威产品目标，功能取舍与设计评审的上层依据）](docs/PRODUCT-VISION.md)
 - [完整使用手册（简体中文）](docs/USER-GUIDE-zh-CN.md)
 - [CLI 参考（pks.py init / doctor）](docs/CLI-REFERENCE-zh-CN.md)
 - [脚本职责与运行约束](scripts/README.md)
