@@ -6,6 +6,17 @@
 > 机器标识：英文（字段、路径、ID、状态枚举、命令保持稳定）
 > 适用对象：使用 PKS 的前端、后端、全栈开发者，以及维护 PKS 产品的贡献者。
 
+本手册按任务组织，不需要从头到尾读完。直接跳到你当前要做的事：
+
+- 第一次接入项目 → §6（推荐先用 §6.0 的 `python pks.py init`）
+- 日常开发中与 Agent 配合 → §7
+- 处理 BUG / Feature / 知识 → §7.3 / §7.4 / §8
+- 查询命令参数与退出码 → 本手册只讲"怎么做"，完整接口见 [`CLI-REFERENCE-zh-CN.md`](CLI-REFERENCE-zh-CN.md)
+- 检查、故障排查 → §9 / §13
+- 维护 PKS 本身 → §3 / §12 与 [`scripts/README.md`](../scripts/README.md)、[`MANAGED-FILES.md`](../MANAGED-FILES.md)
+
+产品目标与设计原则的权威来源是 [`PRODUCT-VISION.md`](PRODUCT-VISION.md)；§1.3 只是便于使用的简要说明。
+
 ---
 
 ## 1. 先认识 PKS

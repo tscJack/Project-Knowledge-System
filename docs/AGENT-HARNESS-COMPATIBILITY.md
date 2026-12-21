@@ -47,7 +47,7 @@
 
 | 发现 | 修复 | 回归 |
 |---|---|---|
-| B1 Profile 的粗粒度 capability（`backend` / `frontend`）不能被 Router 识别为 Developer Role，导致真实项目 B2 路由出现“无角色视角” | `scripts/route_task.py` 增加 capability 等价映射（`backend`→`backend-api-provider`，`frontend`→`frontend-ui`）；无信息时仍保留待路由 | `tests/routing/test_b03_router.py::test_profile_coarse_capability_maps_to_developer_role`；26 案例仍 26/26 |
+| B1 Profile 的粗粒度 capability（`backend` / `frontend`）不能被 Router 识别为 Developer Role，导致真实项目 B2 路由出现“无角色视角” | `scripts/route_task.py` 增加 capability 等价映射（`backend`→`backend-api-provider`，`frontend`→`frontend-ui`）；无信息时仍保留待路由 | `tests/routing/test_b03_router.py::test_profile_coarse_capability_maps_to_developer_role`；该次修复时 26 案例全部通过，当前 `routing-cases.yaml` 已增至 27 案例（实测 27/27） |
 | `bug_workflow.py create` 生成记录的正文标题残留模板占位“缺陷现象标题” | `scripts/bug_workflow.py` 用 `--title` 填充正文标题 | `tests/bug/test_b05_bug_workflow.py::test_created_record_heading_uses_title` |
 
 ## 6. 重新验证要求

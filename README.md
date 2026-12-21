@@ -16,11 +16,21 @@
 6. 简体中文规则 + 稳定英文机器标识，避免维护模型专属的重复规则；
 7. Project PKS Instance 独立存放，不污染业务源码仓库。
 
-## 先读使用手册
+产品目标与设计原则的唯一权威来源见 [`docs/PRODUCT-VISION.md`](docs/PRODUCT-VISION.md)；本页其余文档均引用而不复制它。
 
-**首次使用建议完整阅读：** [`docs/USER-GUIDE-zh-CN.md`](docs/USER-GUIDE-zh-CN.md)
+## 按需阅读
 
-手册包括：产品与仓库边界、产品目录和实例目录逐项说明、开发者需要关注的文件、B0/B1/B2 初始化、日常 Agent 使用、BUG / Feature / Knowledge 工作流、脚本命令、检查维护、安全、升级和故障排查。
+按当前需要选择，不必从头到尾阅读全部文档：
+
+| 你的目标 | 阅读 |
+|---|---|
+| 第一次使用、完整安装与日常操作 | [`docs/USER-GUIDE-zh-CN.md`](docs/USER-GUIDE-zh-CN.md) |
+| 查询 `init` / `doctor` 的参数、默认值、退出码 | [`docs/CLI-REFERENCE-zh-CN.md`](docs/CLI-REFERENCE-zh-CN.md) |
+| 了解产品目标、做功能取舍或设计评审 | [`docs/PRODUCT-VISION.md`](docs/PRODUCT-VISION.md) |
+| 维护 PKS、理解脚本与文件所有权 | [`scripts/README.md`](scripts/README.md)、[`MANAGED-FILES.md`](MANAGED-FILES.md) |
+| 查看 Agent / 模型实测兼容性 | [`docs/AGENT-HARNESS-COMPATIBILITY.md`](docs/AGENT-HARNESS-COMPATIBILITY.md) |
+
+所有文档入口见本页末尾「更多文档」。
 
 ## 产品仓库结构
 
@@ -29,7 +39,7 @@
 | `core/` | Agent 通用规则、上下文策略、知识生命周期、检索和任务路由唯一源 |
 | `adapters/` | Agent 薄入口模板；只引用，不复制 Core 正文 |
 | `roles/` | Frontend / Backend / Full-stack 角色 Profile |
-| `schemas/` | 9 个机器结构契约 |
+| `schemas/` | 机器结构契约（当前 11 个，以目录实际文件为准） |
 | `templates/` | BUG / Feature / Knowledge 等记录模板及空白实例模板 |
 | `scripts/` | B0/B1/B2、路由、Knowledge、BUG、Feature、索引与 Checker 脚本 |
 | `tests/` | 路由金标准、工作流验收用例和自动化测试（含 CLI 测试 `tests/cli/`） |
@@ -76,56 +86,11 @@ python pks.py doctor
 
 ### 2. 检查产品仓库（维护者）
 
-在本仓库根目录执行：
-
 ```bash
 python scripts/pks_check.py product
 ```
 
-### 3. 底层初始化（维护者 / 高级用法）
-
-`pks.py init` 内部复用并编排以下脚本；只有需要精细控制或诊断时才手动执行。
-
-将源码仓库和实例放在同一个 Workspace 下、彼此独立：
-
-```text
-workspace/
-├── project-pks/
-├── backend/
-└── frontend/
-```
-
-PowerShell 示例：
-
-```powershell
-python scripts/b0_install.py `
-  --workspace "C:\work\my-project" `
-  --instance-name "project-pks" `
-  --repo "backend=C:\work\my-project\backend" `
-  --repo "frontend=C:\work\my-project\frontend" `
-  --git --entry none
-```
-
-随后运行 B1：
-
-```powershell
-python scripts/b1_profile.py `
-  --instance "C:\work\my-project\project-pks" `
-  --project-id "my-project" `
-  --project-name "My Project" `
-  --purpose "项目用途" `
-  --lifecycle brownfield
-```
-
-完成 B1 后，用第一个真实任务完成 B2：
-
-```powershell
-python scripts/b2_first_task.py `
-  --instance "C:\work\my-project\project-pks" `
-  --request "修复用户列表分页后筛选条件丢失的问题"
-```
-
-以上只是最小示例。参数含义、空项目、延后关联仓库、入口文件授权和安全边界，请阅读完整使用手册。
+`pks.py init` 内部编排 B0 / B1 / 校验脚本；只有需要精细控制或诊断时才手动调用底层脚本（`b0_install.py` / `b1_profile.py` / `b2_first_task.py`），其职责、参数与示例见 [`scripts/README.md`](scripts/README.md) 和 [`docs/USER-GUIDE-zh-CN.md`](docs/USER-GUIDE-zh-CN.md) §6。
 
 环境要求：Git 与 Python 3.11+；`PyYAML`、`jsonschema` 可由 `python pks.py init` 自动安装到产品仓库隔离 `.venv`，或手动执行 `python -m pip install -r requirements.txt`。
 
