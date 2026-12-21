@@ -513,5 +513,95 @@ class TestLifecycleLightweight(unittest.TestCase):
         self.assertIn("不", ctx[ctx.index("knowledge/candidates/"):ctx.index("knowledge/candidates/") + 120])
 
 
+class TestActivationRules(unittest.TestCase):
+    """PKS-PRODUCT-DESIGN-001 知识激活规则落地验证（KA-IMPL-001 批次 2）。
+
+    覆盖：固定启动集不变、检索触发/豁免与停止、适用性六项判断、偏离规则、
+    使用证据规则、受管副本三处同步、INDEX 定位一致、search 0 hits 行为。
+    """
+
+    def test_startup_set_unchanged(self):
+        """固定启动集仍不超过 4 文件，激活规则文件不在启动集内（按需加载）。"""
+        ctx = (PRODUCT_ROOT / "core" / "agent-system" / "CONTEXT-POLICY.md").read_text(encoding="utf-8")
+        startup = ctx.split("## 1. 固定启动集")[1].split("## 2.")[0]
+        self.assertIn("不超过 4 个", startup)
+        self.assertIn("CORE-RULES.md", startup)
+        self.assertIn("TASK-ROUTING.md", startup)
+        self.assertNotIn("RETRIEVAL-POLICY", startup)
+        self.assertNotIn("KNOWLEDGE-LIFECYCLE", startup)
+
+    def test_retrieval_policy_has_trigger_rules(self):
+        """检索触发/豁免与停止规则第 5 条已落地。"""
+        r = (PRODUCT_ROOT / "core" / "retrieval" / "RETRIEVAL-POLICY.md").read_text(encoding="utf-8")
+        self.assertIn("知识检索的触发与豁免", r)
+        self.assertIn("可跳过检索", r)
+        self.assertIn("不做无边界反复搜索", r)
+        self.assertIn("知识检索停止", r)
+        self.assertIn("0 hits", r)
+
+    def test_retrieval_policy_has_six_assessment_items(self):
+        """适用性最小六项齐备，且区分知识可信与任务适用。"""
+        r = (PRODUCT_ROOT / "core" / "retrieval" / "RETRIEVAL-POLICY.md").read_text(encoding="utf-8")
+        for item in ("**Scope**", "**Status**", "**Verification**", "**Freshness**", "**Caveats**", "**Evidence**"):
+            self.assertIn(item, r)
+        self.assertIn("两个独立判断", r)
+        self.assertIn("不等于对当前任务无条件适用", r)
+
+    def test_retrieval_policy_has_deviation_rules(self):
+        """偏离规则：证据优先、保留 unknown、不改写 Canonical、修订走 Evolution。"""
+        r = (PRODUCT_ROOT / "core" / "retrieval" / "RETRIEVAL-POLICY.md").read_text(encoding="utf-8")
+        self.assertIn("偏离规则", r)
+        self.assertIn("保留 `unknown`", r)
+        self.assertIn("不自动修改或废弃 Canonical Knowledge", r)
+        self.assertIn("knowledge_evolve.py", r)
+
+    def test_lifecycle_has_usage_evidence_rules(self):
+        """使用证据规则：applied/deviated、不记录命中读取、不改知识三轴、不替代验证。"""
+        k = (PRODUCT_ROOT / "core" / "agent-system" / "KNOWLEDGE-LIFECYCLE.md").read_text(encoding="utf-8")
+        self.assertIn("知识使用与证据", k)
+        self.assertIn("applied", k)
+        self.assertIn("deviated", k)
+        self.assertIn("不要求记录检索命中与读取", k)
+        self.assertIn("不因使用而修改", k)
+        self.assertIn("使用证据不替代知识本身的验证", k)
+        # 既有状态机未改变：Candidate 三态仍在
+        self.assertIn("`proposed` / `promoted` / `rejected`", k)
+
+    def test_managed_copies_in_sync(self):
+        """RETRIEVAL-POLICY / KNOWLEDGE-LIFECYCLE 的 core↔template↔example 逐字节一致。"""
+        import hashlib
+        for rel in ("retrieval/RETRIEVAL-POLICY.md", "agent-system/KNOWLEDGE-LIFECYCLE.md"):
+            digests = set()
+            for base in ("core", "templates/instance", "examples/example-instance"):
+                digests.add(hashlib.sha256((PRODUCT_ROOT / base / rel).read_bytes()).hexdigest())
+            self.assertEqual(len(digests), 1, f"受管副本不一致: {rel}")
+
+    def test_index_positioning_consistent(self):
+        """INDEX.md 定位统一为 User-owned 手工导航；程序化发现以 search 为准。"""
+        guide = (PRODUCT_ROOT / "docs" / "USER-GUIDE-zh-CN.md").read_text(encoding="utf-8")
+        m = re.search(r"^\| `knowledge/INDEX\.md` \|(.*)$", guide, re.M)
+        self.assertIsNotNone(m, "USER-GUIDE 缺少 INDEX.md 所有权行")
+        self.assertIn("User-owned", m.group(1))
+        self.assertNotIn("Generated", m.group(1))
+        r = (PRODUCT_ROOT / "core" / "retrieval" / "RETRIEVAL-POLICY.md").read_text(encoding="utf-8")
+        self.assertIn("knowledge_check.py search", r)
+        self.assertIn("补充导航", r)
+        self.assertIn("不是唯一检索入口", r)
+        k = (PRODUCT_ROOT / "core" / "agent-system" / "KNOWLEDGE-LIFECYCLE.md").read_text(encoding="utf-8")
+        self.assertIn("User-owned 人工导航文件", k)
+
+    def test_search_zero_hit_exit_zero(self):
+        """知识域无命中时 search 正常退出（退出码 0），支持'无命中即停止'规则。"""
+        import shutil
+        import tempfile
+        tmp = Path(tempfile.mkdtemp(prefix="pks-ka-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        (tmp / "knowledge" / "domains").mkdir(parents=True)
+        r = run_script("knowledge_check.py", "search", "--instance", tmp,
+                       "--keyword", "KA-IMPL-不存在关键词")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("0 hits", r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

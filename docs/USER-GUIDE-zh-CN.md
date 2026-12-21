@@ -212,7 +212,7 @@ project-pks/
 | `work/handoffs/` | User-owned | 独立任务交接或 L2 重构续接 | 不复制 BUG / Feature 的完整正文 |
 | `knowledge/domains/` | User-owned | **长期复用的正式知识** | 一个事实一个 Canonical Owner，必须有来源/范围/状态 |
 | `knowledge/candidates/` | User-owned | 暂时不能晋升的候选知识 | `proposed` 不是正式知识，不进入默认启动集 |
-| `knowledge/INDEX.md` | Generated/按规则维护 | 导航 Canonical Knowledge | 不写第二份知识正文 |
+| `knowledge/INDEX.md` | User-owned / 手工维护 | 导航 Canonical Knowledge（程序化发现以 `knowledge_check.py search` 为准） | 不写第二份知识正文 |
 | `state/ACTIVE-BUGS.md` | Generated | 查看活动 BUG 和处置记录索引 | **禁止手工编辑生成区域** |
 | `state/ACTIVE-FEATURES.md` | Generated | 查看活动 Feature 索引 | **禁止手工编辑生成区域** |
 
@@ -771,6 +771,12 @@ python scripts/knowledge_evolve.py `
 ```
 
 不要为了“知识数量增长”而创建 Candidate；知识治理要减少重复调查，而不是增加维护任务。
+
+### 8.6 知识使用与证据
+
+知识被检索命中后，Agent 依据 `retrieval/RETRIEVAL-POLICY.md` §1.2 判断适用性（Scope / Status / Verification / Freshness / Caveats / Evidence 六项）——“知识本身可信”与“知识适用于当前任务”是两个独立判断，`verified` 不等于无条件适用。
+
+只有知识实际影响任务的决策或执行时，才在既有工作记录中留**一行**使用证据（`applied` / `deviated` + KNOW-ID + 一句影响说明或偏离理由）：BUG 写入 `## Knowledge update`，Feature 写入 `## Evidence and knowledge links`，Handoff 写入 `## Related` 表格。检索命中与读取不要求记录；偏离不自动修改知识，确需修订走 §8.5 的演进操作。使用证据不改变 Canonical 的验证状态。
 
 ---
 
