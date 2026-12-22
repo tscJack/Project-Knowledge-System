@@ -549,6 +549,7 @@ def cmd_closeout(args) -> int:
         save_bug(path, fm, body)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     print_zh("Closeout 仅引用知识 ID/路径与结论，不复制正文（KL-T32）。")
+    print_zh("Profile Impact Check：按 CORE-RULES §7 判断本次是否改变 project/PROFILE.yaml 项目级事实；无影响则跳过，不写入、不更新 updated_at。")
     return 0
 
 

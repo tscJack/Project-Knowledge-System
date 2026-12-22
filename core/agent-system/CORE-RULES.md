@@ -65,3 +65,19 @@
 1. 不擅自增加状态、Task Type、角色、知识域或 ID 前缀；发现设计缺口先报告，不自行绕过。
 2. 同一功能只保留一个权威 Schema / 模板 / 规则入口。
 3. 需要偏离设计时先提交偏差请求并暂停受影响实现，不得先写代码再解释。
+
+## 7. 收尾 Profile Impact Check
+
+Feature / BUG 收尾（Knowledge Closeout 之后）执行一次轻量检查：本次任务是否改变了 `project/PROFILE.yaml` 记录的项目级事实。这是收尾判断步骤，不是独立工作流：不重新执行 B1，不重建 Profile，不新增脚本、Schema 或状态。
+
+三种结果与处理：
+
+1. **No Impact**（普通任务最常见）：不修改 PROFILE.yaml，不更新 `meta.updated_at`，不创建额外 Profile 记录，正常完成收尾。
+2. **Impact Detected**：只更新受影响字段——保留其余字段；更新对应 Evidence（kind/path/observed_at 按 `schemas/project-profile.schema.json`）；Status 按证据设置（仅用户明确确认用 `user_confirmed`，真实配置/源码观察用 `observed`，证据不足保持 `unknown`，不把推断写成已确认）；关闭已解决的对应 Unknown（不新增临时疑问）；更新 `meta.updated_at`；用现有 Schema / Checker 验证。禁止整文件重建。
+3. **Uncertain**：保留原值与原有状态，不静默覆盖 `user_confirmed` 内容；必要时按 Schema 更新相应 Unknown 并向用户报告待确认项，不为消除 Unknown 数量而推测补全。
+
+应更新的项目级事实（仅限长期事实）：仓库增减、仓库长期职责变化、`project.shape` 演进、主要语言/框架引入或移除、Build/Test/Lint 命令长期变化、新的项目级能力、全局约束变化、用户确认的用途/生命周期、原有事实被证实错误。分支只在长期跟踪分支语义实际变化且有证据时更新，临时 Feature/修复分支不更新。
+
+不更新（按既有机制记入 Feature / BUG / Knowledge 即可）：普通页面、组件、CRUD 接口、局部字段或样式修改、临时脚本、一次性技术实现。功能新增不等于 Capability 变化：只有形成项目级、长期有效且已有证据的通用能力才更新 `capabilities`。
+
+边界：本检查只判断项目级事实变化；不为记录 Profile 修改创建 Candidate、Feature 或 BUG；Profile 不是开发日志，也不替代 Canonical Knowledge。Quick Change 不强制走完整流程，但实际改变项目级命令、全局框架配置等事实时仍应更新受影响字段。
