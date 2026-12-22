@@ -123,18 +123,88 @@ def ac_rows(body: str) -> list[dict]:
     return rows
 
 
+class AcSetBlocked(ValueError):
+    """ac-set 结构校验失败：返回阻断，不产生部分写盘。"""
+
+
+AC_SECTION = "Acceptance criteria"
+VE_SECTION = "Verification evidence"
+AC_ROW_RE = r"^\|\s*(AC-\d{2,})\s*\|(.*)\|[ \t]*$"
+
+
+def _md_section(body: str, heading: str):
+    """定位 `## <heading>` 章节正文（至下一个 `## ` 或文末）。"""
+    return re.search(rf"^## {re.escape(heading)}[ \t]*\n(.*?)(?=^## |\Z)",
+                     body, re.S | re.M)
+
+
+def _section_ac_hits(section_text: str, ac_id: str):
+    return [m for m in re.finditer(AC_ROW_RE, section_text, re.M)
+            if m.group(1) == ac_id]
+
+
 def set_ac(body: str, ac_id: str, result: str, evidence: str) -> str:
-    def repl(m):
-        cells = [c.strip() for c in m.group(2).split("|")]
-        if m.group(1) != ac_id or len(cells) < 5:
-            return m.group(0)
-        cells[4] = result
-        if len(cells) > 5:
-            cells[5] = evidence.replace("|", "/")
+    """按章节隔离更新 AC 结果与证据（F-08）。
+
+    - Acceptance criteria：只在此章节内更新目标 AC 行的 Result（第 5 列）与 Evidence（第 6 列）；
+    - Verification evidence：只在此章节内更新目标行的 Result（第 4 列）与 Evidence（第 5 列）；
+      该章节缺少目标 AC 时补建一行（Expected 取自 Acceptance criteria 的 Then，
+      无法可靠取得的字段用 —，不虚构执行信息）；
+    - 章节缺失/目标重复/目标行列数异常 → 抛出 AcSetBlocked，不返回部分结果。
+    """
+    ev = evidence.replace("|", "/").replace("\n", " ").strip() or "—"
+    ac_sec = _md_section(body, AC_SECTION)
+    if ac_sec is None:
+        raise AcSetBlocked(f"缺少 `## {AC_SECTION}` 章节，无法定位验收标准。")
+    ve_sec = _md_section(body, VE_SECTION)
+    if ve_sec is None:
+        raise AcSetBlocked(f"缺少 `## {VE_SECTION}` 章节，无法记录验证证据。")
+
+    ac_hits = _section_ac_hits(ac_sec.group(1), ac_id)
+    if not ac_hits:
+        raise AcSetBlocked(f"{ac_id} 不在 Acceptance criteria 中；新增验收项必须走 Scope Change（T23）。")
+    if len(ac_hits) > 1:
+        raise AcSetBlocked(f"Acceptance criteria 中 {ac_id} 出现 {len(ac_hits)} 次（重复行），拒绝部分更新。")
+    ac_row = ac_hits[0]
+    ac_cells = [c.strip() for c in ac_row.group(2).split("|")]
+    if len(ac_cells) != 6:
+        raise AcSetBlocked(
+            f"Acceptance criteria 的 {ac_id} 行应为 7 列（AC ID + 6 字段），实际 {len(ac_cells) + 1} 列。")
+    then_value = ac_cells[2] or "—"
+    ac_cells[4] = result
+    ac_cells[5] = ev
+    new_ac_row = f"| {ac_id} | " + " | ".join(ac_cells) + " |"
+    new_ac_sec = ac_sec.group(1)[:ac_row.start()] + new_ac_row + ac_sec.group(1)[ac_row.end():]
+
+    ve_hits = _section_ac_hits(ve_sec.group(1), ac_id)
+    if len(ve_hits) > 1:
+        raise AcSetBlocked(f"Verification evidence 中 {ac_id} 出现 {len(ve_hits)} 次（重复行），拒绝部分更新。")
+    if ve_hits:
+        ve_row = ve_hits[0]
+        ve_cells = [c.strip() for c in ve_row.group(2).split("|")]
+        if len(ve_cells) != 6:
+            raise AcSetBlocked(
+                f"Verification evidence 的 {ac_id} 行应为 7 列（AC ID + 6 字段），实际 {len(ve_cells) + 1} 列。")
+        ve_cells[3] = result
+        ve_cells[4] = ev
+        new_ve_row = f"| {ac_id} | " + " | ".join(ve_cells) + " |"
+        new_ve_sec = ve_sec.group(1)[:ve_row.start()] + new_ve_row + ve_sec.group(1)[ve_row.end():]
+    else:
+        new_ve_row = f"| {ac_id} | — | {then_value} | — | {result} | {ev} | — |"
+        sec_text = ve_sec.group(1)
+        rows = list(re.finditer(r"^\|.*AC-\d+.*\|[ \t]*$", sec_text, re.M))
+        if rows:
+            pos = rows[-1].end()
         else:
-            cells.append(evidence.replace("|", "/"))
-        return f"| {ac_id} | " + " | ".join(cells[:6]) + " |"
-    return re.sub(r"^\|\s*(AC-\d{2,})\s*\|(.*)\|\s*$", repl, body, flags=re.M)
+            sep = re.search(r"^\|[\-: |]+\|[ \t]*$", sec_text, re.M)
+            pos = sep.end() if sep else len(sec_text.rstrip("\n"))
+        new_ve_sec = sec_text[:pos] + "\n" + new_ve_row + sec_text[pos:]
+
+    edits = [(ac_sec.start(1), ac_sec.end(1), new_ac_sec),
+             (ve_sec.start(1), ve_sec.end(1), new_ve_sec)]
+    for s, e, new in sorted(edits, key=lambda x: x[0], reverse=True):
+        body = body[:s] + new + body[e:]
+    return body
 
 
 def has_cycle(tasks: list[dict]) -> list[str]:
@@ -441,13 +511,14 @@ def cmd_ac_set(args) -> int:
     if args.result not in ("Passed", "Failed", "Not Run", "Blocked"):
         print_zh("[错误] result 仅允许 Passed/Failed/Not Run/Blocked")
         return EXIT_ERROR
-    if not re.search(rf"^\|\s*{re.escape(args.ac_id)}\s*\|", body, re.M):
-        print_zh(f"[阻断] {args.ac_id} 不存在；新增验收项必须走 Scope Change（T23）。")
-        return EXIT_BLOCKED
     if not args.evidence and args.result == "Passed":
         print_zh("[阻断] AC Passed 必须提供真实证据（--evidence）。")
         return EXIT_BLOCKED
-    body = set_ac(body, args.ac_id, args.result, args.evidence or "—")
+    try:
+        body = set_ac(body, args.ac_id, args.result, args.evidence or "—")
+    except AcSetBlocked as e:
+        print_zh(f"[阻断] {e}")
+        return EXIT_BLOCKED
     fm["updated_at"] = today()
     save_md(feat_dir / "FEATURE.md", fm, body)
     print_zh(f"[OK] {args.ac_id} Result={args.result}")
