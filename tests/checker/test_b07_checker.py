@@ -474,5 +474,53 @@ class TestInfraAndRecovery(B07TestBase):
             self.assertNotIn(forbidden, text.lower())
 
 
+class TestCheckerRunAllStateIsolation(B07TestBase):
+    """PKS-WORKFLOW-WRITE-BOUNDARY-001：run_all 同进程 fast/full 状态隔离。"""
+
+    def setUp(self):
+        super().setUp()
+        self.with_b1()
+
+    def _collect(self, fast=False, only=None):
+        import contextlib
+        import io
+        import pks_check
+        col = pks_check.Collector()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            pks_check.run_all(self.instance, col, fast=fast, only=only)
+        return col
+
+    def test_fast_does_not_mutate_global_order_or_caller_only(self):
+        import pks_check
+        original_order = list(pks_check.CHECK_ORDER)
+        full_before = self._collect(fast=False)
+        # 场景 A：fast → full（同进程）
+        fast1 = self._collect(fast=True)
+        self.assertEqual(pks_check.CHECK_ORDER, original_order,
+                         "fast 修改了全局 CHECK_ORDER")
+        self.assertTrue(any("fast 模式跳过" in r[2] for r in fast1.rows))
+        full_after = self._collect(fast=False)
+        self.assertEqual(full_after.rows, full_before.rows,
+                         "fast 之后的 full 与独立 full 不一致")
+        # 场景 B/C：full → fast，重复 fast 一致
+        fast2 = self._collect(fast=True)
+        self.assertEqual(fast2.rows, fast1.rows)
+        self.assertEqual(pks_check.CHECK_ORDER, original_order)
+        # 场景 D：only 列表不被修改；后续 full 仍完整
+        my_only = ["config", "profile"]
+        snapshot = list(my_only)
+        only_fast = self._collect(fast=True, only=my_only)
+        only_full = self._collect(fast=False, only=my_only)
+        self.assertEqual(my_only, snapshot, "调用方 only 列表被修改")
+        self.assertEqual(pks_check.CHECK_ORDER, original_order)
+        self.assertEqual(only_fast.rows, only_full.rows)
+        self.assertTrue(only_full.rows)
+        full_final = self._collect(fast=False)
+        self.assertEqual(full_final.rows, full_before.rows,
+                         "带 only 执行后 full 检查不再完整")
+        self.assertEqual(pks_check.CHECK_ORDER, original_order)
+
+
 if __name__ == "__main__":
     unittest.main()

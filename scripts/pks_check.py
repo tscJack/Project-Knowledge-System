@@ -618,7 +618,9 @@ IMPLEMENTATIONS = {
 
 
 def run_all(instance: Path, col: Collector, fast: bool = False, only: list | None = None):
-    names = only or CHECK_ORDER
+    # 每次执行使用独立的本次检查项集合：不修改模块级 CHECK_ORDER，
+    # 也不修改调用方传入的 only 列表（--fast 过滤只作用于本次执行）。
+    names = list(only) if only else list(CHECK_ORDER)
     if fast and not only:
         for name in [n for n, _ in FAST_SKIPPED]:
             if name in names:

@@ -631,24 +631,33 @@ def cmd_contract(args) -> int:
     if not feat_dir:
         return EXIT_BLOCKED
     fm, body = load_feature(feat_dir)
+    line = f"| {args.api_id} | {args.status} | Contract 共享约定（{args.note or '见 api-contracts/'}） |"
+    # API Contract 定向更新：只在 API 接口约定章节内定位/替换目标行，
+    # 禁止全文件范围替换（避免误改其他章节或其它 Contract 中同 ID 内容）。
+    api_heading_re = re.compile(
+        r"^## (?:API 接口约定|API contracts)[^\n]*$", re.M)
+    headings = list(api_heading_re.finditer(body))
+    api_sec = _md_section_loose(body, *API_SECTIONS)
+    if api_sec is None or len(headings) != 1:
+        print_zh("[阻断] API 接口约定章节缺失或不唯一，无法定向更新 Contract；未修改 Feature。")
+        return EXIT_BLOCKED
+    sec_text = api_sec.group(1)
+    target_re = re.compile(rf"^\|\s*{re.escape(args.api_id)}\s*\|.*$", re.M)
+    hits = list(target_re.finditer(sec_text))
+    if len(hits) > 1:
+        print_zh(f"[阻断] API 接口约定章节中目标 Contract {args.api_id} 匹配不唯一"
+                 f"（{len(hits)} 条），未修改 Feature。")
+        return EXIT_BLOCKED
+    if len(hits) == 1:
+        hit = hits[0]
+        new_sec = sec_text[:hit.start()] + line + sec_text[hit.end():]
+        body = body[:api_sec.start(1)] + new_sec + body[api_sec.end(1):]
+    else:
+        # 新声明 Contract（既有语义：目标行尚不存在时在章节内追加一行）
+        body = body[:api_sec.end()] + line + "\n" + body[api_sec.end():]
     api_ids = set(fm.get("api_ids") or [])
     api_ids.add(args.api_id)
     fm["api_ids"] = sorted(api_ids)
-    line = f"| {args.api_id} | {args.status} | Contract 共享约定（{args.note or '见 api-contracts/'}） |"
-    api_sec = _md_section_loose(body, *API_SECTIONS)
-    if api_sec:
-        if f"| {args.api_id} |" in api_sec.group(1):
-            body = re.sub(rf"^\|\s*{re.escape(args.api_id)}\s*\|.*$", line, body, count=1, flags=re.M)
-        else:
-            body = body[:api_sec.end()] + line + "\n" + body[api_sec.end():]
-    else:
-        planning = re.search(r"^## (?:计划与依赖|Planning and dependencies)[ \t]*$", body, re.M)
-        section = (f"## API 接口约定（仅存在共享接口约定时）\n\n"
-                   f"| API ID | 状态 | 说明 |\n|---|---|---|\n{line}\n\n")
-        if planning:
-            body = body[:planning.start()] + section + body[planning.start():]
-        else:
-            body = body.rstrip() + "\n\n" + section
     fm["updated_at"] = today()
     save_md(feat_dir / "FEATURE.md", fm, body)
     print_zh(f"[OK] Contract {args.api_id} → {args.status}")
@@ -817,6 +826,74 @@ def verify_gate_problems(instance: Path, feat_dir: Path, fm: dict, body: str, ar
 
 # ---------- scope-change ----------
 
+def _scope_add_ac(body: str, spec: str) -> tuple[str, str]:
+    """校验并定位插入新 AC（返回 (new_body, ac_id)）；任何失败抛 ValueError，不返回部分结果。"""
+    ac_id, sep, rest = spec.partition("|")
+    ac_id = ac_id.strip()
+    if not sep or not re.fullmatch(r"AC-\d{2,}", ac_id):
+        raise ValueError("--add-ac 格式非法：应为 AC-##|前置条件|操作条件|预期结果|是否必需")
+    cells = [c.strip() for c in rest.split("|")]
+    if len(cells) < 4 or any(not c for c in cells[:4]):
+        raise ValueError("--add-ac 缺少必要字段（前置条件/操作条件/预期结果/是否必需）")
+    mandatory = cells[3]
+    row = f"| {ac_id} | {cells[0]} | {cells[1]} | {cells[2]} | {mandatory} | Not Run | — |"
+
+    # 章节必须存在且唯一（中英文标题合计恰好 1 个）
+    heading_matches = list(re.finditer(
+        r"^## (?:验收标准|Acceptance criteria)[ \t]*$", body, re.M))
+    sec = _md_section(body, *AC_SECTIONS)
+    if sec is None or len(heading_matches) != 1:
+        raise ValueError("验收标准（Acceptance criteria）章节缺失或不唯一，无法定位目标表格")
+    sec_text = sec.group(1)
+    lines = sec_text.splitlines(keepends=True)
+    header_idx = None
+    for i, ln in enumerate(lines):
+        s = ln.strip()
+        if not s.startswith("|"):
+            continue
+        cells_h = [c.strip() for c in s.strip("|").split("|")]
+        if cells_h and (cells_h[0] == "验收项编号" or cells_h[0].upper() == "AC ID"):
+            if len(cells_h) != 7:
+                raise ValueError(f"验收标准表头应为 7 列，实际 {len(cells_h)} 列")
+            header_idx = i
+            break
+    if header_idx is None:
+        raise ValueError("验收标准缺少可识别的表头行（验收项编号 / AC ID）")
+    sep_idx = header_idx + 1
+    while sep_idx < len(lines) and not lines[sep_idx].strip():
+        sep_idx += 1
+    if sep_idx >= len(lines) or not re.fullmatch(r"\|[\-: |]+\|\s*", lines[sep_idx].strip()):
+        raise ValueError("验收标准缺少合法表格分隔行")
+    row_indices = []
+    existing_ids = []
+    for i, ln in enumerate(lines):
+        s = ln.strip()
+        if not s.startswith("|"):
+            continue
+        m = re.match(r"^\|\s*(AC-[A-Za-z0-9-]+)\s*\|", s)
+        if not m:
+            continue
+        cells_r = [c.strip() for c in s.strip("|").split("|")]
+        if len(cells_r) != 7:
+            raise ValueError(f"验收标准表格行 {m.group(1)} 列数异常（应为 7 列）")
+        existing_ids.append(m.group(1))
+        row_indices.append(i)
+    if ac_id in existing_ids:
+        raise ValueError(f"AC ID {ac_id} 已存在，拒绝重复插入")
+    if len(existing_ids) != len(set(existing_ids)):
+        raise ValueError("验收标准表格存在重复 AC ID，无法可靠插入")
+    # 定位插入位置：最后一条 AC 行之后；无 AC 行则分隔行之后
+    insert_line_idx = (row_indices[-1] + 1) if row_indices else (sep_idx + 1)
+    pos_in_sec = sum(len(l) for l in lines[:insert_line_idx])
+    if pos_in_sec > 0 and pos_in_sec <= len(sec_text) and not sec_text[:pos_in_sec].endswith("\n"):
+        row_prefix = "\n"
+    else:
+        row_prefix = ""
+    new_sec = sec_text[:pos_in_sec] + row_prefix + row + "\n" + sec_text[pos_in_sec:]
+    new_body = body[:sec.start(1)] + new_sec + body[sec.end(1):]
+    return new_body, ac_id
+
+
 def cmd_scope_change(args) -> int:
     instance = Path(args.instance).resolve()
     feat_dir = find_feature(instance, args.feature_id)
@@ -829,25 +906,21 @@ def cmd_scope_change(args) -> int:
     if fm.get("lifecycle_status") in ("archived", "cancelled"):
         print_zh("[阻断] 已归档/取消的 Feature 不可静默改范围：发布后新增需求走新 Feature（T27）。")
         return EXIT_BLOCKED
+    # 先完成新 AC 的全部校验与插入准备；失败时不修改体、版本或变更记录
+    new_body = body
+    added_ac_id = None
+    if args.add_ac:
+        try:
+            new_body, added_ac_id = _scope_add_ac(body, args.add_ac)
+        except ValueError as e:
+            print_zh(f"[阻断] {e}；未修改 Feature。")
+            return EXIT_BLOCKED
     major, minor = str(fm.get("spec_version", "1.0")).split(".")
     fm["spec_version"] = f"{major}.{int(minor) + 1}"
-    if args.add_ac:
-        ac_id, _, rest = args.add_ac.partition("|")
-        cells = [c.strip() for c in rest.split("|")]
-        while len(cells) < 4:
-            cells.append("待确认")
-        mandatory = cells[3] if len(cells) > 3 else "Yes"
-        row = f"| {ac_id} | {cells[0]} | {cells[1]} | {cells[2]} | {mandatory} | Not Run | — |"
-        sec = _md_section(body, *AC_SECTIONS)
-        last_row = list(re.finditer(r"^\|.*AC-\d+.*\|$", sec.group(1), re.M))[-1] if sec and \
-            list(re.finditer(r"^\|.*AC-\d+.*\|$", sec.group(1), re.M)) else None
-        if last_row:
-            pos = sec.start(1) + last_row.end()
-            body = body[:pos] + "\n" + row + body[pos:]
-    body = append_cl(body, f"Scope Change v{fm['spec_version']}：{args.impact}" +
-                     (f"；新增 {args.add_ac.split('|')[0]}" if args.add_ac else ""))
+    new_body = append_cl(new_body, f"Scope Change v{fm['spec_version']}：{args.impact}" +
+                         (f"；新增 {added_ac_id}" if added_ac_id else ""))
     fm["updated_at"] = today()
-    save_md(feat_dir / "FEATURE.md", fm, body)
+    save_md(feat_dir / "FEATURE.md", fm, new_body)
     print_zh(f"[OK] {args.feature_id} spec_version → {fm['spec_version']}（影响分析已记录，重新确认已记录）")
     return 0
 

@@ -767,6 +767,184 @@ class TestAcSetTableScope(B06TestBase):
                 self.assertEqual(self._text(), text, f"{name}: 发生部分写入")
 
 
+class TestScopeChangeWriteBoundary(B06TestBase):
+    """PKS-WORKFLOW-WRITE-BOUNDARY-001：Scope Change 新增 AC 的写入边界。"""
+
+    def setUp(self):
+        super().setUp()
+        self.fid, self.fdir = self.create_feature(slug="scope-boundary",
+                                                   title="Scope Change 写入边界")
+        self.path = self.fdir / "FEATURE.md"
+
+    def _text(self):
+        return self.path.read_text(encoding="utf-8")
+
+    def _scope(self, *extra):
+        return run_script("feature_workflow.py", "scope-change", "--instance",
+                          self.instance, "--feature-id", self.fid,
+                          "--impact", "调整范围", "--reconfirm", *extra)
+
+    def test_a_normal_add_ac_consistent(self):
+        before = self._text()
+        ve_before = before.split("## 验证记录", 1)[1].split("## ", 1)[0]
+        r = self._scope("--add-ac", "AC-02|用户已登录|访问目标页面|显示对应内容|Yes")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        after = self._text()
+        self.assertEqual(after.count("| AC-02 |"), 1)
+        self.assertIn("| AC-02 | 用户已登录 | 访问目标页面 | 显示对应内容 | Yes | Not Run | — |",
+                      after)
+        # Verification evidence 等其他表格不被改写
+        ve_after = after.split("## 验证记录", 1)[1].split("## ", 1)[0]
+        self.assertEqual(ve_after, ve_before)
+        # Spec Version 增加一次，Change Log 增加且有新增 AC 记录
+        import yaml
+        fm = yaml.safe_load(re.match(r"^---\s*\n(.*?)\n---\s*\n", after, re.S).group(1))
+        self.assertEqual(str(fm["spec_version"]), "0.2")
+        self.assertEqual(after.count("Scope Change v0.2"), 1)
+        self.assertIn("新增 AC-02", after)
+        # AC-01 保持原样
+        self.assertIn("| AC-01 | 前置条件 | 操作条件 | 预期结果 | Yes | Not Run | — |", after)
+
+    def test_b_invalid_add_ac_and_bad_table_no_write(self):
+        base = self._text()
+        cases = {
+            "bad_id": "not-an-ac|a|b|c|Yes",
+            "missing_fields": "AC-02|only",
+            "empty_mandatory": "AC-02|a|b|c|",
+            "no_pipe": "AC-02",
+        }
+        for name, spec in cases.items():
+            with self.subTest(case=name):
+                self.path.write_text(base, encoding="utf-8", newline="\n")
+                r = self._scope("--add-ac", spec)
+                self.assertEqual(r.returncode, 4, f"{name}: {r.stdout}{r.stderr}")
+                self.assertIn("[阻断]", r.stdout)
+                self.assertEqual(self._text(), base), f"{name}: 部分写入"
+        # 缺少 Acceptance Criteria 章节
+        no_acc = re.sub(r"^## 验收标准\n.*?(?=^## )", "", base, count=1, flags=re.S | re.M)
+        self.path.write_text(no_acc, encoding="utf-8", newline="\n")
+        r = self._scope("--add-ac", "AC-02|a|b|c|Yes")
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertEqual(self._text(), no_acc)
+        self.assertNotIn("Scope Change v0.2", self._text())
+        # 表头列结构异常
+        bad_header = base.replace(
+            "| 验收项编号 | 前置条件 | 操作条件 | 预期结果 | 是否必需 | 验收结果 | 验收证据 |",
+            "| 验收项编号 | 前置条件 |", 1)
+        self.path.write_text(bad_header, encoding="utf-8", newline="\n")
+        r = self._scope("--add-ac", "AC-02|a|b|c|Yes")
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertEqual(self._text(), bad_header)
+
+    def test_c_duplicate_id_or_ambiguous_table_blocked(self):
+        base = self._text()
+        # AC ID 已存在
+        r = self._scope("--add-ac", "AC-01|重复|重复|重复|Yes")
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertEqual(self._text(), base)
+        # 历史表格存在重复 AC ID
+        dup_row = "| AC-01 | 前置条件 | 操作条件 | 预期结果 | Yes | Not Run | — |"
+        dup_table = base.replace(dup_row, dup_row + "\n" + dup_row, 1)
+        self.path.write_text(dup_table, encoding="utf-8", newline="\n")
+        r2 = self._scope("--add-ac", "AC-02|a|b|c|Yes")
+        self.assertEqual(r2.returncode, 4, r2.stdout + r2.stderr)
+        self.assertEqual(self._text(), dup_table)
+        # 验收标准章节不唯一（标题重复）
+        sec_dup = base.replace("## 用户体验与交互行为（仅 UI 变化时）",
+                               "## 验收标准\n\n## 用户体验与交互行为（仅 UI 变化时）", 1)
+        self.path.write_text(sec_dup, encoding="utf-8", newline="\n")
+        r3 = self._scope("--add-ac", "AC-02|a|b|c|Yes")
+        self.assertEqual(r3.returncode, 4, r3.stdout + r3.stderr)
+        self.assertEqual(self._text(), sec_dup)
+
+    def test_d_no_add_ac_no_placeholder(self):
+        base = self._text()
+        r = self._scope()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        after = self._text()
+        self.assertNotIn("AC-02", after)
+        self.assertNotIn("待确认 | Not Run", after)
+        import yaml
+        fm = yaml.safe_load(re.match(r"^---\s*\n(.*?)\n---\s*\n", after, re.S).group(1))
+        self.assertEqual(str(fm["spec_version"]), "0.2")
+        self.assertIn("Scope Change v0.2", after)
+        self.assertNotIn("新增 AC", after)
+        self.assertEqual(after.split("## 验收标准", 1)[1].split("## ", 1)[0],
+                         base.split("## 验收标准", 1)[1].split("## ", 1)[0])
+
+
+class TestContractWriteBoundary(B06TestBase):
+    """PKS-WORKFLOW-WRITE-BOUNDARY-001：API Contract 定向更新边界。"""
+
+    def setUp(self):
+        super().setUp()
+        self.fid, self.fdir = self.create_feature(slug="contract-boundary",
+                                                   title="Contract 定向更新边界")
+        self.path = self.fdir / "FEATURE.md"
+
+    def _text(self):
+        return self.path.read_text(encoding="utf-8")
+
+    def _contract(self, *extra):
+        return run_script("feature_workflow.py", "contract", "--instance",
+                          self.instance, "--feature-id", self.fid,
+                          "--api-id", "API-DEMO-001", *extra)
+
+    def test_e_scoped_update_other_same_id_untouched(self):
+        base = self._text()
+        decoy_sec = ("## 前置说明\n\n"
+                     "| API-DEMO-001 | 其他区域同 ID 不应修改 |\n\n"
+                     "## API 接口约定（仅存在共享接口约定时）")
+        base = base.replace("## API 接口约定（仅存在共享接口约定时）", decoy_sec, 1)
+        self.path.write_text(base, encoding="utf-8", newline="\n")
+        # 首次声明（章节内追加新行）
+        r1 = self._contract("--status", "pending", "--note", "初版")
+        self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+        t1 = self._text()
+        self.assertIn("| API-DEMO-001 | 其他区域同 ID 不应修改 |", t1)
+        api_sec = t1.split("## API 接口约定", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("| API-DEMO-001 | pending | Contract 共享约定（初版） |", api_sec)
+        # 再次更新为 confirmed：仅 API 接口约定章节内目标行修改，其他区域同 ID 不变
+        r2 = self._contract("--status", "confirmed", "--note", "新说明")
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        t2 = self._text()
+        self.assertIn("| API-DEMO-001 | 其他区域同 ID 不应修改 |", t2)
+        api_sec2 = t2.split("## API 接口约定", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("| API-DEMO-001 | confirmed | Contract 共享约定（新说明） |", api_sec2)
+        self.assertNotIn("| API-DEMO-001 | pending |", api_sec2)
+        self.assertEqual(api_sec2.count("| API-DEMO-001 |"), 1)
+        self.assertIn("api_ids:\n- API-DEMO-001", t2)
+
+    def test_f_missing_or_ambiguous_target_no_write(self):
+        base = self._text()
+        # 目标章节缺失 → 安全失败，不自动创建章节，不改 api_ids/updated_at
+        no_api = re.sub(r"^## API 接口约定[^\n]*\n.*?(?=^## )", "", base,
+                        count=1, flags=re.S | re.M)
+        self.assertNotIn("## API 接口约定", no_api)
+        self.path.write_text(no_api, encoding="utf-8", newline="\n")
+        r = self._contract("--status", "confirmed")
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertEqual(self._text(), no_api)
+        # 章节不唯一 → 安全失败，文件不变
+        dup_sec = base.replace("## 计划与依赖",
+                               "## API 接口约定（重复）\n\n## 计划与依赖", 1)
+        self.path.write_text(dup_sec, encoding="utf-8", newline="\n")
+        r2 = self._contract("--status", "confirmed")
+        self.assertEqual(r2.returncode, 4, r2.stdout + r2.stderr)
+        self.assertEqual(self._text(), dup_sec)
+        # 章节内目标 Contract 行不唯一 → 安全失败，文件不变
+        self.path.write_text(base, encoding="utf-8", newline="\n")
+        r3 = self._contract("--status", "pending", "--note", "初版")
+        self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
+        with_row = self._text()
+        row = "| API-DEMO-001 | pending | Contract 共享约定（初版） |"
+        dup_row = with_row.replace(row, row + "\n" + row, 1)
+        self.path.write_text(dup_row, encoding="utf-8", newline="\n")
+        r4 = self._contract("--status", "confirmed")
+        self.assertEqual(r4.returncode, 4, r4.stdout + r4.stderr)
+        self.assertEqual(self._text(), dup_row)
+
+
 class TestSharedRules(unittest.TestCase):
     """FEAT-T35/T36：DeepSeek/GLM 共用同一机器协议（静态约束）。"""
 

@@ -94,6 +94,61 @@ def fact(value, status: str, evidence: list) -> dict:
     return {"value": value, "status": status, "evidence": evidence}
 
 
+# ---- 合并辅助（PKS-PROFILE-MERGE-ACCURACY-001：字段级增量合并）----
+
+PROTECTED_FACT_STATUSES = {"user_confirmed", "verified"}
+_EMPTY_VALUES = (None, [], "", "unknown")
+
+
+def _evidence_key(e: dict) -> tuple:
+    """证据同一性：同源证据（kind/repository_id/path/locator/note）不因重复 B1 无限追加；
+    observed_at 不参与同一性（同源不同日期保留首次观察，不重复）。"""
+    return (e.get("kind"), e.get("repository_id"), e.get("path"),
+            e.get("locator"), e.get("note"))
+
+
+def _merge_evidence(dst: list, src) -> bool:
+    """按证据同一性把 src 增量合并进 dst；返回是否发生新增。"""
+    changed = False
+    seen = {_evidence_key(e) for e in (dst or []) if isinstance(e, dict)}
+    for e in (src or []):
+        if not isinstance(e, dict):
+            continue
+        k = _evidence_key(e)
+        if k not in seen:
+            dst.append(dict(e))
+            seen.add(k)
+            changed = True
+    return changed
+
+
+def _meaningful_fact(f: dict) -> bool:
+    return isinstance(f, dict) and f.get("value") not in _EMPTY_VALUES \
+        and f.get("status") != "unknown"
+
+
+def _merge_fact(path: str, old: dict, new: dict, skipped: list[str]) -> bool:
+    """字段级 fact 合并（用户确认事实优先）：
+    - user_confirmed / verified：保留既有事实；新观察值不同 → 报告冲突，不覆盖；
+    - observed / inferred / pending：新值有效时按字段语义更新并合并证据；
+    - unknown：有有效新证据时补充观察事实；
+    - 新值无效（None/unknown/空）：静默保留旧值，不记录假冲突。"""
+    if not _meaningful_fact(new):
+        return False
+    if old.get("status") in PROTECTED_FACT_STATUSES:
+        if old.get("value") != new.get("value"):
+            skipped.append(
+                f"{path}（保留 {old.get('status')} 值；新值「{new.get('value')}」待确认）")
+        return False
+    changed = _merge_evidence(old.setdefault("evidence", []),
+                              new.get("evidence") or [])
+    if old.get("value") != new.get("value"):
+        old["value"] = new.get("value")
+        old["status"] = new.get("status") or old.get("status")
+        changed = True
+    return changed
+
+
 def scan_repo_root(repo: Path) -> dict:
     """§6.3.1：仅列仓库根目录一层；不递归、不进入排除目录、凭据文件只记录存在。"""
     entries, build_hits, agent_hits, ci_files, sensitive = [], [], [], [], []
@@ -482,47 +537,367 @@ def build_profile(args, config: dict, repo_data: list[dict]) -> tuple[dict, list
     return profile, errs
 
 
-def merge_profile(existing: dict, fresh: dict) -> tuple[dict, list[str]]:
-    """B1-08.6/7：Profile 已存在时只填充缺失字段，保留既有用户内容，冲突保留旧值。"""
+def merge_profile(existing: dict, fresh: dict,
+                  allow_shape_update: bool = True) -> tuple[dict, list[str]]:
+    """B1-08.6/7：Profile 已存在时按字段语义增量合并（PKS-PROFILE-MERGE-ACCURACY-001）。
+
+    字段级规则（不做统一 extend 或全量覆盖）：
+    - 保护优先级：user_confirmed / verified 事实不覆盖；新观察值不同只报告冲突；
+    - topology.repositories：按稳定 repository_id 增量补充，不重复、不删除
+      （仓库移除必须走正式 Reconfigure 移除操作；仓库暂不可解析 ≠ 已删除）；
+    - project.shape：由仓库拓扑观察得到——user_confirmed 不覆盖（冲突报告）；
+      observed/unknown 按当前有效拓扑更新；allow_shape_update=False 时跳过
+      （避免把暂时不可解析的仓库误判为已删除）；
+    - technology.languages / frameworks：按 name + scope.repository_id 增量去重；
+    - commands：按命令定义来源身份 (repository_id, purpose, evidence.path,
+      evidence.locator) 合并——同源命令变化更新原记录（保留 id，不残留旧 declared
+      重复记录）；本次可靠扫描结果可收敛同源历史 declared 重复记录为唯一有效定义
+      （扫描歧义/缺身份信息时不清理并报告）；同用途不同来源并存；缺来源的历史记录
+      保守保留并报告；user_confirmed 命令不被扫描覆盖（冲突时整身份保守保留）；
+    - capabilities：按能力名增量补充，Evidence / Scope 去重合并；
+    - evidence：按 (kind, repository_id, path, locator, note) 同一性去重，
+      同源不同日期保留首次观察，不因重复 Reconfigure 无限追加；
+    - unknowns：只新增未覆盖的 field，不自动 resolve、不删除、不凭文件名推断；
+    - 幂等：Profile 内容无实际变化时不更新 meta.updated_at。
+
+    返回 (合并后的 Profile, 冲突与说明列表)。
+    """
     skipped: list[str] = []
+    changed = False
 
-    def fill(dst: dict, src: dict, path: str = ""):
-        for k, v in src.items():
-            if k not in dst:
-                dst[k] = v
-            elif isinstance(dst[k], dict) and isinstance(v, dict):
-                fill(dst[k], v, f"{path}{k}.")
-            elif dst[k] in (None, [], "", "unknown"):
-                if v not in (None, [], "", "unknown"):
-                    dst[k] = v
-            elif dst[k] != v:
-                skipped.append(f"{path}{k}（保留旧值，新值待确认）")
+    # ---- project.*（id/name/purpose/lifecycle/shape）----
+    proj_old = existing.setdefault("project", {})
+    proj_new = fresh.get("project") or {}
+    for key in ("name", "purpose", "lifecycle"):
+        new_fact = proj_new.get(key)
+        if isinstance(new_fact, dict) and isinstance(proj_old.get(key), dict):
+            if _merge_fact(f"project.{key}", proj_old[key], new_fact, skipped):
+                changed = True
+    if proj_new.get("id") and proj_old.get("id") and proj_new["id"] != proj_old["id"]:
+        skipped.append(f"project.id（保留 {proj_old['id']}；稳定标识不自动改写）")
+    shape_old = proj_old.setdefault(
+        "shape", {"value": None, "status": "unknown", "evidence": []})
+    shape_new = proj_new.get("shape") or {}
+    shape_val = shape_new.get("value")
+    if not allow_shape_update:
+        if shape_val not in _EMPTY_VALUES and shape_val != shape_old.get("value") \
+                and shape_old.get("status") != "user_confirmed":
+            skipped.append(
+                f"project.shape（有仓库暂不可解析，跳过形状更新：{shape_val}）")
+    elif shape_old.get("status") == "user_confirmed":
+        if shape_val not in _EMPTY_VALUES and shape_val != shape_old.get("value"):
+            skipped.append(
+                f"project.shape（保留 user_confirmed 值；新观察值「{shape_val}」待确认）")
+    elif shape_val not in _EMPTY_VALUES:
+        if _merge_evidence(shape_old.setdefault("evidence", []),
+                           shape_new.get("evidence") or []):
+            changed = True
+        if shape_old.get("value") != shape_val:
+            shape_old["value"] = shape_val
+            shape_old["status"] = shape_new.get("status") or "observed"
+            changed = True
 
-    fill(existing, fresh)
-    # B09 增量增强：topology.repositories 按 id 增量补充（--reconfigure 新增仓库）。
-    # 只追加缺失 id，不修改 / 删除既有条目；重复执行幂等。
-    try:
-        existing_repos = existing.setdefault("topology", {}).setdefault(
-            "repositories", [])
-        existing_ids = {r.get("id") for r in existing_repos if isinstance(r, dict)}
-        added = [r for r in ((fresh.get("topology") or {}).get("repositories") or [])
-                 if isinstance(r, dict) and r.get("id")
-                 and r.get("id") not in existing_ids]
-        if added:
-            existing_repos.extend(added)
-            skipped.append(f"topology.repositories 新增 {len(added)} 个仓库条目")
+    # ---- topology.repositories：按 id 增量补充；不推断删除 ----
+    repos_old = existing.setdefault("topology", {}).setdefault("repositories", [])
+    fresh_by_id: dict = {}
+    added = 0
+    for r in ((fresh.get("topology") or {}).get("repositories") or []):
+        if not isinstance(r, dict) or not r.get("id"):
+            continue
+        fresh_by_id[r["id"]] = r
+        if not any(isinstance(x, dict) and x.get("id") == r["id"] for x in repos_old):
+            repos_old.append(r)
+            added += 1
+    if added:
+        skipped.append(f"topology.repositories 新增 {added} 个仓库条目")
+        changed = True
+    for r in repos_old:
+        if not isinstance(r, dict):
+            continue
+        fr = fresh_by_id.get(r.get("id"))
+        if fr is None:
+            continue  # 本次未扫描到（暂不可解析等）→ 保留原条目，不推断删除
         # 实际检出分支是观测值：按当前 Git 检出状态更新（不锁定分支，不伪造）
-        fresh_by_id = {r.get("id"): r for r in
-                       ((fresh.get("topology") or {}).get("repositories") or [])
-                       if isinstance(r, dict) and r.get("id")}
-        for r in existing_repos:
-            if isinstance(r, dict) and r.get("id") in fresh_by_id:
-                observed = fresh_by_id[r["id"]].get("branch")
-                if observed and r.get("branch") != observed:
-                    r["branch"] = observed
-    except Exception:  # noqa: BLE001
-        pass
-    existing.setdefault("meta", {})["updated_at"] = today()
+        if fr.get("branch") and r.get("branch") != fr.get("branch"):
+            r["branch"] = fr["branch"]
+            changed = True
+        if r.get("structure") in (None, "unknown") \
+                and fr.get("structure") not in (None, "unknown"):
+            r["structure"] = fr["structure"]
+            changed = True
+
+    # ---- technology.languages / frameworks：name + scope.repository_id 去重 ----
+    tech_old = existing.setdefault("technology", {})
+    tech_new = fresh.get("technology") or {}
+
+    def tech_key(e: dict):
+        return (e.get("name"), (e.get("scope") or {}).get("repository_id"))
+
+    for key in ("languages", "frameworks"):
+        old_list = tech_old.setdefault(key, [])
+        by_key = {tech_key(e): e for e in old_list if isinstance(e, dict)}
+        for e in (tech_new.get(key) or []):
+            if not isinstance(e, dict) or not e.get("name"):
+                continue
+            k = tech_key(e)
+            hit = by_key.get(k)
+            if hit is None:
+                old_list.append(e)
+                by_key[k] = e
+                changed = True
+                continue
+            # 同名同仓库已存在：语言版本证据/取值可增量补充；
+            # 新条目未携带 version（如框架）时不为既有条目凭空补 version 键
+            ver_new = e.get("version") or {}
+            if not ver_new:
+                continue
+            ver_old = hit.setdefault(
+                "version", {"value": None, "status": "unknown", "evidence": []})
+            if _merge_evidence(ver_old.setdefault("evidence", []),
+                               ver_new.get("evidence") or []):
+                changed = True
+            if ver_old.get("value") in _EMPTY_VALUES \
+                    and ver_new.get("value") not in _EMPTY_VALUES:
+                ver_old["value"] = ver_new.get("value")
+                ver_old["status"] = ver_new.get("status") or ver_old.get("status")
+                changed = True
+
+    # ---- commands：按命令定义来源身份增量合并（PKS-PROFILE-COMMAND-MERGE-001）----
+    # 实测结构：命令状态字段为 declaration_status（declared/user_confirmed）；Evidence
+    # 为列表，来源 = evidence[0].path（相对仓库根，B1 生成时必填）+ evidence[0].locator
+    # （文件内定义位置，可选：package.json=scripts.<purpose>；CI workflow 为跨文件同值的
+    # "run step"；Makefile 无 locator）。因此身份采用 (repository_id, purpose, path,
+    # locator)：比仅用 (repo, purpose, locator) 收紧 path 维度，避免不同 CI 文件因
+    # locator 同值被误判为同一定义；Makefile 等整文件来源以 path 稳定识别。
+    # path 缺失的历史记录属于"缺少可靠来源"→ 保守处理（规则 D），不推断、不误删。
+    cmds_old = existing.setdefault("commands", [])
+
+    def cmd_source_key(c: dict):
+        evs = c.get("evidence") or []
+        if not (isinstance(evs, list) and evs and isinstance(evs[0], dict)):
+            return None
+        e0 = evs[0]
+        if not e0.get("path"):
+            return None
+        return (c.get("repository_id"), c.get("purpose"),
+                e0.get("path"), e0.get("locator"))
+
+    by_source: dict = {}
+    legacy_no_source: list[dict] = []
+    by_text: dict = {}
+    used_ids = set()
+    id_counts: dict = {}
+    for c in cmds_old:
+        if not isinstance(c, dict):
+            continue
+        used_ids.add(c.get("id"))
+        m = re.match(r"cmd-(.+)-(\d{2,})$", str(c.get("id") or ""))
+        if m:
+            rid, n = m.group(1), int(m.group(2))
+            id_counts[rid] = max(id_counts.get(rid, 0), n)
+        sk = cmd_source_key(c)
+        if sk is None:
+            legacy_no_source.append(c)
+        else:
+            by_source.setdefault(sk, []).append(c)
+        by_text.setdefault((c.get("repository_id"), c.get("purpose"),
+                            c.get("command")), c)
+
+    def _remove_cmd(rec: dict) -> None:
+        cmds_old.remove(rec)
+        used_ids.discard(rec.get("id"))
+        for tk in [k for k, v in by_text.items() if v is rec]:
+            by_text.pop(tk, None)
+
+    def _append_cmd(c: dict, evidence: list | None = None) -> dict:
+        rid = c.get("repository_id")
+        n = id_counts.get(rid, 0) + 1
+        while f"cmd-{rid}-{n:02d}" in used_ids:
+            n += 1
+        id_counts[rid] = n
+        cid = f"cmd-{rid}-{n:02d}"
+        used_ids.add(cid)
+        rec = {**c, "id": cid}
+        if evidence is not None:
+            rec["evidence"] = [dict(e) for e in evidence if isinstance(e, dict)]
+        cmds_old.append(rec)
+        return rec
+
+    # 本次扫描结果按来源身份分组（仅本次扫描 = reliable evidence，不用历史反向充当）
+    fresh_groups: dict = {}
+    for c in (fresh.get("commands") or []):
+        if not isinstance(c, dict) or not c.get("command"):
+            continue
+        sk = cmd_source_key(c)
+        if sk is None:
+            # 规则 D：新记录缺少可靠来源 → 仅当命令文本完全一致时幂等合并证据；
+            # 否则跳过并报告（不凭命令字符串推断同一命令、不误删、不模糊合并）
+            hit = by_text.get((c.get("repository_id"), c.get("purpose"),
+                               c.get("command")))
+            if hit is not None:
+                if _merge_evidence(hit.setdefault("evidence", []),
+                                   c.get("evidence") or []):
+                    changed = True
+                continue
+            skipped.append(
+                f"commands.{c.get('repository_id')}.{c.get('purpose')}"
+                "（新记录缺少可靠来源信息，已跳过，需人工确认）")
+            continue
+        fresh_groups.setdefault(sk, []).append(c)
+
+    def _identity_desc(sk) -> str:
+        locator = sk[3] if sk[3] not in (None, "") else "—"
+        return (f"commands.{sk[0]}.{sk[1]}（来源 {sk[2]} / "
+                f"locator={locator}）")
+
+    for sk, candidates in fresh_groups.items():
+        # 同一身份本次扫描产生多条内容冲突结果 → 不随意选择、不清理原记录，报告冲突
+        by_cmd: dict = {}
+        for c in candidates:
+            by_cmd.setdefault(c.get("command"), c)
+        conflict_cmds = sorted(str(x) for x in by_cmd)
+        if len(conflict_cmds) > 1:
+            skipped.append(
+                f"{_identity_desc(sk)}：本次扫描对同一身份产生冲突定义 "
+                f"{conflict_cmds}；已跳过该身份的合并与清理，保留原记录待人工确认")
+            continue
+        fresh_cmd = next(iter(by_cmd))
+        fresh_c = by_cmd[fresh_cmd]
+        fresh_evidence: list = []
+        for c in candidates:
+            _merge_evidence(fresh_evidence, c.get("evidence") or [])
+
+        old_list = by_source.get(sk, [])
+        confirmed = [r for r in old_list
+                     if r.get("declaration_status") == "user_confirmed"]
+        declared = [r for r in old_list
+                    if r.get("declaration_status") == "declared"]
+        unknown_status = [r for r in old_list
+                          if r not in confirmed and r not in declared]
+
+        if confirmed:
+            # 人工确认数据保护：绝不覆盖/删除；确认值不一致或存在无法安全判定的记录
+            # （未知声明状态/多条冲突 user_confirmed）→ 整身份保守保留并报告
+            confirmed_cmds = {r.get("command") for r in confirmed}
+            if unknown_status or len(confirmed_cmds) != 1 \
+                    or fresh_cmd not in confirmed_cmds:
+                skipped.append(
+                    f"{_identity_desc(sk)}：保留 user_confirmed 命令 "
+                    f"{sorted(str(x) for x in confirmed_cmds)}；"
+                    f"本次扫描命令「{fresh_cmd}」与之冲突或无法安全判定，"
+                    "已保留原记录待人工确认（不覆盖人工确认、不清理 declared）")
+                continue
+            # 人工确认记录与本次扫描一致 → 视为已有有效定义，不新增 declared；
+            # 仅在可证明不影响人工确认语义时清理同身份冗余 declared 记录
+            removed = 0
+            for r in declared:
+                _remove_cmd(r)
+                removed += 1
+            if removed:
+                changed = True
+                skipped.append(
+                    f"{_identity_desc(sk)}：保留 user_confirmed 有效定义，"
+                    f"清理 {removed} 条同源冗余 declared 记录")
+            continue
+
+        if old_list and unknown_status:
+            # 存在无法判定声明状态的历史记录 → 保守不清理
+            skipped.append(
+                f"{_identity_desc(sk)}：存在无法判定 declaration_status 的历史记录，"
+                "已保留原记录待人工确认（不执行自动收敛）")
+            continue
+
+        if not old_list:
+            # 规则 B：同一仓库同一用途、来源不同 → 不同定义并存，不因 purpose 相同合并
+            rec = _append_cmd(fresh_c, fresh_evidence)
+            by_source[sk] = [rec]
+            by_text[(sk[0], sk[1], rec.get("command"))] = rec
+            changed = True
+            continue
+
+        # 历史 declared 记录（同源 1..N 条）以本次可靠扫描结果收敛为唯一有效定义
+        keeper = old_list[0]        # 保留首条历史记录的稳定 id 与兼容属性
+        if len(old_list) > 1:
+            for other in old_list[1:]:
+                _remove_cmd(other)
+            changed = True
+            skipped.append(
+                f"{_identity_desc(sk)}：收敛 {len(old_list)} 条同源历史 declared "
+                f"重复记录为 1 条当前有效定义（保留 id={keeper.get('id')}）")
+        if keeper.get("command") != fresh_cmd:
+            keeper["command"] = fresh_cmd
+            changed = True
+        if _merge_evidence(keeper.setdefault("evidence", []), fresh_evidence):
+            changed = True
+        by_source[sk] = [keeper]
+        by_text[(sk[0], sk[1], keeper.get("command"))] = keeper
+
+    # 规则 D 报告：缺少可靠来源的历史记录无法自动判定命令变化，保留待人工确认
+    for lg in legacy_no_source:
+        skipped.append(
+            f"commands.{lg.get('repository_id')}.{lg.get('purpose')}"
+            "（历史记录缺少可靠来源，无法自动判定命令变化，已保留待人工确认）")
+
+    # ---- capabilities：按能力名增量补充；Evidence / Scope 去重合并 ----
+    caps_old = existing.setdefault("capabilities", {})
+    for name, cap in (fresh.get("capabilities") or {}).items():
+        if not isinstance(cap, dict):
+            continue
+        oc = caps_old.get(name)
+        if not isinstance(oc, dict):
+            caps_old[name] = cap
+            changed = True
+            continue
+        if _merge_evidence(oc.setdefault("evidence", []), cap.get("evidence") or []):
+            changed = True
+        ids_old = oc.setdefault("scope", {}).setdefault("repository_ids", [])
+        for rid in ((cap.get("scope") or {}).get("repository_ids") or []):
+            if rid not in ids_old:
+                ids_old.append(rid)
+                changed = True
+        if oc.get("status") in (None, "unknown", "pending") \
+                and cap.get("status") not in (None, "unknown", "pending"):
+            oc["status"] = cap["status"]
+            changed = True
+
+    # ---- constraints：仅补充新 id；user_confirmed 语句不覆盖 ----
+    cons_old = existing.setdefault("constraints", [])
+    cons_by_id = {c.get("id"): c for c in cons_old if isinstance(c, dict)}
+    for c in (fresh.get("constraints") or []):
+        if not isinstance(c, dict) or not c.get("id"):
+            continue
+        oc = cons_by_id.get(c["id"])
+        if oc is not None:
+            if oc.get("status") == "user_confirmed" \
+                    and oc.get("statement") != c.get("statement"):
+                skipped.append(f"constraints.{c['id']}（保留 user_confirmed 语句）")
+            continue
+        cons_old.append(c)
+        cons_by_id[c["id"]] = c
+        changed = True
+
+    # ---- unknowns：只新增未覆盖 field；不自动 resolve、不删除、不推断 ----
+    unk_old = existing.setdefault("unknowns", [])
+    existing_fields = {u.get("field") for u in unk_old if isinstance(u, dict)}
+    used_uids = {u.get("id") for u in unk_old if isinstance(u, dict)}
+    next_n = 1 + max([int(m.group(1)) for u in unk_old if isinstance(u, dict)
+                      and (m := re.match(r"UNKNOWN-(\d+)", str(u.get("id"))))] or [0])
+    for u in (fresh.get("unknowns") or []):
+        if not isinstance(u, dict) or not u.get("field") or u["field"] in existing_fields:
+            continue
+        uid = f"UNKNOWN-{next_n:03d}"
+        while uid in used_uids:
+            next_n += 1
+            uid = f"UNKNOWN-{next_n:03d}"
+        used_uids.add(uid)
+        unk_old.append({**u, "id": uid})
+        existing_fields.add(u["field"])
+        next_n += 1
+        changed = True
+
+    # ---- meta：内容无实际变化时不更新 updated_at（幂等）----
+    if changed:
+        existing.setdefault("meta", {})["updated_at"] = today()
     return existing, skipped
 
 
@@ -596,10 +971,19 @@ def run(args: argparse.Namespace) -> int:
     profile_path.parent.mkdir(parents=True, exist_ok=True)
     if profile_path.exists():
         existing = load_yaml(profile_path)
-        final, skipped = merge_profile(existing, profile)
+        # 形状只在全部配置仓库均可解析时更新：暂不可解析 ≠ 已删除，
+        # 避免把 multi-repo 误降级为 single-repo（PKS-PROFILE-MERGE-ACCURACY-001 §5.2）
+        scan_complete = len(repo_paths) == len(config.get("repositories") or {})
+        final, skipped = merge_profile(existing, profile,
+                                       allow_shape_update=scan_complete)
         dump_yaml(final, profile_path)
-        _zh("done", "已合并项目画像 PROFILE.yaml",
-            f"仅填充缺失字段；{len(skipped)} 个冲突字段保留旧值")
+        if skipped:
+            detail = "；".join(skipped[:3])
+            if len(skipped) > 3:
+                detail += f"（共 {len(skipped)} 项说明）"
+            _zh("done", "已合并项目画像 PROFILE.yaml", detail)
+        else:
+            _zh("done", "已合并项目画像 PROFILE.yaml", "增量合并完成，无冲突")
     else:
         if exclusive_write_yaml(profile, profile_path):
             final = profile
