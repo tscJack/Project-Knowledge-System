@@ -9,11 +9,12 @@
 本手册按任务组织，不需要从头到尾读完。直接跳到你当前要做的事：
 
 - 第一次接入项目 → §6（推荐先用 §6.0 的 `python pks.py init`）
-- 日常开发中与 Agent 配合 → §7
-- 处理 BUG / Feature / 知识 → §7.3 / §7.4 / §8
+- 理解 PKS 在真实项目中如何工作 → §7
+- 日常开发中与 Agent 配合 → §8
+- 处理 BUG / Feature / 知识 → §8.3 / §8.4 / §9
 - 查询命令参数与退出码 → 本手册只讲"怎么做"，完整接口见 [`CLI-REFERENCE-zh-CN.md`](CLI-REFERENCE-zh-CN.md)
-- 检查、故障排查 → §9 / §13
-- 维护 PKS 本身 → §3 / §12 与 [`scripts/README.md`](../scripts/README.md)、[`MANAGED-FILES.md`](../MANAGED-FILES.md)
+- 检查、故障排查 → §10 / §14
+- 维护 PKS 本身 → §3 / §13 与 [`scripts/README.md`](../scripts/README.md)、[`MANAGED-FILES.md`](../MANAGED-FILES.md)
 
 产品目标与设计原则的权威来源是 [`PRODUCT-VISION.md`](PRODUCT-VISION.md)；§1.3 只是便于使用的简要说明。
 
@@ -209,8 +210,8 @@ project-pks/
 |---|---|---|---|
 | `AGENTS.md` | Managed | Agent 入口；通常不用修改 | 只负责引用，不应复制规则正文 |
 | `CLAUDE.md` | Managed | Claude Code 入口 | 引用 `AGENTS.md`，不要维护第二套规则 |
-| `.pks/config.yaml` | User-owned | 配置 Workspace 和源码仓库相对路径 | 路径相对实例根解析；换目录后需重新核对 |
-| `.pks/bootstrap-state.yaml` | User-owned / 脚本更新 | 查看 B0/B1/B2 初始化里程碑 | 只记录初始化状态，不记录每次任务状态 |
+| `.pks/config.yaml` | User-owned | 配置 Workspace 和源码仓库相对路径 | 新配置 `base: workspace` 时相对 Workspace 根解析；旧配置（无 `base`）相对实例根解析；换目录后需重新核对 |
+| `.pks/bootstrap-state.yaml` | User-owned / 脚本更新 | 查看 B0/B1 初始化里程碑与 B2 首任务发现里程碑 | 只记录初始化状态，不记录每次任务状态 |
 | `agent-system/` | Managed | 阅读通用执行、上下文、语言和知识规则 | 不要直接修改实例副本；应通过产品升级流程更新 |
 | `retrieval/` | Managed | 任务路由与检索规则 | 是 Agent 检索入口，实例副本不可独立演进 |
 | `roles/` | Managed | Agent 按任务读取对应角色 Profile | 不需要每次同时加载三份角色文件 |
@@ -286,7 +287,7 @@ python scripts/pks_check.py product
 
 ---
 
-## 6. 新项目接入：B0 → B1 → B2 渐进初始化
+## 6. 新项目接入：B0 → B1 初始化与 B2 首个任务发现
 
 ### 6.0 推荐入口：`python pks.py init`（普通开发者）
 
@@ -328,7 +329,7 @@ MyWorkspace/
 └── project-pks/
 ```
 
-成功时显示 `ready_for_first_task` 与目录布局；随后在 Workspace 中打开受支持的 Agent，直接描述第一个真实任务即可（不需要手工执行 B0/B1/B2 命令）。
+成功时显示 `ready_for_first_task` 与目录布局；随后在 Workspace 中打开受支持的 Agent，直接描述第一个真实任务即可（不需要手工执行 B0/B1/B2 命令）。`pks.py init` 只编排 B0、B1 与最终校验，不会自动调用 B2；日常非平凡任务仍由实例固定启动集与任务路由 `TASK-ROUTING.md` 路由（见 §7.4）。
 
 **安全约定（向导自动遵守）：** 计划确认前不访问网络、不安装依赖、不写入任何文件；支持 HTTP / HTTPS / SSH（`ssh://` 与 `git@host:path`，含 Host Alias、自定义端口、多级 Group、内网 IP / 域名、IPv6 标准形式，`.git` 后缀可选）——检测到 HTTP 时提示传输未加密并需用户明确确认；URL 内嵌密码 / PAT / Token 一律拒绝（认证走系统 SSH Key / SSH Agent / Git Credential Manager）；保持默认 TLS 证书校验（企业 CA 请导入系统信任，不提供全局关闭 sslVerify 的选项）；`git://` 明文协议默认不支持并给出明确原因；不覆盖任何已有目录和文件；不自动安装源码依赖、不运行 Build/Test、不迁移数据库；日志与运行状态脱敏。
 
@@ -424,8 +425,9 @@ python "$ProductRoot\scripts\b0_install.py" `
 
 - `--discover-repos`：只扫描 Workspace 第一层 Git 仓库候选，不递归；发现结果仍需检查。
 - `--defer-repos`：明确选择稍后关联源码仓库；不能与已经提供的仓库信息混淆。
-- `--entry AGENTS.md` 或 `--entry CLAUDE.md`：表示同意尝试在 Workspace Root 创建薄入口；如果已有同名文件，脚本不会覆盖。
-- `--entry pks-root`：直接以 PKS 实例根为 Agent 工作区，不创建 Workspace Root 入口。
+- `--entry AGENTS.md`（`pks.py init` 默认方式）：表示同意尝试在 Workspace Root 创建定位用薄入口；若已有同名文件则不会覆盖，已有文件未包含 PKS 引用时需人工合并。
+- `--entry CLAUDE.md`：B0 显式选项，只在 Workspace Root 创建 `CLAUDE.md`（内容为 `@AGENTS.md` 引用），不代替 Workspace `AGENTS.md`；需确保 Workspace `AGENTS.md` 已存在并引用 `.pks-workspace.yaml`，否则 `@AGENTS.md` 无法解析。`pks.py init` 不自动选择此模式，而是在 Workspace `AGENTS.md` 有效且 `CLAUDE.md` 不存在时自动补建 `CLAUDE.md`。
+- `--entry pks-root`：直接以 PKS 实例根为 Agent 工作区，不创建 Workspace Root 入口，也不产生 Workspace 定位读取。
 - `--absolute-paths`：只有确实需要时才使用；默认采用相对实例根的路径，便于移动 Workspace。
 
 成功后应检查：
@@ -474,9 +476,9 @@ B1 生成后应人工核对 `project/PROFILE.yaml`：
 
 B1 完成后，`.pks/bootstrap-state.yaml` 中 B1 应为 `completed`，`overall_status` 应派生为 `ready_for_first_task`。
 
-### 6.4 B2：首个真实任务发现
+### 6.4 B2：首个真实任务发现（独立可选脚本）
 
-B2 不要求全量建立知识库。它使用首个真实任务调用统一 Router，按角色和任务类型发现相关知识域、记录 ID 和源码路径，并记录 `first_task_discovery` 里程碑。
+B2 是独立脚本 `scripts/b2_first_task.py`，**不是 `pks.py init` 自动执行的步骤，也不是每个任务都要执行的流程**。它要求 B1 已完成，使用首个真实任务调用统一 Router，按角色和任务类型发现相关知识域、记录 ID 和源码路径，并记录 `first_task_discovery` 里程碑；它不生成永久 Route 数据库。日常非平凡任务仍由 `TASK-ROUTING.md` 每次按需路由，与 B2 的首次任务发现不是同一概念。
 
 示例：
 
@@ -494,7 +496,7 @@ python "$ProductRoot\scripts\b2_first_task.py" `
 - `--evidence`：已知错误信息、文件、符号或证据线索；
 - `--target-path repo=path`：明确提示目标仓库中的相对路径，可多次提供。
 
-B2 完成后即可执行真实任务。不要为了“完善 PKS”而先生成所有知识域或完整 API 清单。
+B2 是可选的首任务发现步骤：可以执行以记录 `first_task_discovery` 里程碑，也可以跳过直接由 Agent 按任务路由开始工作；无论是否执行 B2，都可以开始真实任务。不要为了“完善 PKS”而先生成所有知识域或完整 API 清单。
 
 ### 6.5 B0 / B1 / B2 的边界
 
@@ -502,14 +504,206 @@ B2 完成后即可执行真实任务。不要为了“完善 PKS”而先生成�
 |---|---|---|
 | B0 | 实例目录、Git、仓库映射、配置、受管入口文件 | 不分析完整项目，不生成 Profile |
 | B1 | 最小 Profile、有限技术事实、未知项 | 不递归扫描源码，不运行测试，不建立所有业务知识 |
-| B2 | 首个任务的路由与精准发现 | 不预建空知识域，不生成永久 Route 数据库 |
+| B2（独立可选） | 首个任务的路由与精准发现；记录 `first_task_discovery` 里程碑 | 不是 `pks.py init` 步骤；不预建空知识域，不生成永久 Route 数据库 |
 | 日常任务 | 根据 BUG / Feature / Research 等实际工作补充记录 | 不重复执行全量初始化 |
 
 ---
 
-## 7. 日常使用方式：开发者如何与 Agent 配合
+## 7. PKS 在实际项目中如何工作
 
-### 7.1 每个新会话开始时
+> 本章是整本用户手册的总体运行机制说明：帮助首次使用 PKS 的开发者理解 PKS 在真实项目中由哪些部分组成、Agent 如何加载项目上下文并完成一次任务，以及验证证据和知识如何被保留并跨会话复用。具体操作命令见 §6、§8 及后续章节。
+
+### 7.1 PKS 的整体工作方式
+
+| 组成 | 实际职责 |
+|---|---|
+| PKS Product Repository | 提供通用规则（`core/`）、角色 Profile、JSON Schema、记录模板、确定性脚本、测试与产品文档（即本仓库） |
+| Project PKS Instance | 保存当前项目的 `PROFILE.yaml`、BUG / Feature / API Contract / ADR / Integration / Handoff 记录、Canonical Knowledge / Candidate 及生成的状态投影 |
+| Source Repositories | 保存实际业务源码、测试、构建与配置，由 `.pks/config.yaml` 关联 |
+| Agent Harness | 提供 Agent 运行环境、工作目录与项目级入口文件（`AGENTS.md` / `CLAUDE.md`）发现机制 |
+| Agent | 理解任务，按 PKS 规则加载最小上下文、路由、按需检索、修改代码、执行真实验证并写入记录 |
+
+需要明确以下几点，避免误解 PKS 的自动化能力：
+
+- PKS 不是 Agent 模型，也不是常驻后台服务；它没有自动运行的任务循环，也不依赖数据库、向量服务、RAG、知识图谱或云服务。
+- PKS 不会自动全量扫描全部源码，不会自动归档所有聊天内容，也不会代替 Agent 理解任务、修改代码或做架构与业务决策。
+- Agent 仍然承担任务理解、代码修改和验证执行；PKS 通过规则、项目事实、可检索知识与确定性工作流工具，为 Agent 提供稳定约束、状态门禁和证据载体。
+- 正式工作记录和长期项目知识保存在 Project PKS Instance，业务代码修改留在 Source Repositories；PKS 不把管理文件写入业务源码仓库，也不把聊天历史当作持久化对象。
+- `risk_overlay: L4` 等风险标记只用于提醒和门禁，不是生产数据、部署或其他危险操作的执行授权。
+
+### 7.2 一次性项目初始化
+
+普通开发者推荐入口是 `python pks.py init`（见 §6.0）。按当前 `pks.py` 源码，实际编排为：
+
+```text
+python pks.py init
+    ↓
+Git 远端验证 / Clone 到 staging / 安全放置到最终目录
+    ↓
+B0：创建独立 Project PKS Instance（配置、Git 边界、仓库映射、
+     Workspace 指针 .pks-workspace.yaml 与本机路径 .pks/local-paths.yaml）
+    ↓
+B1：有限只读发现（根目录一层、README、构建/包配置 allowlist、CI 入口、
+     显式声明的 Monorepo 子项目清单），生成最小 project/PROFILE.yaml
+    ↓
+validate_instance.py + pks_check.py all 最终校验
+    ↓
+ready_for_first_task
+```
+
+必须区分 **B2 首次任务发现** 与 **日常每个非平凡任务的正常路由**：
+
+- `pks.py init` 只编排 B0、B1 和最终校验，**不会调用 `scripts/b2_first_task.py`**，也不会运行 Build/Test 或执行全量源码扫描。
+- B2 是独立可选脚本，用于首个真实任务的任务驱动发现：检查 `.pks/bootstrap-state.yaml` 存在且 B1 已完成，调用统一 Router `route_task.route`，有限发现相关 Knowledge Domain 是否存在、精确工作记录 ID 是否有对应记录、目标源码路径是否可解析；不预建空知识域、占位文件或永久 Route 数据库；完成时把 `first_task_discovery` 记录为 `completed`。
+- B2 不是必须步骤，不随每个任务重复执行；即使不运行 B2，Agent 仍会在日常任务中按 `TASK-ROUTING.md` 执行正常路由（见 §7.4）。
+- B0 / B1 是初始化步骤，后续任务不重复执行。
+
+### 7.3 Agent 启动与最小上下文加载
+
+PKS 将启动阶段读取的上下文划分为三类，定义以实例内 `agent-system/CONTEXT-POLICY.md` §1 为准：
+
+| 概念 | 含义 | 包含内容 |
+|---|---|---|
+| **固定规则上下文（Fixed Core Context）** | 每次会话进入实例后必须加载的固定规则文件集合，**不超过 4 个文件** | 实例入口 `AGENTS.md`、`agent-system/CORE-RULES.md`、`agent-system/CONTEXT-POLICY.md`、`retrieval/TASK-ROUTING.md` |
+| **入口定位开销（Bootstrap / Locator Overhead）** | 为找到正确 Project PKS Instance 而读取的入口指引和定位配置；不计入 4 文件固定规则集，但实际读取有少量 Token 成本 | Workspace Root 薄入口 `AGENTS.md`（及可选的 Workspace Root `CLAUDE.md` 引用）、Workspace Root `.pks-workspace.yaml`、必要的实例入口引用文件（如实例根 `CLAUDE.md`） |
+| **按需加载上下文（Progressive Context）** | 进入实例后按任务路由逐步读取的业务上下文 | Role Profile、`project/PROFILE.yaml`、BUG / Feature / Task、API Contract、Canonical Knowledge 与源码等 |
+
+入口文件的实际职责：
+
+- `adapters/AGENTS.md` / `adapters/CLAUDE.md`：Workspace Root 薄入口模板（仅在用户明确同意后由 B0 创建）。`AGENTS.md` 只负责读取 `.pks-workspace.yaml` → 解析 `pks_instance_path` → 指向实例根 `AGENTS.md`，属于入口定位开销；`CLAUDE.md` 仅 `@AGENTS.md` 引用，不含规则正文。
+- `templates/instance/AGENTS.md` / `CLAUDE.md`：实例根入口。`AGENTS.md` 是固定规则上下文的实例入口文件，只引用其余 3 个规则文件，不复制规则正文；`CLAUDE.md` 通过 `@AGENTS.md` 引用同一入口。
+- `core/agent-system/CONTEXT-POLICY.md`：固定规则上下文与入口定位开销的唯一声明者。
+
+**各启动模式的真实加载链**（按 B0 当前实际安装行为）：
+
+| 启动模式 | 第一个入口文件 | 定位文件 | 固定规则上下文（≤4 文件） | 按需加载与重复读取说明 |
+|---|---|---|---|---|
+| 直接打开实例根 / `--entry pks-root`（Agent 工作区为实例根，B0 不创建 Workspace 入口） | 实例根 `AGENTS.md` | 无 Workspace 定位文件 | 实例 `AGENTS.md` + `CORE-RULES.md` + `CONTEXT-POLICY.md` + `TASK-ROUTING.md`（4 个 Markdown） | Role Profile、Profile、记录、知识、源码按路由按需读取；规则正文不重复加载 |
+| Workspace Root Thin Entry：`--entry AGENTS.md`（`pks.py init` 默认创建方式） | Workspace Root `AGENTS.md`（入口定位） | Workspace Root `.pks-workspace.yaml` | 实例 `AGENTS.md` + 上述 3 个规则文件（4 个 Markdown） | 实际为 4 个固定规则文件 + 2 个定位读取（薄入口 + 定位 YAML）；Workspace 薄入口与实例入口职责不同，规则正文不重复加载 |
+| Workspace Root Thin Entry：`--entry CLAUDE.md`（B0 显式选项） | Workspace Root `CLAUDE.md`（内容 `@AGENTS.md`） | Workspace Root `AGENTS.md`（需存在并引用 `.pks-workspace.yaml`）+ `.pks-workspace.yaml` | 实例 `AGENTS.md` + 上述 3 个规则文件（4 个 Markdown） | B0 此选项只创建 `CLAUDE.md`，**不会代建 Workspace `AGENTS.md`**；若 Workspace `AGENTS.md` 不存在，`@AGENTS.md` 无法解析。`pks.py init` 不自动选择此模式，而是在 Workspace `AGENTS.md` 已有效且 `CLAUDE.md` 不存在时自动补建 `CLAUDE.md` |
+| `--entry none`（manual） | 无自动入口（需用户指定） | 无自动定位文件 | 用户将 Agent 工作目录指向实例根后，同上 4 个文件 | B0 不创建 Workspace 薄入口；需手动打开实例根或按 Harness 官方方式指定实例入口，否则 Agent 无法自动发现 PKS |
+
+**Token 成本统计口径**：
+
+- 固定规则上下文始终只按 4 个文件统计（实例入口 + 3 个规则文件）；Workspace Root 薄入口与 `.pks-workspace.yaml` 属于**入口定位开销**，单独统计、如实计入启动读取成本，不隐藏为"不存在"，也不混入固定规则集制造"超过 4 个固定规则文件"的结论。
+- Workspace 薄入口模式比直接打开实例根多读取 2 个轻量定位文件（薄入口 Markdown + 简短的 `.pks-workspace.yaml`）；若 Claude Code 实际读取 Workspace Root `CLAUDE.md` 的 `@AGENTS.md` 引用文件，还会多一个极短引用读取。这些文件不含 Core 规则正文，Token 成本相对规则正文很小但并非为零；具体实际读取数取决于 Harness 对 `AGENTS.md` / `CLAUDE.md` 的发现与引用解析行为，本手册不假定所有 Harness 一致。
+- 定位文件不得复制 Core 规则正文、项目知识或用户确认事实；Agent 不应重复全文读取同一文件。若 Harness 支持项目目录或指令文件配置，请按对应 Harness 的官方方式确保实例入口可被发现（参见 §14.12）。
+
+### 7.4 任务路由与按需检索
+
+开发者描述当前任务后，Agent 按 `retrieval/TASK-ROUTING.md` 与 `scripts/route_task.py` 处理非平凡任务：
+
+1. **判断是否需要路由**：每个非平凡任务（修改源码、创建记录、执行验证）开始时执行一次路由；纯咨询、纯阅读且无产出的请求可跳过路由直接回答。
+2. **识别 Task Type**：当前源码只支持以下 8 种（不自行扩展）：`quick-change`、`bug-incident`、`new-feature`、`continue-feature`、`refactoring`、`research-decision`、`test-verification`、`build-deploy`。
+3. **选择 Primary Workflow**：一个任务只有一个 Primary Workflow（见 §7.5 表）；API Contract、Integration、Documentation 等是条件 Overlay，不是主 Task Type，也不启动重复工作流或重复记录。`route_task.py` 当前实际检测的 Overlay 包括 `api-contract`、`integration`、`documentation` 与 `release`。
+4. **选择必要角色**：按“用户显式指定 → 目标文件/模块/错误信息证据 → `project/PROFILE.yaml` 的组件与 Capability 推断 → 置信度不足时向用户提出关键问题”的顺序判定；角色为 `frontend` / `backend` / `fullstack`（或无工程视角时 `null`）。Full-stack 必须有跨端任务证据，不因项目同时存在前后端而自动启用。
+5. **生成最小检索计划（Route Result）**：输出符合 `schemas/route-result.schema.json` 的临时 Route Result（包含 Task Type、角色、Primary Workflow、Overlay、检索域、精确标识符和停止条件等）。默认只输出到 stdout，**不默认持久化**、不写入路由数据库；只有用户显式要求时才通过 `--out` 保存文件；B2 同样不持久化 Route Result。
+6. **按需检索上下文**：按 `core/retrieval/RETRIEVAL-POLICY.md` 的固定次序局部读取，不默认加载全部知识、工作记录或源码：
+   1. 当前请求已给出的精确 ID、路径、错误文本、符号、端点、表名等；
+   2. 既有工作记录（`work/` 中按精确 ID 查 BUG、Feature、API Contract、ADR、Integration，先查 Canonical Owner）；
+   3. 与任务相关的 Canonical Knowledge：按 Route Result 的检索域与关键词发现；产品仓库可访问时使用 `scripts/knowledge_check.py search --instance <实例路径> --keyword <关键词>`，不可访问时按 `knowledge/domains/<domain>/` 的文件名、KNOW-ID 与 Frontmatter 有限匹配；`knowledge/candidates/` 不在默认检索范围；
+   4. `project/PROFILE.yaml` 中与任务相关的仓库、组件、Capability 与命令条目；
+   5. Source Repository 中的目标源码与配置（按 Profile 声明仓库路径做精确文件/符号定位，引用需给出 `repository_id` + 相对路径 + 符号/行）。
+
+**检索触发与豁免**：`bug-incident`、`new-feature`、`continue-feature`、`refactoring`、`research-decision`，以及涉及既有约定或历史结论的 `test-verification` / `build-deploy` 需要检索知识；纯咨询且无产出的任务、源码事实已完全明确且无既有结论可复用的局部 `quick-change` 可跳过 Knowledge 检索。不得为了展示 PKS 功能而强制检索，不得默认加载所有知识、工作记录和源码。满足停止条件（证据齐备、复用明确、边界确认、达到 `stop_when`、知识检索停止）后不再扩展；只有新证据触发 `TASK-ROUTING.md` §6 动态重路由时才允许扩大检索范围。知识命中后按 `RETRIEVAL-POLICY.md` §1.2 做适用性判断（Scope / Status / Verification / Freshness / Caveats / Evidence），结论为采用、偏离或不适用；读取命中不等于激活，只有实际影响任务时才留使用证据（见 §9.6）。
+
+### 7.5 工作流执行与实际开发
+
+路由完成后按 Primary Workflow 执行；不同工作流不是每个任务都要同时执行，代码修改始终在 Source Repository 中由 Agent 实施：
+
+| Primary Workflow | 对应 Task Type | 实际作用 |
+|---|---|---|
+| `quick-change` | `quick-change` | 直接实施必要的局部修改并做适当验证，不强制创建正式记录 |
+| `bug-workflow` | `bug-incident` | 已确认的既有行为缺陷：正式 BUG 记录、回归证据、根因、状态门禁与知识收尾（操作见 §8.3） |
+| `feature-workflow` | `new-feature` / `continue-feature` | 新增能力或用户可见行为：维护 Feature、TASKS、AC、Scope Change 与必要的 Contract / Integration（操作见 §8.4） |
+| `refactoring-handoff` | `refactoring` | L2 行为保持重构及必要的跨会话 Handoff，必要时形成 ADR |
+| `research` | `research-decision` | 调查事实与比较方案；只有需要长期追溯的决策才形成 ADR |
+| `test-verification` | `test-verification` | 测试与验收；按真实执行区分 `Passed` / `Failed` / `Not Run` / `Blocked`，失败不自动视为 BUG |
+| `build-deploy` | `build-deploy` | 构建、部署、发布与回滚门禁；生产操作必须另行取得明确授权 |
+
+- 确定性工作流脚本负责参数校验、结构检查、状态门禁、记录读写和索引投影；Agent 负责任务理解、方案决策、代码修改与真实验证执行。
+- API Contract、Integration、ADR、Handoff、Candidate 是按需创建的支持性记录，不是每次任务的必经步骤。
+- 正式工作记录保存在 Project PKS Instance 的 `work/` 与 `knowledge/` 下；不将 PKS 管理文件写入业务源码仓库。具体支持性记录说明见 §8.5。
+
+### 7.6 验证、知识处置与跨会话连续性
+
+一次真实任务结束时的实际工作方式：
+
+1. **执行真实验证**：Agent 修改后运行适当测试或验证命令，记录可追溯的命令、环境、实际结果与时间。静态阅读或源码推测不能替代真实运行回归；结果只使用 `Passed` / `Failed` / `Not Run` / `Blocked`，无真实执行不得记为 `Passed`。
+2. **记录证据并执行门禁**：将证据写入适用的 BUG / Feature / TASKS / Integration 记录。BUG 的 `fixed`、`verified`、`closed` 与 Feature 的 `ready`、`verified`、`released`、`archived` 等状态转换必须通过对应脚本门禁，不能手工改 Frontmatter 伪造完成状态；`archived` 不等于 `verified`。
+3. **更新正式记录与索引**：需要时更新 `state/ACTIVE-BUGS.md` / `state/ACTIVE-FEATURES.md` 投影（只由索引脚本维护生成区域，不手工编辑）。
+4. **知识处置（条件分支）**：任务结束时判断是否产生值得跨任务复用的知识。`scripts/knowledge_closeout.py` 是**决策工具**：按可复用价值、证据、范围、Owner、重复与敏感政策等条件输出处置结论（如 `canonical_updated`、`candidate_proposed`、`no_new_reusable_knowledge` 等）与依据，**它本身不直接写入知识文件**。实际写入由 Agent 按 `agent-system/KNOWLEDGE-LIFECYCLE.md` 规则完成；Candidate 的 merge / promote / reject 由 `scripts/promote_candidate.py` 执行（Canonical 写入成功并提交后才置 `promoted`），Canonical 的 `refine / correct / deprecate / supersede / archive / refresh-review` 由 `scripts/knowledge_evolve.py` 执行，`scripts/knowledge_check.py` 负责校验、查重与关键词搜索。
+5. **不强制制造知识**：没有新增可复用知识时明确记录无需新增，不为了知识数量创建 Candidate。检索命中或读取知识不等于 Knowledge Activation；只有知识实际影响任务决策或执行时，才按 §9.6 在既有工作记录中留下一行 `applied` / `deviated` 证据。
+6. **跨会话恢复**：下一次新会话不会继承聊天历史。Agent 重新通过入口读取最小固定启动集，按任务路由和按需检索恢复相关项目事实（`project/PROFILE.yaml`）、既有 BUG / Feature 工作记录、Canonical Knowledge 与验证证据，再在 Source Repository 中继续工作。持久化载体是 Project PKS Instance 中的 Markdown / YAML 记录及其 Git 历史，而不是聊天会话。
+
+### 7.7 端到端流程图
+
+```mermaid
+flowchart TD
+    subgraph INIT["一次性项目接入"]
+        A["python pks.py init"]
+        B["Git 远端验证、Clone 与安全放置"]
+        C["B0：创建独立 Project PKS Instance"]
+        D["B1：有限只读发现，生成最小 Project Profile"]
+        E["validate_instance.py 与 pks_check.py all 最终校验"]
+        A --> B --> C --> D --> E
+    end
+
+    E --> F["首个真实任务（可选单独运行 B2）"]
+
+    subgraph FIRST["首次任务发现（独立脚本 B2）"]
+        F --> G["b2_first_task.py 调用统一 Router"]
+        G --> H["有限发现 Knowledge Domain、记录 ID 与目标路径"]
+        H --> I["bootstrap-state 记录 first_task_discovery 里程碑"]
+    end
+
+    I --> J["进入日常开发"]
+
+    subgraph DAILY["日常非平凡开发任务"]
+        J --> K["Agent 启动：直接打开实例根，或经 Workspace 薄入口与 .pks-workspace.yaml 定位（入口定位开销）"]
+        K --> L["读取固定规则上下文（不超过 4 个文件）：实例入口 AGENTS.md、CORE-RULES、CONTEXT-POLICY、TASK-ROUTING"]
+        L --> M["开发者描述当前任务"]
+        M --> N{"是否需要任务路由？"}
+        N -->|"否：纯咨询或纯阅读"| O["直接回答"]
+        N -->|"是"| P["route_task.py 识别 Task Type、Role 与 Primary Workflow"]
+        P --> Q["生成临时 Route Result（默认不持久化）"]
+        Q --> R["按需检索：请求信息、工作记录、Canonical Knowledge、Profile、源码"]
+        R --> S{"Primary Workflow"}
+        S --> T["quick-change"]
+        S --> U["bug-workflow"]
+        S --> V["feature-workflow"]
+        S --> W["refactoring-handoff / research / test-verification / build-deploy"]
+        T --> X["Agent 在 Source Repository 执行任务与真实验证"]
+        U --> X
+        V --> X
+        W --> X
+        X --> Y["记录验证证据并执行适用门禁"]
+        Y --> Z["更新适用的正式工作记录与索引"]
+        Z --> AA{"是否有满足条件的可复用知识？"}
+        AA -->|"是"| AB["按 Knowledge Closeout 结论更新 Canonical 或创建 Candidate"]
+        AA -->|"否"| AC["不新增不必要的知识记录"]
+    end
+
+    AB --> AD["Project PKS Instance 保存项目事实、记录与知识"]
+    AC --> AD
+    AD --> AE["下一次会话按需恢复相关上下文"]
+    AE --> K
+```
+
+流程说明：
+
+- 初始化与日常任务分离；`python pks.py init` 不调用 B2，也不随每次任务执行 B0 / B1 / B2。
+- B2 只是首个真实任务的可选发现步骤；后续每个非平凡任务仍按 `TASK-ROUTING.md` 路由。
+- Route Result 默认是临时对象；只有用户显式要求时才用 `--out` 保存。
+- 知识处置是条件分支：`knowledge_closeout.py` 只给结论，不自动写知识；只有有可复用价值时才按规则更新 Canonical 或创建 Candidate。
+- API Contract、Integration、ADR、Handoff、Candidate 等按实际需要创建或更新，不是每次任务都必经。
+- Agent、Router 与工作流脚本都不是常驻后台服务。
+
+---
+
+## 8. 日常使用方式：开发者如何与 Agent 配合
+
+### 8.1 每个新会话开始时
 
 1. 在 Agent 工作区打开包含 Project PKS Instance 的 Workspace，或按 Harness 要求指定实例根。
 2. 确认 Agent 能发现实例根的 `AGENTS.md` / `CLAUDE.md`。
@@ -518,9 +712,9 @@ B2 完成后即可执行真实任务。不要为了“完善 PKS”而先生成�
 
 不需要开发者每次手工把整个 `PROFILE.yaml`、所有 BUG、所有知识文件贴给 Agent。
 
-固定启动集最多包含入口、`CORE-RULES.md`、`CONTEXT-POLICY.md`、`TASK-ROUTING.md`。Role Profile、项目档案、工作记录和知识内容由路由决定是否读取。
+固定规则上下文（Fixed Core Context）最多包含 **4 个文件**：实例入口 `AGENTS.md`、`CORE-RULES.md`、`CONTEXT-POLICY.md`、`TASK-ROUTING.md`。Workspace Root 薄入口与 `.pks-workspace.yaml` 属于入口定位开销，不计入这 4 个文件，但实际读取有少量 Token 成本；Role Profile、项目档案、工作记录和知识内容属于按需加载上下文，由路由决定是否读取。各启动模式的实际加载链与 Token 统计口径见 §7.3。
 
-### 7.2 简单修改
+### 8.2 简单修改
 
 例如：
 
@@ -528,7 +722,7 @@ B2 完成后即可执行真实任务。不要为了“完善 PKS”而先生成�
 
 Agent 应识别为 `quick-change`，选择必要角色，检查受影响文件并运行适当验证。不要为了一个简单文案调整自动建立 Feature 或 Candidate。
 
-### 7.3 BUG 处理
+### 8.3 BUG 处理
 
 适用于：已有行为与预期行为不一致、已有契约或规格未被实现、可确认的缺陷。
 
@@ -601,7 +795,7 @@ python "$ProductRoot\scripts\bug_workflow.py" transition `
 
 运行 `python scripts/bug_workflow.py <子命令> --help` 查看完整参数。
 
-### 7.4 Feature 开发
+### 8.4 Feature 开发
 
 适用于新增能力、新的用户可见行为、扩展业务场景等。已存在功能的缺陷应走 BUG；不改变用户行为的内部重构通常走 L2/Handoff，而不是创建 Feature。
 
@@ -675,7 +869,7 @@ python "$ProductRoot\scripts\feature_workflow.py" task-update `
 常用其他命令：
 
 - `ac-set`：记录验收项结果；
-- `contract`：记录共享 API Contract 是 `confirmed` 还是 `pending`；
+- `contract`：记录 Feature 关联的共享 API Contract 是 `confirmed` 还是 `pending`。它更新的是 `FEATURE.md` 内的 `## API 接口约定`（历史英文 `## API contracts`）表格以及 Frontmatter 的 `api_ids`，目标行不存在时在该表格追加新声明；**不会自动创建 `work/api-contracts/` 下的独立 API Contract 文件**（见 §8.5 说明）；
 - `integration`：记录真实跨组件联调；`--static` 只表示静态核对，不能标成真实 Passed；
 - `advance`：推进生命周期并执行门禁；
 - `scope-change`：范围变化时提升规格版本并重新确认；
@@ -685,20 +879,20 @@ python "$ProductRoot\scripts\feature_workflow.py" task-update `
 
 运行 `python scripts/feature_workflow.py <子命令> --help` 查看完整参数。
 
-### 7.5 API Contract、ADR、Integration 与 Handoff
+### 8.5 API Contract、ADR、Integration 与 Handoff
 
 这些是按需创建的支持性记录，不是每个任务都要创建：
 
-- **API Contract：** 前后端或多个组件之间需要明确请求/响应、错误语义、兼容性和责任边界时创建。
+- **API Contract：** 前后端或多个组件之间需要明确请求/响应、错误语义、兼容性和责任边界时创建。独立 API Contract 文件（`work/api-contracts/`）保存完整的接口行为约定；Feature 的 `## API 接口约定`（历史英文 `## API contracts`）表格只记录该 Feature 关联的 Contract 与确认状态并同步 Frontmatter `api_ids`。两者有关联，但职责不同；`feature_workflow.py contract` 子命令只更新 Feature 内的关联表格，不负责自动创建独立 Contract 文件。
 - **ADR：** 存在需要长期追溯的架构/技术决策时创建；一般讨论不自动成为 ADR。
 - **Integration：** 需要跨组件真实运行验证时记录命令、环境、预期、实际结果和证据。
 - **Handoff：** 独立任务中断、L2 重构续接或需要显式交接时使用；BUG 和 Feature 本身已具有状态与上下文，不要无意义复制一份完整 Handoff。
 
 ---
 
-## 8. Knowledge Lifecycle：如何沉淀和维护知识
+## 9. Knowledge Lifecycle：如何沉淀和维护知识
 
-### 8.1 三种基本处置结果
+### 9.1 三种基本处置结果
 
 任务结束时只需判断：
 
@@ -708,7 +902,7 @@ python "$ProductRoot\scripts\feature_workflow.py" task-update `
 
 Candidate 不是正式知识，默认不进入 Agent 启动集。它只有 `proposed`、`promoted`、`rejected` 三态；审批是授权事件，不是新的状态。
 
-### 8.2 Canonical Knowledge 与 Candidate 存放位置
+### 9.2 Canonical Knowledge 与 Candidate 存放位置
 
 - 正式知识：`knowledge/domains/<domain-id>/<KNOW-ID>-<slug>.md`
 - 候选知识：`knowledge/candidates/<KC-ID>-<slug>.md`
@@ -716,7 +910,7 @@ Candidate 不是正式知识，默认不进入 Agent 启动集。它只有 `prop
 
 正式知识必须明确 Owner、适用范围、证据、验证状态和复审信息。`verified` 不能只凭 Agent 自述。
 
-### 8.3 常用检查命令
+### 9.3 常用检查命令
 
 ```powershell
 # 检查正式知识
@@ -738,7 +932,7 @@ python scripts/knowledge_check.py search --instance "$Instance" --keyword "分�
 python scripts/knowledge_check.py canonical --instance "$Instance" --check-anchor
 ```
 
-### 8.4 Candidate 处置
+### 9.4 Candidate 处置
 
 Candidate 在证据完整、适用范围清楚并取得必要授权后，可以：
 
@@ -760,7 +954,7 @@ python scripts/promote_candidate.py `
 
 对于新知识的 `promote`，还需提供 `--domain`、`--slug`、`--title`、`--kind`。敏感业务规则、安全、数据、部署或契约知识需要明确 `--authorized`，不能以脚本参数替代真实授权过程。
 
-### 8.5 Canonical Knowledge 演进
+### 9.5 Canonical Knowledge 演进
 
 支持以下操作：
 
@@ -783,17 +977,17 @@ python scripts/knowledge_evolve.py `
 
 不要为了“知识数量增长”而创建 Candidate；知识治理要减少重复调查，而不是增加维护任务。
 
-### 8.6 知识使用与证据
+### 9.6 知识使用与证据
 
 知识被检索命中后，Agent 依据 `retrieval/RETRIEVAL-POLICY.md` §1.2 判断适用性（Scope / Status / Verification / Freshness / Caveats / Evidence 六项）——“知识本身可信”与“知识适用于当前任务”是两个独立判断，`verified` 不等于无条件适用。
 
-只有知识实际影响任务的决策或执行时，才在既有工作记录中留**一行**使用证据（`applied` / `deviated` + KNOW-ID + 一句影响说明或偏离理由）：BUG 写入 `## Knowledge update`，Feature 写入 `## Evidence and knowledge links`，Handoff 写入 `## Related` 表格。检索命中与读取不要求记录；偏离不自动修改知识，确需修订走 §8.5 的演进操作。使用证据不改变 Canonical 的验证状态。
+只有知识实际影响任务的决策或执行时，才在既有工作记录中留**一行**使用证据（`applied` / `deviated` + KNOW-ID + 一句影响说明或偏离理由）：BUG 写入 `## 知识更新`（历史英文 `## Knowledge update`），Feature 写入 `## 证据与知识关联`（历史英文 `## Evidence and knowledge links`），Handoff 写入 `## 关联记录`（历史英文 `## Related`）表格。检索命中与读取不要求记录；偏离不自动修改知识，确需修订走 §9.5 的演进操作。使用证据不改变 Canonical 的验证状态。
 
 ---
 
-## 9. 检查、索引与日常维护
+## 10. 检查、索引与日常维护
 
-### 9.1 产品自身检查
+### 10.1 产品自身检查
 
 在 PKS Product Repository 根目录执行：
 
@@ -801,7 +995,7 @@ python scripts/knowledge_evolve.py `
 python scripts/pks_check.py product
 ```
 
-### 9.2 Project PKS Instance 全量检查
+### 10.2 Project PKS Instance 全量检查
 
 ```powershell
 python scripts/pks_check.py all --instance "$Instance"
@@ -825,7 +1019,7 @@ python scripts/pks_check.py all `
 
 注意：实际可选项以 `python scripts/pks_check.py --help` 显示为准。
 
-### 9.3 专项检查
+### 10.3 专项检查
 
 可使用以下命令：
 
@@ -846,7 +1040,7 @@ python scripts/pks_check.py secrets --instance "$Instance"
 python scripts/pks_check.py index --instance "$Instance"
 ```
 
-### 9.4 索引更新
+### 10.4 索引更新
 
 BUG 和 Feature 工作流的写入命令通常会同步更新索引。需要人工重新构建时：
 
@@ -857,7 +1051,7 @@ python scripts/feature_workflow.py index --instance "$Instance"
 
 `state/ACTIVE-BUGS.md` 和 `state/ACTIVE-FEATURES.md` 是生成投影。只能由索引脚本更新生成区域，用户维护区域按标记保留。
 
-### 9.5 如何阅读检查结果
+### 10.5 如何阅读检查结果
 
 统一检查结果包含：
 
@@ -874,16 +1068,16 @@ python scripts/feature_workflow.py index --instance "$Instance"
 
 ---
 
-## 10. Agent、模型与语言使用建议
+## 11. Agent、模型与语言使用建议
 
-### 10.1 语言规范
+### 11.1 语言规范
 
 - 面向开发者的文档、项目事实、工作记录、知识正文：简体中文优先。
 - 面向 Agent 的规则和工作流：简体中文优先，明确描述触发条件、输入、动作、分支、输出和停止条件。
 - JSON/YAML 字段名、ID、状态枚举、Task Type、Role ID、文件路径、命令：保持英文。
 - 不维护同一事实的中英文双份权威文件；必要时可以在中文正文中保留英文技术术语。
 
-### 10.2 DeepSeek、GLM 与其他模型
+### 11.2 DeepSeek、GLM 与其他模型
 
 PKS Core 规则不按模型复制多套。更换模型或 Harness 时，应先运行固定路由用例和核心工作流测试，再记录实际验证的组合。
 
@@ -891,7 +1085,7 @@ PKS Core 规则不按模型复制多套。更换模型或 Harness 时，应先�
 
 当前已验证组合和限制见 `docs/AGENT-HARNESS-COMPATIBILITY.md`。未列入矩阵的 Agent / 模型组合均视为未验证。
 
-### 10.3 给 Agent 的任务描述
+### 11.3 给 Agent 的任务描述
 
 为提高路由准确性，任务描述尽量包括：
 
@@ -906,7 +1100,7 @@ PKS Core 规则不按模型复制多套。更换模型或 Harness 时，应先�
 
 ---
 
-## 11. 安全、隐私与授权
+## 12. 安全、隐私与授权
 
 1. 不把 `.env`、私钥、Token、Cookie、密码、个人敏感信息或未脱敏生产数据写入 PKS。
 2. B1 只记录敏感文件/配置引用是否存在，不读取凭据内容；开发者也不要要求 Agent 为了初始化而读取凭据。
@@ -919,7 +1113,7 @@ PKS Core 规则不按模型复制多套。更换模型或 Harness 时，应先�
 
 ---
 
-## 12. 产品升级与项目实例维护
+## 13. 产品升级与项目实例维护
 
 当前版本提供 `MANAGED-FILES.md` 作为升级依据，尚不提供自动升级 CLI。
 
@@ -938,7 +1132,7 @@ PKS Core 规则不按模型复制多套。更换模型或 Harness 时，应先�
 
 不要将整个新版 `templates/instance/` 直接复制覆盖已有实例。这会破坏用户的业务知识与工作记录。
 
-### 12.1 三类文件升级规则
+### 13.1 三类文件升级规则
 
 | 类型 | 示例 | 升级动作 |
 |---|---|---|
@@ -948,49 +1142,49 @@ PKS Core 规则不按模型复制多套。更换模型或 Harness 时，应先�
 
 ---
 
-## 13. 常见问题与故障处理
+## 14. 常见问题与故障处理
 
-### 13.1 B0 提示目标目录非空
+### 14.1 B0 提示目标目录非空
 
 B0 不会清空或覆盖已有目录。检查目标目录是否已经含其他文件，选择一个空目录或正确的实例目录名。不要手工删除后重试，除非已确认备份且目录确实不含用户资料。
 
-### 13.2 B0 提示 Source Repository 位于 Instance 内部
+### 14.2 B0 提示 Source Repository 位于 Instance 内部
 
 说明实例目录放进了业务源码仓库，违反隔离规则。把实例放到源码仓库外的 Workspace Root 同级位置，再重新执行 B0。
 
-### 13.3 B0 因 Git 未授权而暂停
+### 14.3 B0 因 Git 未授权而暂停
 
 B0 需要 Project PKS Instance 自己的 Git 边界。用户确认后重新执行并添加 `--git`，或手动在实例目录初始化 Git 后再运行验证。该操作不应修改源码仓库 Git。
 
-### 13.4 B1 生成了大量 `unknown` / `pending`
+### 14.4 B1 生成了大量 `unknown` / `pending`
 
 这通常不是失败。B1 只建立有证据的最小档案。业务规则、模块职责、接口含义和复杂架构关系应在真实任务需要时再确认，不应为了消除 unknown 而推测或全量扫描。
 
-### 13.5 B2 提示 B1 未完成
+### 14.5 B2 提示 B1 未完成
 
 先检查 `.pks/bootstrap-state.yaml` 和 `project/PROFILE.yaml`，修复 B1 未完成的原因。B2 依赖最小项目档案，不能跳过。
 
-### 13.6 Router 选择的角色不符合预期
+### 14.6 Router 选择的角色不符合预期
 
 提供明确任务目标、目标文件/组件、仓库和证据；必要时通过 CLI 的 `--explicit-role` 明确指定。若新证据改变任务范围，允许局部重路由。不要仅因项目同时包含前后端就强制 Full-stack。
 
-### 13.7 BUG 无法推进到 `fixed`
+### 14.7 BUG 无法推进到 `fixed`
 
 检查是否已有 `confirmed` 根因，以及是否登记了真实运行回归 `Passed`。静态代码阅读、静态分析或“代码看起来修好了”不能替代运行验证。
 
-### 13.8 Feature 无法进入 `ready`
+### 14.8 Feature 无法进入 `ready`
 
 检查验收标准是否与需求方确认、Task 是否包含必要字段、依赖是否有环、共享 Contract 是否确认。缺少条件时修复记录，不要绕过门禁。
 
-### 13.9 Feature 无法进入 `verified`
+### 14.9 Feature 无法进入 `verified`
 
 检查强制 AC 是否全部真实 `Passed`，适用的 Integration 最新结果是否 `Passed`，是否存在未关闭 P0/P1 BUG，Contract/数据/知识处置是否完成。不可把 `archived` 当作 `verified`。
 
-### 13.10 Checker 有 Skipped
+### 14.10 Checker 有 Skipped
 
 阅读每条 Skipped 的原因。示例实例 B1 尚未完成时，Profile 后续任务出现 Skipped 是预期的。若是真实使用中的实例，应补齐对应前置条件或说明为何不适用，而不是将 Skipped 改成 Passed。
 
-### 13.11 脚本报缺少 PyYAML 或 jsonschema
+### 14.11 脚本报缺少 PyYAML 或 jsonschema
 
 使用与运行脚本相同的 Python 解释器安装依赖：
 
@@ -1000,23 +1194,23 @@ py -3.11 -m pip install PyYAML jsonschema
 
 多个 Python 版本并存时，确认 `python` 与 `pip` 指向同一环境。
 
-### 13.12 Agent 不读取 PKS 入口
+### 14.12 Agent 不读取 PKS 入口
 
-确认 Agent 的工作目录覆盖实例根，确认 Harness 支持并发现 `AGENTS.md` / `CLAUDE.md`。必要时按对应 Harness 的官方方式指定项目目录或指令文件。不要因此把全部规则复制进提示词或污染源码仓库。
+确认 Agent 的工作目录覆盖实例根，确认 Harness 支持并发现 `AGENTS.md` / `CLAUDE.md`。若初始化时选择了 `--entry none`，B0 不会创建 Workspace Root 薄入口：需将 Agent 工作目录直接指向实例根，或按对应 Harness 的官方方式指定实例入口。必要时按官方方式指定项目目录或指令文件；不要因此把全部规则复制进提示词、污染源码仓库，也不要在 `.pks-workspace.yaml` 中写入规则正文。入口定位开销与固定规则上下文的区分见 §7.3。
 
-### 13.13 为什么默认 Workspace 是当前终端目录？
+### 14.13 为什么默认 Workspace 是当前终端目录？
 
 这是 PKS 当前的默认路径规则：Workspace 默认为启动 `python pks.py init` 时的当前终端工作目录。这样可以用 `cd` 到目标目录后直接回车完成配置。如果希望使用其他目录，在向导的"工作区路径"一步输入自定义绝对路径，或在参数模式使用 `--workspace`；相对路径按当前终端工作目录解析。
 
-### 13.14 为什么当前终端目录无法通过初始化？
+### 14.14 为什么当前终端目录无法通过初始化？
 
 当前目录可能已经存在其他文件或项目。PKS 为避免覆盖用户数据，不会自动接管非空目录：不覆盖、不清理、不删除已有文件。解决办法是输入一个符合安全规则的空目录（或在参数模式显式提供 `--workspace` 指向空目录）。如果该目录中已有本工具的初始化状态（`.pks-init/state.json`），请使用 `--resume` 恢复。
 
-### 13.15 为什么 PKS Instance 默认在 Workspace 下？
+### 14.15 为什么 PKS Instance 默认在 Workspace 下？
 
 默认采用 `Workspace/project-pks`，目的是让项目代码仓库和项目知识实例在同一工作区中形成清晰的平级目录结构（见 6.0 节的正常布局示例）。修改 Workspace 后，默认 Instance 路径随之重新计算。
 
-### 13.16 可以把 PKS Instance 放在其他盘符吗？
+### 14.16 可以把 PKS Instance 放在其他盘符吗？
 
 可以。向导的"PKS 实例目录"一步输入独立绝对路径，或参数模式使用 `--instance-path`。通用示例：
 
@@ -1026,13 +1220,13 @@ E:\PKSData\MyProject
 
 该目录不能与 Workspace 相等、不能是 Workspace 的祖先目录，且不得已存在（PKS 不覆盖已有实例）。
 
-### 13.17 为什么 backend 与 project-pks 不能重叠？
+### 14.17 为什么 backend 与 project-pks 不能重叠？
 
 两者承担不同职责：`backend/` 是业务源码仓库（保持原有 Git），`project-pks/` 是项目知识与工程记录仓库（独立 Git 边界）。保持独立目录可以避免仓库 Clone、放置等操作影响 PKS 知识数据。`MyWorkspace/` 下三者平级（`backend/`、`frontend/`、`project-pks/`）是预期的正常布局；发生真正的路径重叠或嵌套冲突时，PKS 会阻断初始化。
 
 ---
 
-## 14. 命令速查表
+## 15. 命令速查表
 
 以下命令从 PKS Product Repository 根目录执行；`$Instance` 指 Project PKS Instance 根路径。
 
@@ -1056,12 +1250,12 @@ E:\PKSData\MyProject
 
 ---
 
-## 15. 产品状态与已验证范围
+## 16. 产品状态与已验证范围
 
 当前产品状态为 `0.1.0-dev`，属于预发行开发版本。当前已具备并经静态/真实项目检查的核心能力包括：
 
 - 独立 Project PKS Instance 创建及 Git 边界；
-- B0 / B1 / B2 渐进初始化；
+- B0 / B1 渐进初始化与独立的 B2 首任务发现；
 - Project Profile Schema 和有限只读发现；
 - 任务路由和三种角色 Profile；
 - Knowledge Candidate / Validation / Promotion / Evolution 工具链；
@@ -1077,7 +1271,7 @@ E:\PKSData\MyProject
 
 ---
 
-## 16. 延伸阅读
+## 17. 延伸阅读
 
 - `README.md`：产品概览和快速入口；
 - `MANAGED-FILES.md`：产品源文件与实例受管文件映射；

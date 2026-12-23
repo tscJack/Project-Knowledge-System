@@ -1,5 +1,7 @@
 # 设计基线（Design Baseline）
 
+> 本文件面向 PKS 产品维护者，用于历史设计追溯，不是普通开发者日常使用 PKS 的必读资料；日常接入与使用请阅读 [`USER-GUIDE-zh-CN.md`](USER-GUIDE-zh-CN.md)。
+
 本产品的权威设计基线是 **`PKS-Product-Design-Package-v0.6`**（Batch 00 修订输出，已冻结）。设计基线独立于产品仓库维护，不作为产品发行内容；其位置与追溯方式如下：
 
 ## 设计基线包含

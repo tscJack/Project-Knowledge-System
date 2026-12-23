@@ -122,7 +122,7 @@ python scripts/pks_check.py all --instance /path/to/project-pks
 - [脚本职责与运行约束](scripts/README.md)
 - [Managed / User-owned / Generated 文件映射](MANAGED-FILES.md)
 - [Agent / Harness 兼容性实测](docs/AGENT-HARNESS-COMPATIBILITY.md)
-- [设计基线说明](docs/DESIGN-BASELINE.md)
+- [设计基线说明（产品维护者历史追溯）](docs/DESIGN-BASELINE.md)
 - [许可证待决说明](docs/LICENSE-NOTE.md)
 - [贡献说明](CONTRIBUTING.md)
 - [安全问题报告](.github/SECURITY.md)

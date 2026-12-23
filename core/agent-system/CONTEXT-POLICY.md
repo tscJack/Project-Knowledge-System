@@ -1,19 +1,29 @@
 # CONTEXT-POLICY（最小上下文与按需加载）
 
-> 本文件是固定启动集的唯一声明者。正文简体中文；机器标识保持英文。路由规则见 `retrieval/TASK-ROUTING.md`；检索次序见 `retrieval/RETRIEVAL-POLICY.md`。
+> 本文件是固定规则上下文与入口定位开销的唯一声明者。正文简体中文；机器标识保持英文。路由规则见 `retrieval/TASK-ROUTING.md`；检索次序见 `retrieval/RETRIEVAL-POLICY.md`。
 
 ## 1. 固定启动集
 
-每个 Agent 会话默认只加载以下文件（不超过 4 个）：
+> 固定启动集即固定规则上下文（Fixed Core Context）；入口定位开销（Bootstrap / Locator Overhead）单独统计，不计入固定启动集。
 
-1. 当前 Agent 入口文件（实例根 `AGENTS.md`，或对应 Agent 的薄入口）；
+### 1.1 固定规则上下文（Fixed Core Context）
+
+每个 Agent 会话进入 Project PKS Instance 后，默认只加载以下固定规则文件（**不超过 4 个**）：
+
+1. 实例入口文件：实例根 `AGENTS.md`（Claude Code 经实例根 `CLAUDE.md` 的 `@AGENTS.md` 引用同一入口，引用文件不增加规则正文）；
 2. `agent-system/CORE-RULES.md`；
 3. `agent-system/CONTEXT-POLICY.md`（本文件）；
 4. `retrieval/TASK-ROUTING.md`。
 
-启动集内不包含：三份 Role Profile 全文、`project/PROFILE.yaml` 全文、`knowledge/` 内容、`work/` 历史记录、`.pks/bootstrap-state.yaml`、`state/` 投影和任何业务文档。需要时按路由计划局部读取。
+固定规则上下文不包含下方入口定位文件，也不包含三份 Role Profile 全文、`project/PROFILE.yaml` 全文、`knowledge/` 内容、`work/` 历史记录、`.pks/bootstrap-state.yaml`、`state/` 投影和任何业务文档。
 
-## 2. 按需加载规则
+### 1.2 入口定位开销（Bootstrap / Locator Overhead）
+
+入口定位文件仅用于定位实例，**不计入 4 文件固定规则集，但实际读取有少量 Token 成本，须单独如实统计**：Workspace Root 薄入口 `AGENTS.md`（及 `CLAUDE.md` 引用）、`.pks-workspace.yaml` 定位指针、必要的入口引用文件（如实例根 `CLAUDE.md`）。定位文件不得复制 Core 规则正文或用户事实；`.pks/local-paths.yaml` 属运行时路径映射，默认启动不读取。
+
+`pks.py init` 默认经 Workspace Root Thin Entry（`--entry AGENTS.md`）读取 2 个定位文件 + 4 个固定规则文件；直接打开实例根或 `--entry pks-root` 无定位读取，仅 4 个固定规则文件；`--entry none` 无自动入口，需手动指定实例根。Claude Code 经 `CLAUDE.md` 引用时另加 1 个极短读取；不同 Harness 的发现/引用解析以实测为准。
+
+## 2. 按需加载上下文（Progressive Context）
 
 1. 每个非平凡任务先按 `retrieval/TASK-ROUTING.md` 路由，再按 `retrieval/RETRIEVAL-POLICY.md` 的次序加载必要内容。
 2. Role Profile 只加载本次选中的角色；Full-stack 任务仅在端内深查需要时补充对应单端文件。
