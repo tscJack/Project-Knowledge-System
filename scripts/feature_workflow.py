@@ -230,6 +230,78 @@ def set_ac(body: str, ac_id: str, result: str, evidence: str) -> str:
     return body
 
 
+AC_VALID_RESULTS = ("Passed", "Failed", "Not Run", "Blocked")
+AC_ID_FULL_RE = r"AC-\d{2,}"
+
+
+def ac_integrity_problems(body: str) -> list[str]:
+    """验收标准（Acceptance criteria）结构与证据完整性检查（PKS-CORE-DATA-INTEGRITY-001）。
+
+    只检查表格结构与证据可信度，不改变 AC 业务语义，不修改任何文件：
+    - 章节与表头存在；
+    - AC 编号唯一且符合 AC-##（至少两位数字）编号规则；
+    - 每行 7 列（验收项编号 + 6 字段）；
+    - 验收结果使用合法枚举（Passed/Failed/Not Run/Blocked）；
+    - 结果为 Passed 时验收证据必须为非空真实内容（空值/占位/纯空白不构成证据）。
+    兼容中文与历史英文标题；非 Verified/Released 记录不做强制（见 ac_gate_problems 调用点）。
+    """
+    problems: list[str] = []
+    sec = _md_section(body, *AC_SECTIONS)
+    if sec is None:
+        return ["缺少 `## 验收标准`（Acceptance criteria）章节，无法核验验收证据。"]
+    seen: dict[str, int] = {}
+    parsed = 0
+    header_seen = False
+    for line in sec.group(1).splitlines():
+        s = line.strip()
+        if not s.startswith("|"):
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        first = cells[0] if cells else ""
+        if not first or re.fullmatch(r"[-: ]+", first):
+            continue
+        if "验收项编号" in first or first.upper() == "AC ID":
+            header_seen = True
+            if len(cells) != 7:
+                problems.append(f"验收标准表头应为 7 列（验收项编号 + 6 字段），实际 {len(cells)} 列。")
+            continue
+        if re.fullmatch(AC_ID_FULL_RE, first):
+            parsed += 1
+            seen[first] = seen.get(first, 0) + 1
+            if len(cells) != 7:
+                problems.append(f"验收标准 {first} 行应为 7 列（验收项编号 + 6 字段），实际 {len(cells)} 列。")
+            elif cells[5] not in AC_VALID_RESULTS:
+                problems.append(f"验收标准 {first} 的验收结果 `{cells[5]}` "
+                                "不在合法枚举（Passed/Failed/Not Run/Blocked）中。")
+            elif cells[5] == "Passed" and not cells[6].replace("—", "").strip():
+                problems.append(f"验收标准 {first} 结果为 Passed 但缺少验收证据"
+                                "（空值、占位符或纯空白不构成真实证据）。")
+        elif first.startswith("AC"):
+            problems.append(f"验收项编号 `{first}` 不符合 AC-## 编号规则（至少两位数字）。")
+    if not header_seen:
+        problems.append("验收标准缺少表头行（验收项编号 / AC ID）。")
+    if parsed == 0:
+        problems.append("验收标准中没有任何可解析的 AC 行（验收项编号需为 AC-## 格式）。")
+    dups = sorted(k for k, v in seen.items() if v > 1)
+    if dups:
+        problems.append(f"AC 编号重复：{'、'.join(dups)}（同一验收项编号只能出现一行）。")
+    return problems
+
+
+def ac_gate_problems(body: str) -> list[str]:
+    """Verified / Released 共用的验收证据门禁：结构完整性 + 强制 AC 全部 Passed。"""
+    problems = ac_integrity_problems(body)
+    acs = ac_rows(body)
+    mandatory = [a for a in acs if a["mandatory"]]
+    if not mandatory:
+        problems.append("缺少强制 AC（验收标准中没有任何“是否必需=Yes”的验收项）")
+    for a in mandatory:
+        if a["result"] != "Passed":
+            problems.append(f"强制 {a['id']} 当前 {a['result']}"
+                            "（必须全部 Passed；Failed 回实现/建 BUG，Not Run 不得 Verified）")
+    return problems
+
+
 def has_cycle(tasks: list[dict]) -> list[str]:
     ids = {t["task_id"]: set(t.get("depends_on") or []) for t in tasks}
     state: dict[str, int] = {}
@@ -537,8 +609,8 @@ def cmd_ac_set(args) -> int:
     if args.result not in ("Passed", "Failed", "Not Run", "Blocked"):
         print_zh("[错误] result 仅允许 Passed/Failed/Not Run/Blocked")
         return EXIT_ERROR
-    if not args.evidence and args.result == "Passed":
-        print_zh("[阻断] AC Passed 必须提供真实证据（--evidence）。")
+    if args.result == "Passed" and not (args.evidence or "").replace("—", "").strip():
+        print_zh("[阻断] AC Passed 必须提供真实证据（--evidence）；空值、占位符或纯空白不构成证据。")
         return EXIT_BLOCKED
     try:
         body = set_ac(body, args.ac_id, args.result, args.evidence or "—")
@@ -692,6 +764,10 @@ def cmd_advance(args) -> int:
         if not (args.release_version and args.smoke_result == "Passed" and args.rollback_doc):
             print_zh("[暂停] released 需要发布版本、真实 smoke test Passed 与回滚资料（不允许仅代码合并即 released）。")
             return EXIT_PAUSED
+        ac_problems = ac_gate_problems(body)
+        if ac_problems:
+            print_zh("[暂停] released 验收证据门禁不通过：" + "；".join(ac_problems[:3]))
+            return EXIT_PAUSED
         body = append_cl(body, f"-> released：{args.release_version}，smoke={args.smoke_result}，回滚={args.rollback_doc}")
     elif to == "discovery" and cur != "draft":
         body = append_cl(body, f"回退 designed -> discovery：{args.reason or '规则/范围仍有关键未知'}")
@@ -722,14 +798,7 @@ def cmd_advance(args) -> int:
 
 
 def verify_gate_problems(instance: Path, feat_dir: Path, fm: dict, body: str, args) -> list[str]:
-    problems = []
-    acs = ac_rows(body)
-    mandatory = [a for a in acs if a["mandatory"]]
-    if not mandatory:
-        problems.append("缺少强制 AC")
-    for a in mandatory:
-        if a["result"] != "Passed":
-            problems.append(f"强制 {a['id']} 当前 {a['result']}（必须全部 Passed；Failed 回实现/建 BUG，Not Run 不得 Verified）")
+    problems = ac_gate_problems(body)
     if args.has_integration or integration_file(feat_dir) is not None:
         r = latest_integration_result(feat_dir)
         if r != "Passed":
@@ -819,9 +888,13 @@ def cmd_closeout(args) -> int:
 
 def cmd_index(args) -> int:
     instance = Path(args.instance).resolve()
-    from pks_index import render_active_features, write_generated
-    status = write_generated(instance / "state" / "ACTIVE-FEATURES.md", "ACTIVE-FEATURES",
-                             render_active_features(instance))
+    from pks_index import IndexWriteBlocked, render_active_features, write_generated
+    try:
+        status = write_generated(instance / "state" / "ACTIVE-FEATURES.md", "ACTIVE-FEATURES",
+                                 render_active_features(instance))
+    except IndexWriteBlocked as e:
+        print_zh(f"[阻断] {e}")
+        return EXIT_BLOCKED
     if not args.quiet:
         print_zh(f"[OK] state/ACTIVE-FEATURES.md 已生成（{status}；只改生成区域，保留用户维护区）。")
     return 0

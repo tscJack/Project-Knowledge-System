@@ -221,7 +221,8 @@ class TestDomainCheckers(B07TestBase):
         r = self.check("acceptance")
         self.assertEqual(r.returncode, 1)
         self.assertIn("Acceptance Gate", r.stdout)
-        self.assertIn("['AC-01']", r.stdout)
+        self.assertIn("AC-01", r.stdout)
+        self.assertIn("Not Run", r.stdout)
 
     def test_knowledge_and_candidates_negative(self):
         d = self.instance / "knowledge" / "domains" / "backend"

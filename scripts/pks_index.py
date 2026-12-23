@@ -12,12 +12,29 @@ B07 要求（Gate 7）：Active Index 可从源记录完整重建；所有生成
 行为：
 - 首次生成：写入默认模板（含标记与简短用户区说明）+ 生成区；
 - 再次生成：仅替换 begin/end 标记之间的内容，标记外内容逐字节保留；
-- 旧版整文件（无标记）：视整份为生成区，迁移为带标记结构（旧版无用户区约定）；
+- 旧版整文件：仅当无标记文件的首行匹配已确认的历史版本生成签名时，才迁移为带标记结构；
+- 标记结构异常（缺 BEGIN / 缺 END / 标记重复 / 顺序颠倒 / 无标记且非已确认旧版格式）：
+  抛出 IndexWriteBlocked 阻断写入，原文件逐字节保留，绝不整文件覆盖；
 - 校验：提取现有生成区并与重新渲染结果比较（MISMATCH/NO_MARKERS/MISSING_FILE/OK）。
 """
 from __future__ import annotations
 
 from pathlib import Path
+
+
+class IndexWriteBlocked(ValueError):
+    """索引文件标记结构异常：阻断写入，原文件逐字节保留（用户内容优先保护）。"""
+
+
+# 真实历史版本（git aac20e9 / 7d97a56，B05/B06 时代）的整文件生成签名。
+# 仅当无标记文件的首行精确匹配以下特征时，才认定为可迁移的合法旧版格式；
+# 其余无标记文件一律视为结构异常并阻断，不得整文件覆盖。
+LEGACY_WHOLE_FILE_SIGNATURES = {
+    "ACTIVE-FEATURES":
+        "<!-- PKS:generated:ACTIVE-FEATURES — 本文件由 scripts/feature_workflow.py index 生成，禁止手工编辑 -->",
+    "ACTIVE-BUGS":
+        "<!-- PKS:generated:ACTIVE-BUGS — 本文件由 scripts/bug_workflow.py index 生成，禁止手工编辑 -->",
+}
 
 
 def begin_marker(name: str) -> str:
@@ -96,25 +113,57 @@ def default_layout(name: str, region: str) -> str:
     )
 
 
+def _is_legacy_whole_file(raw: str, name: str) -> bool:
+    """无标记文件仅在其首行精确匹配已确认的历史版本生成签名时，才视为可迁移旧版格式。"""
+    sig = LEGACY_WHOLE_FILE_SIGNATURES.get(name)
+    if not sig:
+        return False
+    lines = raw.splitlines()
+    return bool(lines) and lines[0].strip() == sig
+
+
 def write_generated(path: Path, name: str, region: str) -> str:
-    """写生成区。返回 'created' / 'regenerated'（保留用户区）/ 'migrated'（旧格式）。"""
+    """写生成区。返回 'created' / 'regenerated'（保留用户区）/ 'migrated'（已确认旧版格式）。
+
+    标记结构异常（缺 BEGIN / 缺 END / 标记重复 / 顺序颠倒 / 无标记且非已确认旧版格式）
+    抛出 IndexWriteBlocked：不写入任何内容，原文件逐字节保留。
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     b, e = begin_marker(name), end_marker(name)
-    if path.exists():
-        text = path.read_text(encoding="utf-8")
-        bi = text.find(b)
-        ei = text.find(e)
-        if bi != -1 and ei != -1 and ei > bi:
-            region_start = bi + len(b)
-            # 保留 begin 标记后的换行风格：写 "begin\nregion\nend"
-            new_text = text[:bi] + b + "\n" + region + e + text[ei + len(e):]
-            path.write_text(new_text, encoding="utf-8", newline="\n")
+    if not path.exists():
+        path.write_text(default_layout(name, region), encoding="utf-8", newline="\n")
+        return "created"
+    # 原始文本（newline="" 不做换行翻译），保证未修改区域逐字节保留并尽量维持换行风格
+    with path.open("r", encoding="utf-8", newline="") as f:
+        raw = f.read()
+    nb, ne = raw.count(b), raw.count(e)
+    if nb == 1 and ne == 1:
+        bi, ei = raw.find(b), raw.find(e)
+        if ei > bi:
+            crlf = "\r\n" in raw
+            nl = "\r\n" if crlf else "\n"
+            region_out = region.replace("\n", nl) if crlf else region
+            new_text = raw[:bi] + b + nl + region_out + e + raw[ei + len(e):]
+            path.write_text(new_text, encoding="utf-8", newline="")
             return "regenerated"
-        # 旧版整文件（无标记）：迁移为标准结构（旧版无用户区约定）
+        raise IndexWriteBlocked(
+            f"{path.name}: END 标记位于 BEGIN 之前（标记顺序异常）；已阻断写入，原文件保留。")
+    if nb == 0 and ne == 0 and _is_legacy_whole_file(raw, name):
+        # 已确认的合法旧版整文件格式：迁移为标准标记结构（旧版无用户区约定）
         path.write_text(default_layout(name, region), encoding="utf-8", newline="\n")
         return "migrated"
-    path.write_text(default_layout(name, region), encoding="utf-8", newline="\n")
-    return "created"
+    if nb > 1 or ne > 1:
+        raise IndexWriteBlocked(
+            f"{path.name}: 生成区标记重复（BEGIN×{nb}，END×{ne}）；已阻断写入，原文件保留。")
+    if nb == 1 and ne == 0:
+        raise IndexWriteBlocked(
+            f"{path.name}: 缺少 END 生成区标记（{end_marker(name)}）；已阻断写入，原文件保留。")
+    if nb == 0 and ne == 1:
+        raise IndexWriteBlocked(
+            f"{path.name}: 缺少 BEGIN 生成区标记（{begin_marker(name)}）；已阻断写入，原文件保留。")
+    raise IndexWriteBlocked(
+        f"{path.name}: 未找到生成区标记，且首行不符合已确认的旧版索引格式特征；"
+        "无法区分生成区与用户维护内容，已阻断整文件覆盖，原文件保留（请人工确认后处理）。")
 
 
 def extract_region(text: str, name: str) -> str | None:

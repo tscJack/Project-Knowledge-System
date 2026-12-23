@@ -613,9 +613,13 @@ def cmd_closeout(args) -> int:
 
 def cmd_index(args) -> int:
     instance = Path(args.instance).resolve()
-    from pks_index import render_active_bugs, write_generated
-    status = write_generated(instance / "state" / "ACTIVE-BUGS.md", "ACTIVE-BUGS",
-                             render_active_bugs(instance))
+    from pks_index import IndexWriteBlocked, render_active_bugs, write_generated
+    try:
+        status = write_generated(instance / "state" / "ACTIVE-BUGS.md", "ACTIVE-BUGS",
+                                 render_active_bugs(instance))
+    except IndexWriteBlocked as e:
+        print_zh(f"[阻断] {e}")
+        return EXIT_BLOCKED
     if not args.quiet:
         print_zh(f"[OK] state/ACTIVE-BUGS.md 已生成（{status}；只改生成区域，保留用户维护区）。")
     return 0

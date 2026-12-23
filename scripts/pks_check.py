@@ -196,7 +196,7 @@ def check_tasks(instance: Path, col: Collector):
 
 
 def check_acceptance(instance: Path, col: Collector):
-    from feature_workflow import ac_rows
+    from feature_workflow import ac_gate_problems, ac_rows
     found = 0
     for d, fm, _, err in _feature_files(instance):
         found += 1
@@ -207,10 +207,13 @@ def check_acceptance(instance: Path, col: Collector):
         acs = ac_rows(_feature_body(d))
         for a in acs:
             col.emit("Passed", f"AC 行可解析：{rel} {a['id']}")
+        # Verified / Released 执行严格证据门禁（PKS-CORE-DATA-INTEGRITY-001）；
+        # 其他生命周期按现有策略不做 AC 强制，避免影响日常开发中的记录
         if fm.get("lifecycle_status") in ("verified", "released"):
-            bad = [a["id"] for a in acs if a["mandatory"] and a["result"] != "Passed"]
-            if bad:
-                col.emit("Failed", f"Acceptance Gate：{rel}", f"verified 但强制 AC 未 Passed：{bad}")
+            gate_problems = ac_gate_problems(_feature_body(d))
+            if gate_problems:
+                for p in gate_problems:
+                    col.emit("Failed", f"Acceptance Gate：{rel}", p)
             else:
                 col.emit("Passed", f"Acceptance Gate：{rel}")
     if found == 0:
@@ -550,7 +553,8 @@ def check_secrets(instance: Path, col: Collector, fast: bool = False):
 # ---------------------------------------------------------------- Index 与组合
 
 def check_index_consistency(instance: Path, col: Collector, regenerate: bool = False):
-    from pks_index import render_active_bugs, render_active_features, region_status, write_generated
+    from pks_index import (IndexWriteBlocked, render_active_bugs,
+                           render_active_features, region_status, write_generated)
     from bug_workflow import bug_files
     from feature_workflow import feature_dirs
     specs = [
@@ -560,7 +564,11 @@ def check_index_consistency(instance: Path, col: Collector, regenerate: bool = F
     for name, render, records in specs:
         path = instance / "state" / f"{name}.md"
         if regenerate:
-            st = write_generated(path, name, render(instance))
+            try:
+                st = write_generated(path, name, render(instance))
+            except IndexWriteBlocked as e:
+                col.emit("Blocked", f"{name} 写入阻断（原文件保留）", str(e))
+                continue
             col.emit("Passed", f"{name} 生成区已更新（{st}；只改生成区域，保留用户维护区）")
             continue
         if not path.exists():
@@ -576,7 +584,9 @@ def check_index_consistency(instance: Path, col: Collector, regenerate: bool = F
             col.emit("Failed", f"{name} 生成区被修改/过期",
                      "与源记录重建结果不一致（手工改生成区或未重建）；运行 index 重建")
         elif st == "NO_MARKERS":
-            col.emit("Failed", f"{name} 缺少生成区标记", "无法区分生成区与用户区；请运行 index 迁移")
+            col.emit("Failed", f"{name} 缺少生成区标记",
+                     "无法区分生成区与用户区；index 仅迁移已确认的旧版格式，"
+                     "其余结构异常将阻断写入以保护文件，请人工检查该文件")
         else:
             col.emit("Failed", f"{name} 状态异常", st)
 
