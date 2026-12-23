@@ -273,8 +273,8 @@ class TestIntegration(B06TestBase):
         files = list(self.fdir.glob("INTEGRATION-*"))
         self.assertEqual(len(files), 1)  # 同一 Integration 文件
         text = files[0].read_text(encoding="utf-8")
-        self.assertIn("## Round 1", text)
-        self.assertIn("## Round 2", text)  # 追加轮次，不建 v2
+        self.assertIn("## 第 1 轮", text)
+        self.assertIn("## 第 2 轮", text)  # 追加轮次，不建 v2
         self.advance(self.fid, "integrating")
         self.advance(self.fid, "acceptance_testing", "--has-integration")
 
@@ -505,7 +505,11 @@ class TestScopeChangeAddAc(B06TestBase):
         return (self.fdir / "FEATURE.md").read_text(encoding="utf-8")
 
     def _ac_section(self, text):
-        m = re.search(r"## Acceptance criteria\n(.*?)(?=\n## |\Z)", text, re.S)
+        m = re.search(r"## (?:验收标准|Acceptance criteria)\n(.*?)(?=\n## |\Z)", text, re.S)
+        return m.group(1) if m else ""
+
+    def _workflow_log(self, text):
+        m = re.search(r"## (?:工作流变更记录|Change log)\n(.*?)(?=\n## |\Z)", text, re.S)
         return m.group(1) if m else ""
 
     def _ac_ids(self, text):
@@ -535,7 +539,7 @@ class TestScopeChangeAddAc(B06TestBase):
         # spec_version 递增；影响分析与重新确认写入
         self.assertEqual(self._spec_version(after), "0.2")
         self.assertIn("调整需求范围", after)
-        cl = after.split("## Change log", 1)[1]
+        cl = self._workflow_log(after)
         self.assertIn("Scope Change v0.2", cl)
         self.assertNotIn("新增 AC", cl)
         self.assertNotIn("新增", cl)
@@ -551,7 +555,7 @@ class TestScopeChangeAddAc(B06TestBase):
         # 原有 AC-01 保持不变
         self.assertIn(ac01_row, after)
         self.assertEqual(self._spec_version(after), "0.2")
-        cl = after.split("## Change log", 1)[1]
+        cl = self._workflow_log(after)
         self.assertIn("新增 AC-02", cl)
 
     def test_c_repeated_without_add_ac_never_creates_placeholder(self):
@@ -568,7 +572,7 @@ class TestScopeChangeAddAc(B06TestBase):
         self.assertEqual(self._spec_version(after2), "0.3")
         self.assertEqual(self._ac_ids(after2), before_ids)
         self.assertNotIn("AC-02", after2)
-        cl = after2.split("## Change log", 1)[1]
+        cl = self._workflow_log(after2)
         self.assertIn("Scope Change v0.2", cl)
         self.assertIn("Scope Change v0.3", cl)
         self.assertNotIn("新增 AC", cl)
@@ -642,21 +646,21 @@ class TestAcSetTableScope(B06TestBase):
         r = self._run("AC-01", "Passed", "测试输出证据")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         t = self._text()
-        self.assertEqual(self._row(t, "Acceptance criteria", "AC-01"),
-                         "| AC-01 | 前置条件 | 操作 | 可观察结果 | Yes | Passed | 测试输出证据 |")
-        self.assertEqual(self._row(t, "Verification evidence", "AC-01"),
+        self.assertEqual(self._row(t, "验收标准", "AC-01"),
+                         "| AC-01 | 前置条件 | 操作条件 | 预期结果 | Yes | Passed | 测试输出证据 |")
+        self.assertEqual(self._row(t, "验证记录", "AC-01"),
                          "| AC-01 | 未执行 | 按验收标准 | 未执行 | Passed | 测试输出证据 | — |")
 
     # ---------- Test B ----------
     def test_b_creates_missing_ve_row_without_fabricating(self):
         self._add_ac("AC-05", then="导出文件可下载")
-        self.assertIsNone(self._row(self._text(), "Verification evidence", "AC-05"))
+        self.assertIsNone(self._row(self._text(), "验证记录", "AC-05"))
         r = self._run("AC-05", "Passed", "AC-05真实验证证据")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         t = self._text()
-        self.assertEqual(self._row(t, "Acceptance criteria", "AC-05"),
+        self.assertEqual(self._row(t, "验收标准", "AC-05"),
                          "| AC-05 | 前置 | 操作 | 导出文件可下载 | Yes | Passed | AC-05真实验证证据 |")
-        ve = self._row(t, "Verification evidence", "AC-05")
+        ve = self._row(t, "验证记录", "AC-05")
         self.assertIsNotNone(ve)
         cells = [c.strip() for c in ve.strip("|").split("|")]
         self.assertEqual(len(cells), 7)
@@ -672,7 +676,7 @@ class TestAcSetTableScope(B06TestBase):
     def test_c_other_sections_with_same_ac_id_untouched(self):
         t = self._text()
         injected = "## Extra notes\n\n| AC-01 | 其他章节记录 | 不应修改 |\n|---|---|---|\n\n"
-        idx = t.rindex("## Change log")
+        idx = t.rindex("## 工作流变更记录")
         self._write(t[:idx] + injected + t[idx:])
         r = self._run("AC-01", "Passed", "隔离验证证据")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -680,9 +684,9 @@ class TestAcSetTableScope(B06TestBase):
         self.assertIn("| AC-01 | 其他章节记录 | 不应修改 |", t2)
         self.assertEqual(self._sec(t2, "Extra notes").strip(),
                          "| AC-01 | 其他章节记录 | 不应修改 |\n|---|---|---|")
-        self.assertEqual(self._row(t2, "Acceptance criteria", "AC-01"),
-                         "| AC-01 | 前置条件 | 操作 | 可观察结果 | Yes | Passed | 隔离验证证据 |")
-        self.assertEqual(self._row(t2, "Verification evidence", "AC-01"),
+        self.assertEqual(self._row(t2, "验收标准", "AC-01"),
+                         "| AC-01 | 前置条件 | 操作条件 | 预期结果 | Yes | Passed | 隔离验证证据 |")
+        self.assertEqual(self._row(t2, "验证记录", "AC-01"),
                          "| AC-01 | 未执行 | 按验收标准 | 未执行 | Passed | 隔离验证证据 | — |")
 
     # ---------- Test D ----------
@@ -690,11 +694,11 @@ class TestAcSetTableScope(B06TestBase):
         self._add_ac("AC-05", then="可下载")
         r1 = self._run("AC-05", "Failed", "首轮失败证据")
         self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
-        rows1 = [r for r in self._rows(self._text(), "Verification evidence") if r.startswith("| AC-05 ")]
+        rows1 = [r for r in self._rows(self._text(), "验证记录") if r.startswith("| AC-05 ")]
         self.assertEqual(rows1, ["| AC-05 | — | 可下载 | — | Failed | 首轮失败证据 | — |"])
         r2 = self._run("AC-05", "Passed", "二次回归通过证据")
         self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
-        rows2 = [r for r in self._rows(self._text(), "Verification evidence") if r.startswith("| AC-05 ")]
+        rows2 = [r for r in self._rows(self._text(), "验证记录") if r.startswith("| AC-05 ")]
         self.assertEqual(len(rows2), 1)
         self.assertEqual(rows2[0], "| AC-05 | — | 可下载 | — | Passed | 二次回归通过证据 | — |")
 
@@ -702,7 +706,7 @@ class TestAcSetTableScope(B06TestBase):
     def test_e_ac_only_in_other_section_blocked(self):
         t = self._text()
         injected = "## Other table\n\n| AC-99 | 其他 | x | y | Yes | Not Run | — |\n\n"
-        idx = t.rindex("## Change log")
+        idx = t.rindex("## 工作流变更记录")
         self._write(t[:idx] + injected + t[idx:])
         before = self._text()
         r = self._run("AC-99", "Passed", "测试证据")
@@ -716,43 +720,43 @@ class TestAcSetTableScope(B06TestBase):
         self.assertEqual(self._run("AC-01", "Passed", "证据A").returncode, 0)
         self.assertEqual(self._run("AC-05", "Blocked", "环境不可用").returncode, 0)
         t = self._text()
-        for heading in ("Acceptance criteria", "Verification evidence"):
+        for heading in ("验收标准", "验证记录"):
             for row in self._rows(t, heading):
                 cells = [c.strip() for c in row.strip("|").split("|")]
                 self.assertEqual(len(cells), 7, f"{heading} 列数异常: {row}")
-        self.assertEqual(self._row(t, "Acceptance criteria", "AC-01"),
-                         "| AC-01 | 前置条件 | 操作 | 可观察结果 | Yes | Passed | 证据A |")
-        self.assertEqual(self._row(t, "Verification evidence", "AC-01"),
+        self.assertEqual(self._row(t, "验收标准", "AC-01"),
+                         "| AC-01 | 前置条件 | 操作条件 | 预期结果 | Yes | Passed | 证据A |")
+        self.assertEqual(self._row(t, "验证记录", "AC-01"),
                          "| AC-01 | 未执行 | 按验收标准 | 未执行 | Passed | 证据A | — |")
-        self.assertEqual(self._row(t, "Verification evidence", "AC-05"),
+        self.assertEqual(self._row(t, "验证记录", "AC-05"),
                          "| AC-05 | — | 可下载 | — | Blocked | 环境不可用 | — |")
         # 表头与分隔行仍有效
-        self.assertIn("| AC ID | Given | When | Then | Mandatory | Result | Evidence |", t)
-        self.assertIn("| AC ID | Test / Command | Expected | Actual | Result | Evidence | Executed At / By |", t)
+        self.assertIn("| 验收项编号 | 前置条件 | 操作条件 | 预期结果 | 是否必需 | 验收结果 | 验收证据 |", t)
+        self.assertIn("| 验收项编号 | 测试方式或执行命令 | 预期结果 | 实际结果 | 执行结果 | 验证证据 | 执行时间及执行者 |", t)
         self.assertIn("|---|---|---|---|---|---|---|", t)
 
     # ---------- Test G ----------
     def test_g_abnormal_structures_blocked_without_partial_write(self):
         base = self._text()
         cases = []
-        # 1) 缺少 Acceptance criteria 章节
+        # 1) 缺少验收标准章节
         cases.append(("missing AC section",
-                      re.sub(r"^## Acceptance criteria\n.*?(?=^## )", "", base, count=1, flags=re.S | re.M)))
-        # 2) 缺少 Verification evidence 章节
+                      re.sub(r"^## 验收标准\n.*?(?=^## )", "", base, count=1, flags=re.S | re.M)))
+        # 2) 缺少验证记录章节
         cases.append(("missing VE section",
-                      re.sub(r"^## Verification evidence\n.*?(?=^## )", "", base, count=1, flags=re.S | re.M)))
-        # 3) Acceptance criteria 行少一列
+                      re.sub(r"^## 验证记录\n.*?(?=^## )", "", base, count=1, flags=re.S | re.M)))
+        # 3) 验收标准行少一列
         ac_row = next(l for l in base.splitlines() if l.startswith("| AC-01 | 前置条件 |"))
         cases.append(("AC row bad columns", base.replace(
-            ac_row, "| AC-01 | 前置条件 | 操作 | 可观察结果 | Yes | Not Run |", 1)))
-        # 4) Acceptance criteria 目标 AC 重复
+            ac_row, "| AC-01 | 前置条件 | 操作条件 | 预期结果 | Yes | Not Run |", 1)))
+        # 4) 验收标准目标 AC 重复
         cases.append(("duplicate AC row", base.replace(ac_row, ac_row + "\n" + ac_row, 1)))
-        # 5) Verification evidence 行少一列
+        # 5) 验证记录行少一列
         ve_row = next(l for l in base.splitlines()
                       if l.startswith("| AC-01 | 未执行 | 按验收标准 |"))
         cases.append(("VE row bad columns", base.replace(
             ve_row, "| AC-01 | 未执行 | 按验收标准 | 未执行 | Not Run | — |", 1)))
-        # 6) Verification evidence 目标 AC 重复
+        # 6) 验证记录目标 AC 重复
         cases.append(("duplicate VE row", base.replace(ve_row, ve_row + "\n" + ve_row, 1)))
         for name, text in cases:
             with self.subTest(case=name):

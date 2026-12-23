@@ -92,7 +92,15 @@ def append_changelog(fm: dict, body: str, note: str, actor: str) -> str:
     if m:
         body = body[:m.end()] + line + "\n" + body[m.end():]
     else:
-        body += f"\n{anchor}\n|---|---|---|---|\n{line}\n"
+        hm = None
+        for heading in ("变更记录", "Change log"):
+            hm = re.search(rf"^## {re.escape(heading)}[^\n]*\n", body, re.M)
+            if hm:
+                break
+        if hm:
+            body = body[:hm.end()] + f"\n{anchor}\n|---|---|---|---|\n{line}\n" + body[hm.end():]
+        else:
+            body += f"\n## 变更记录\n\n{anchor}\n|---|---|---|---|\n{line}\n"
     return body
 
 
@@ -108,22 +116,44 @@ def find_bug(instance: Path, bug_id: str) -> Path | None:
     return None
 
 
+REGRESSION_SECTIONS = ("回归验证", "Regression evidence")
+FIX_SECTIONS = ("修复方案", "Fix")
+KNOWLEDGE_UPDATE_SECTIONS = ("知识更新", "Knowledge update")
+CHANGELOG_SECTIONS = ("变更记录", "Change log")
+
+
+def _md_section(body: str, *headings: str):
+    """定位 `## <heading>` 章节正文（至下一个 `## ` 或文末）；支持中文标题与历史英文标题。"""
+    for heading in headings:
+        m = re.search(rf"^## {re.escape(heading)}[^\n]*\n(.*?)(?=^## |\Z)",
+                      body, re.S | re.M)
+        if m:
+            return m
+    return None
+
+
 def regression_rows(body: str) -> list[dict]:
-    """解析 Regression evidence 表格为行字典。"""
-    sec = re.search(r"## Regression evidence\n(.*?)(?=\n## |\Z)", body, re.S)
+    """解析回归验证（Regression evidence）表格为行字典。"""
+    sec = _md_section(body, *REGRESSION_SECTIONS)
     rows = []
     if not sec:
         return rows
     for line in sec.group(1).splitlines():
-        if line.startswith("|") and not re.match(r"^\|\s*(Scenario|-)", line):
-            cells = [c.strip() for c in line.strip("|").split("|")]
-            if len(cells) >= 6:
-                rows.append({
-                    "scenario": cells[0], "command": cells[1],
-                    "env_commit": cells[2], "expected": cells[3],
-                    "actual": cells[4], "result": cells[5],
-                    "evidence": cells[6] if len(cells) > 6 else "",
-                })
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if not cells:
+            continue
+        first = cells[0]
+        if first in ("Scenario", "场景") or re.fullmatch(r"[-: ]+", first):
+            continue
+        if len(cells) >= 6:
+            rows.append({
+                "scenario": cells[0], "command": cells[1],
+                "env_commit": cells[2], "expected": cells[3],
+                "actual": cells[4], "result": cells[5],
+                "evidence": cells[6] if len(cells) > 6 else "",
+            })
     return rows
 
 
@@ -302,18 +332,20 @@ def cmd_evidence(args) -> int:
            f"{args.environment or '—'} | {args.expected or '—'} | {args.actual or '—'} | "
            f"{args.result} | {args.evidence_text or ('静态证据，不作为运行回归' if is_static else '—')} | "
            f"{today()} / {args.by or 'agent'} |")
-    anchor = "## Regression evidence"
-    idx = body.index(anchor)
-    sec_end = body.find("\n\n## ", idx)
-    sec_end = sec_end if sec_end != -1 else len(body)
-    section = body[idx:sec_end]
+    sec = _md_section(body, *REGRESSION_SECTIONS)
+    if sec is None:
+        raise ValueError("缺少 `## 回归验证`（Regression evidence）章节，无法登记回归证据。")
+    sec_start = sec.start()
+    section = body[sec_start:sec.end()]
     table_lines = [m for m in re.finditer(r"^\|.*$", section, re.M)]
     if table_lines:
         last = table_lines[-1]
-        insert_at = idx + last.end()
+        insert_at = sec_start + last.end()
         body = body[:insert_at] + "\n" + row + body[insert_at:]
     else:
-        body = body[:sec_end] + row + "\n" + body[sec_end:]
+        heading_end = body.find("\n", sec_start)
+        insert_at = heading_end + 1 if heading_end != -1 else sec.end()
+        body = body[:insert_at] + "\n" + row + "\n" + body[insert_at:]
     if is_static:
         print_zh("[记录] 已登记为静态证据：不得声称运行回归通过（B-09.3）。")
     set_fm(fm, "updated_at", today())
@@ -347,8 +379,16 @@ def cmd_root_cause(args) -> int:
     else:
         n = len(root_causes(body)) + 1
         rc_id = f"RC-{n:02d}"
-        anchor_idx = body.index("## Fix")
-        body = body[:anchor_idx] + f"\n### {rc_id}：{args.title}\n\n" + section + "\n" + body[anchor_idx:]
+        fix_m = None
+        for heading in FIX_SECTIONS:
+            fix_m = re.search(rf"^## {re.escape(heading)}[ \t]*$", body, re.M)
+            if fix_m:
+                break
+        if fix_m is None:
+            body = body.rstrip() + f"\n\n### {rc_id}：{args.title}\n\n" + section
+        else:
+            anchor_idx = fix_m.start()
+            body = body[:anchor_idx] + f"\n### {rc_id}：{args.title}\n\n" + section + "\n" + body[anchor_idx:]
     set_fm(fm, "updated_at", today())
     save_bug(path, fm, body)
     if args.status == "confirmed":
@@ -537,14 +577,30 @@ def cmd_closeout(args) -> int:
     path = find_bug(instance, args.bug_id)
     if path:
         fm, body = load_bug(path)
-        block = (f"\n## Knowledge update\n\n- 处置结论：{result['disposition']}\n"
-                 f"- 依据：{result['rationale']}\n"
-                 f"- 关联：{result.get('duplicate_canonical') or args.knowledge_id or '—'}\n")
-        if "## Knowledge update" in body:
-            body = re.sub(r"## Knowledge update\n(?:.*\n)*?(?=\n## |\Z)",
-                          block.lstrip("\n") + "\n", body, count=1)
-        else:
-            body = body.replace("## Change log", block + "\n## Change log", 1)
+        block_body = (f"- 处置结论：{result['disposition']}\n"
+                      f"- 依据：{result['rationale']}\n"
+                      f"- 关联：{result.get('duplicate_canonical') or args.knowledge_id or '—'}\n")
+        replaced = False
+        for heading in KNOWLEDGE_UPDATE_SECTIONS:
+            m = re.search(rf"^## {re.escape(heading)}[ \t]*\n", body, re.M)
+            if m:
+                rest = body[m.end():]
+                nxt = re.search(r"^## ", rest, re.M)
+                end = m.end() + (nxt.start() if nxt else len(rest))
+                body = body[:m.end()] + "\n" + block_body + "\n" + body[end:]
+                replaced = True
+                break
+        if not replaced:
+            block = f"## 知识更新\n\n{block_body}\n"
+            cl_m = None
+            for heading in CHANGELOG_SECTIONS:
+                cl_m = re.search(rf"^## {re.escape(heading)}[^\n]*$", body, re.M)
+                if cl_m:
+                    break
+            if cl_m:
+                body = body[:cl_m.start()] + block + body[cl_m.start():]
+            else:
+                body = body.rstrip() + "\n\n" + block
         set_fm(fm, "updated_at", today())
         save_bug(path, fm, body)
     print(json.dumps(result, ensure_ascii=False, indent=2))

@@ -14,33 +14,33 @@
 | Created | YYYY-MM-DD |
 | Updated | YYYY-MM-DD |
 
-## Claim and Reuse Value
-- Knowledge claim：
+## 主张与复用价值
+- 知识主张：
 - 适用条件与不适用范围：
 - 跨任务复用价值：
 
-## Evidence and Scope
+## 证据与范围
 - 已有证据：
 - 待补证据：
 - 适用项目、仓库、组件、版本或环境：
 - 敏感数据处理：只保留脱敏摘要和查询口径。
 
-## Validation
-- Last checked: YYYY-MM-DD / 未开始
-- Reviewer：
-- Evidence & Traceability：pass / needs_evidence / conflict / N/A + 说明
-- Consistency & Scope：pass / needs_evidence / conflict / N/A + 说明
-- Reuse Value：pass / needs_evidence / N/A + 说明
-- Overall conclusion：not_started / pass / needs_evidence / conflict
-- Next action：
+## 验证
+- 最近检查：YYYY-MM-DD / 未开始
+- 审核人：
+- 证据与可追溯性：pass / needs_evidence / conflict / N/A + 说明
+- 一致性与范围：pass / needs_evidence / conflict / N/A + 说明
+- 复用价值：pass / needs_evidence / N/A + 说明
+- 总体结论：not_started / pass / needs_evidence / conflict
+- 下一步：
 
-## Decision and Target
-- Approval required：yes / no
-- Approval event：approver / date / approved scope / decision source；未批准填 pending
-- Decision：pending / approved / rejected
-- Canonical target and exact insertion/update location：
-- Promotion result：目标路径 + commit（写入成功后填写）
+## 决策与目标
+- 是否需要审批：yes / no
+- 审批事件：approver / date / approved scope / decision source；未批准填 pending
+- 决策：pending / approved / rejected
+- Canonical 目标及精确插入/更新位置：
+- 晋升结果：pending
 
-## Change Log
-| Date | Change | Evidence / Decision | By |
+## 变更记录
+| 日期 | 变更 | 证据 / 决策 | 操作人 |
 |---|---|---|---|

@@ -47,13 +47,15 @@ def update_frontmatter(text: str, field: str, value) -> str:
 
 def append_change_log(text: str, change: str, evidence: str) -> str:
     line = f"| {today()} | {change} | {evidence} | knowledge_evolve |"
-    anchor = "| 日期 | 变更 | 证据 / 决策 | 操作人 |"
-    if anchor in text:
-        return text.replace(anchor, anchor + "\n" + line, 1)
-    alt = "| 日期 | 变更 | 证据 / 决策 | 操作人 |"
-    if alt in text:
-        return text.replace(alt, alt + "\n" + line, 1)
-    return text + f"\n{anchor}\n{line}\n"
+    anchors = ("| 日期 | 变更 | 证据 / 决策 | 操作人 |",
+               "| Date | Change | Evidence / Decision | By |")
+    for anchor in anchors:
+        m = re.search(re.escape(anchor) + r"\n\|[-| ]+\|\n", text)
+        if m:
+            return text[:m.end()] + line + "\n" + text[m.end():]
+        if anchor in text:
+            return text.replace(anchor, anchor + "\n" + line, 1)
+    return text + f"\n{anchors[0]}\n|---|---|---|---|\n{line}\n"
 
 
 def set_list_field(text: str, field: str, item: str) -> str:

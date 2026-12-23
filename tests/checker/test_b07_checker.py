@@ -216,8 +216,8 @@ class TestDomainCheckers(B07TestBase):
                    "--feature-id", fid, "--to", "verified", "--knowledge-disposition", "not-needed: 测试")
         fm_path = fdir / "FEATURE.md"
         fm_path.write_text(fm_path.read_text(encoding="utf-8").replace(
-            "| AC-01 | 前置条件 | 操作 | 可观察结果 | Yes | Passed | 报告 |",
-            "| AC-01 | 前置条件 | 操作 | 可观察结果 | Yes | Not Run | — |"), encoding="utf-8")
+            "| AC-01 | 前置条件 | 操作条件 | 预期结果 | Yes | Passed | 报告 |",
+            "| AC-01 | 前置条件 | 操作条件 | 预期结果 | Yes | Not Run | — |"), encoding="utf-8")
         r = self.check("acceptance")
         self.assertEqual(r.returncode, 1)
         self.assertIn("Acceptance Gate", r.stdout)

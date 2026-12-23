@@ -46,7 +46,8 @@ def read_candidate(path: Path) -> dict:
         m = re.search(rf"^\|\s*{label}\s*\|\s*(.*?)\s*\|\s*$", text, re.M | re.S)
         return (m.group(1).strip() if m else "")
     status_m = re.search(r"^\|\s*Status\s*\|\s*([A-Za-z_]+)\s*\|", text, re.M)
-    claim = re.search(r"## Claim and Reuse Value\s*\n- Knowledge claim：(.+)", text)
+    claim = re.search(r"^## (?:主张与复用价值|Claim and Reuse Value)[ \t]*\n+- (?:知识主张|Knowledge claim)：(.*)$",
+                      text, re.M)
     return {
         "text": text,
         "status": status_m.group(1).lower() if status_m else None,
@@ -62,11 +63,13 @@ def set_status(text: str, new_status: str, note: str) -> str:
     text = re.sub(r"^(\|\s*Status\s*\|\s*)[A-Za-z_]+(\s*\|)",
                   rf"\g<1>{new_status}\g<2>", text, count=1, flags=re.M)
     log_line = f"| {today()} | status -> {new_status}（{note}） | script |"
-    header = "| 日期 | Change | Evidence / Decision | By |"
-    m = re.search(re.escape(header) + r"\n\|[-| ]+\|\n", text)
-    if m:
-        return text[:m.end()] + log_line + "\n" + text[m.end():]
-    return text + f"\n{header}\n|---|---|---|---|\n{log_line}\n"
+    headers = ("| 日期 | 变更 | 证据 / 决策 | 操作人 |",
+               "| 日期 | Change | Evidence / Decision | By |")
+    for header in headers:
+        m = re.search(re.escape(header) + r"\n\|[-| ]+\|\n", text)
+        if m:
+            return text[:m.end()] + log_line + "\n" + text[m.end():]
+    return text + f"\n{headers[0]}\n|---|---|---|---|\n{log_line}\n"
 
 
 def git_commit(instance: Path, message: str) -> str | None:
@@ -139,7 +142,7 @@ def run(args: argparse.Namespace) -> int:
         if args.simulate_write_failure:
             print_zh("[模拟] Canonical 写入失败（--simulate-write-failure）。")
         else:
-            section = (f"\n## Merge from {kc_id}（{today()}）\n\n{claim_body}\n\n"
+            section = (f"\n## 合并自 {kc_id}（{today()}）\n\n{claim_body}\n\n"
                        f"> 来源 Candidate：{kc_id}（Merge 默认路径；已有 Owner 承载，未新建文档）\n")
             with open(target, "a", encoding="utf-8", newline="\n") as f:
                 f.write(section)
@@ -184,12 +187,12 @@ def run(args: argparse.Namespace) -> int:
 
     # ---- 写入成功 + 已提交 → 才置 promoted ----
     text = set_status(cand["text"], "promoted", f"{args.action} -> {target_rel} @ {commit}")
-    text = text.replace("Canonical target and exact insertion/update location：TBD",
-                        f"Canonical target and exact insertion/update location：{target_rel}")
-    text = text.replace("Promotion result：pending",
-                        f"Promotion result：{target_rel} + commit {commit}")
-    if "Promotion result" not in text:
-        text += f"\nPromotion result：{target_rel} + commit {commit}\n"
+    for label in ("Canonical 目标及精确插入/更新位置", "Canonical target and exact insertion/update location"):
+        text = text.replace(f"{label}：TBD", f"{label}：{target_rel}")
+    for label in ("晋升结果", "Promotion result"):
+        text = text.replace(f"{label}：pending", f"{label}：{target_rel} + commit {commit}")
+    if "晋升结果" not in text and "Promotion result" not in text:
+        text += f"\n- 晋升结果：{target_rel} + commit {commit}\n"
     cand_path.write_text(text, encoding="utf-8", newline="\n")
     print_zh(f"[OK] {kc_id} → promoted（{args.action} -> {target_rel}，commit {commit}）。")
     return 0
@@ -212,12 +215,19 @@ def build_know_file(know_id: str, title: str, domain: str, kind: str,
     content = re.sub(r"^type:.*$", f"type: {kind or 'implementation'}", content, count=1, flags=re.M)
     heading = f"# {title or cand['claim'][:40]}"
     content = re.sub(r"^# 知识标题$", heading, content, count=1, flags=re.M)
-    content = content.replace("## Summary\n用一句简体中文说明可复用主张。",
-                              f"## Summary\n{cand['claim'] or '（见 Details）'}")
-    content = content.replace("## Details\n描述事实、条件、边界和可操作说明。",
-                              f"## Details\n{claim_body}")
-    content = content.replace("## Evidence\n- 证据路径、提交、测试或用户确认范围。",
-                              f"## Evidence\n- {cand['source']}\n- Candidate: {cand['kc_id'].group(1) if cand['kc_id'] else ''}")
+    summary_value = cand["claim"] or "（见详情）"
+    details_value = claim_body
+    source_line = f"- {cand['source']}\n- 候选来源：{cand['kc_id'].group(1) if cand['kc_id'] else ''}"
+    for old, new in (
+        ("## Summary\n用一句简体中文说明可复用主张。", f"## 概述\n{summary_value}"),
+        ("## 概述\n用一句简体中文说明可复用主张。", f"## 概述\n{summary_value}"),
+        ("## Details\n描述事实、条件、边界和可操作说明。", f"## 详情\n{details_value}"),
+        ("## 详情\n描述事实、条件、边界和可操作说明。", f"## 详情\n{details_value}"),
+        ("## Evidence\n- 证据路径、提交、测试或用户确认范围。", f"## 证据\n{source_line}"),
+        ("## 证据\n- 证据路径、提交、测试或用户确认范围。", f"## 证据\n{source_line}"),
+    ):
+        if old in content:
+            content = content.replace(old, new)
     return content
 
 

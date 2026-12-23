@@ -313,7 +313,7 @@ def check_integration(instance: Path, col: Collector):
             rel = f.relative_to(instance).as_posix()
             text = f.read_text(encoding="utf-8")
             for i, line in enumerate(text.splitlines(), 1):
-                if not line.startswith("|") or re.match(r"^\|\s*(Scenario|---|-|\s*\|)", line):
+                if not line.startswith("|") or re.match(r"^\|\s*(Scenario|场景|---|-|\s*\|)", line):
                     continue
                 cells = [c.strip() for c in line.strip("|").split("|")]
                 if len(cells) < 6:

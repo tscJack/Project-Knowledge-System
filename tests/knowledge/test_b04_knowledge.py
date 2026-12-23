@@ -369,7 +369,7 @@ class TestPromotionTransaction(B04TestBase):
         self.assertIn("commit", text)
         self.assertIn("KNOW-DEMO-001", text)
         know = self.instance / "knowledge" / "domains" / "backend" / "KNOW-DEMO-001-test.md"
-        self.assertIn("Merge from KC-DEMO-001", know.read_text(encoding="utf-8"))
+        self.assertIn("合并自 KC-DEMO-001", know.read_text(encoding="utf-8"))
 
     def test_t13_merge_is_default_no_new_document(self):
         self._authorize_merge_target()

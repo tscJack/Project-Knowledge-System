@@ -26,7 +26,7 @@ tasks:
     owner: "待分配"
     repository_id: null
     component_id: null
-    scope: "覆盖 FEATURE.md 中全部强制 Acceptance Criteria"
+    scope: "覆盖 FEATURE.md 中全部强制验收标准"
     depends_on: [BE-01]
     status: not_started
     done_when:
@@ -43,14 +43,14 @@ decisions: []
 
 > YAML Frontmatter 是任务元数据的唯一机器事实来源。以下正文只记录协作说明、阻塞讨论和追加式变更日志，不得重复维护任务状态。
 
-## Coordination
+## 协作说明
 
 - 由 `coordinator` 组织任务依赖、范围和验收收口。
 - 每项任务必须有 Owner、明确范围、依赖、Done 条件和验证结果。
 
-## Blockers and decisions
+## 阻塞与决策
 
-| 日期 | 阻塞/决策 | Owner | 解除条件/结论 |
+| 日期 | 阻塞/决策 | 负责人 | 解除条件/结论 |
 |---|---|---|---|
 
 ## Breakpoint（仅任务中断/切换 Agent 时填写）
@@ -60,8 +60,8 @@ decisions: []
 - **未决问题：**
 - **已知坑：**
 
-## Change log（追加式）
+## 变更记录（追加式）
 
-| 日期 | 变更 | 作者/Owner |
+| 日期 | 变更 | 作者/负责人 |
 |---|---|---|
 | 2026-12-16 | 初始任务拆分 | 待填写 |

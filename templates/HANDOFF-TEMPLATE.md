@@ -6,19 +6,19 @@
 > **Created At：** YYYY-MM-DD  
 > **Status：** `active` / `archived`
 
-## Goal and Scope
+## 目标与范围
 
-## Current State
+## 当前状态
 
-## Evidence and Decisions
+## 证据与决策
 
-## Remaining Work
+## 剩余工作
 
-## Next Action
+## 下一步
 
-## Risks and Permissions
+## 风险与权限
 
-## Related
+## 关联记录
 
 | 类型 | ID / Path | 关系 |
 |---|---|---|

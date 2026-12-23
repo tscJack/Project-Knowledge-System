@@ -6,54 +6,54 @@
 > **Last Verified：** 待填写  
 > **适用范围：** Repository / Component
 
-## Contract Summary
+## 契约摘要
 
 - 目的：
 - 版本：
 - 变更兼容性：
 
-## Provider and Consumers
+## 提供方与消费方
 
-| 类型 | Repository | Component | 责任/用途 |
+| 类型 | 仓库 | 组件 | 责任/用途 |
 |---|---|---|---|
 
-## Request
+## 请求
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
 
-## Response
+## 响应
 
 | 字段 | 类型 | 可空 | 说明 |
 |---|---|---|---|
 
-## Errors
+## 错误
 
 | 错误码 | 含义 | 调用方处理 |
 |---|---|---|
 
-## Auth and Permissions
+## 认证与权限
 
 适用时填写；不适用写明原因。
 
-## Compatibility
+## 兼容性
 
 - 向后兼容：
 - 弃用/迁移：
 
-## Verification
+## 验证
 
 - 源码/测试证据：
 - 真实调用/联调证据：
 - Last Verified：
 
-## Related
+## 关联
 
 - Feature：
 - BUG：
 - ADR：
 
-## Change Log
+## 变更记录
 
-| 日期 | 变更 | Owner |
+| 日期 | 变更 | 负责人 |
 |---|---|---|

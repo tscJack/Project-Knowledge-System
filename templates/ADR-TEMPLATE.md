@@ -5,29 +5,29 @@
 > **Owner：** 待填写  
 > **决策日期：** 待填写
 
-## Context
+## 背景
 
-## Decision
+## 决策
 
-## Alternatives
+## 备选方案
 
 | 方案 | 优点 | 代价/风险 | 选择结果 |
 |---|---|---|---|
 
-## Consequences
+## 影响与后果
 
-## Approval
+## 审批
 
 - 决策 Owner：
 - 批准人：
 - 批准范围：
 - 日期：
 
-## Evidence
+## 证据
 
-## Related
+## 关联记录
 
-## Change Log
+## 变更记录
 
-| 日期 | 变更 | Owner |
+| 日期 | 变更 | 负责人 |
 |---|---|---|

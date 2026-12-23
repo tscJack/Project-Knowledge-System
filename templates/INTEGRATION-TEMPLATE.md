@@ -2,29 +2,29 @@
 
 > 本文件只记录真实运行过的跨组件/外部联调。没有执行的场景写 `Not Run`；环境不可用写 `Blocked`。禁止写入凭据和生产个人数据。
 
-## Round 1 — YYYY-MM-DD
+## 第 1 轮 — YYYY-MM-DD
 
-- Date：
-- Environment：开发/测试环境名称及关键版本（不写主机、IP、账号）
-- Components：
+- 日期：
+- 环境：开发/测试环境名称及关键版本（不写主机、IP、账号）
+- 组件：
   - Component A：`branch@commit`
   - Component B：`branch@commit`
-- Contract IDs / Last verified：
+- 契约 ID / 最近验证时间：
 
-| Scenario | Request / Fixture | Expected | Actual | Result | Evidence |
+| 场景 | 请求 / 夹具 | 预期结果 | 实际结果 | 执行结果 | 证据 |
 |---|---|---|---|---|---|
 | 正常流程 | 脱敏摘要 | 预期行为 | 实际观察 | Not Run | — |
 
-## Contract mismatches
+## 契约不一致
 
-| Contract ID | 差异 | Owner | 状态/下一步 |
+| 契约 ID | 差异 | 负责人 | 状态/下一步 |
 |---|---|---|---|
 
-## Known issues
+## 已知问题
 
-| Issue / BUG ID | 现象 | Owner | 下一步 |
+| 问题 / BUG ID | 现象 | 负责人 | 下一步 |
 |---|---|---|---|
 
-## Round 2 — YYYY-MM-DD（有第二轮时追加；不创建 v2 文件）
+## 第 2 轮 — YYYY-MM-DD（有第二轮时追加；不创建 v2 文件）
 
 追加同样的环境、版本、场景和证据。

@@ -100,17 +100,49 @@ def save_tasks(feat_dir: Path, fm: dict, body: str) -> None:
     save_md(feat_dir / "TASKS.md", fm, body)
 
 
-def append_cl(text: str, note: str) -> str:
+def append_cl(text: str, note: str, heading: str = "工作流变更记录") -> str:
     line = f"| {today()} | {note} |"
     anchor = "| 日期 | 变更 |"
     m = re.search(re.escape(anchor) + r"[^\n]*\n\|[-| ]+\|\n", text)
     if m:
         return text[:m.end()] + line + "\n" + text[m.end():]
-    return text.rstrip() + f"\n\n## Change log\n\n| 日期 | 变更 |\n|---|---|\n{line}\n"
+    for h in (heading, "Workflow log", "Workflow change log"):
+        hm = re.search(rf"^## {re.escape(h)}[^\n]*$", text, re.M)
+        if hm:
+            table = f"\n\n| 日期 | 变更 |\n|---|---|\n{line}\n"
+            return text[:hm.end()] + table + text[hm.end():]
+    return text.rstrip() + f"\n\n## {heading}\n\n| 日期 | 变更 |\n|---|---|\n{line}\n"
+
+
+def _md_section(body: str, *headings: str):
+    """定位 `## <heading>` 章节正文（至下一个 `## ` 或文末）；支持中文标题与历史英文标题。"""
+    for heading in headings:
+        m = re.search(rf"^## {re.escape(heading)}[ \t]*\n(.*?)(?=^## |\Z)",
+                      body, re.S | re.M)
+        if m:
+            return m
+    return None
+
+
+def _md_section_loose(body: str, *prefixes: str):
+    """定位带条件后缀的 `## <prefix>…` 章节（中英文标题均可）。"""
+    for prefix in prefixes:
+        m = re.search(rf"^## {re.escape(prefix)}[^\n]*\n(.*?)(?=^## |\Z)",
+                      body, re.S | re.M)
+        if m:
+            return m
+    return None
+
+
+AC_SECTIONS = ("验收标准", "Acceptance criteria")
+VE_SECTIONS = ("验证记录", "Verification evidence")
+API_SECTIONS = ("API 接口约定", "API contracts")
+RISK_SECTIONS = ("风险与待解决问题", "Risks / open questions")
+LINKS_SECTIONS = ("证据与知识关联", "Evidence and knowledge links")
 
 
 def ac_rows(body: str) -> list[dict]:
-    sec = re.search(r"## Acceptance criteria\n(.*?)(?=\n## |\Z)", body, re.S)
+    sec = _md_section(body, *AC_SECTIONS)
     rows = []
     if not sec:
         return rows
@@ -127,15 +159,7 @@ class AcSetBlocked(ValueError):
     """ac-set 结构校验失败：返回阻断，不产生部分写盘。"""
 
 
-AC_SECTION = "Acceptance criteria"
-VE_SECTION = "Verification evidence"
 AC_ROW_RE = r"^\|\s*(AC-\d{2,})\s*\|(.*)\|[ \t]*$"
-
-
-def _md_section(body: str, heading: str):
-    """定位 `## <heading>` 章节正文（至下一个 `## ` 或文末）。"""
-    return re.search(rf"^## {re.escape(heading)}[ \t]*\n(.*?)(?=^## |\Z)",
-                     body, re.S | re.M)
 
 
 def _section_ac_hits(section_text: str, ac_id: str):
@@ -144,32 +168,31 @@ def _section_ac_hits(section_text: str, ac_id: str):
 
 
 def set_ac(body: str, ac_id: str, result: str, evidence: str) -> str:
-    """按章节隔离更新 AC 结果与证据（F-08）。
+    """按章节隔离更新 AC 结果与证据（F-08）；兼容中文标题与历史英文标题。
 
-    - Acceptance criteria：只在此章节内更新目标 AC 行的 Result（第 5 列）与 Evidence（第 6 列）；
-    - Verification evidence：只在此章节内更新目标行的 Result（第 4 列）与 Evidence（第 5 列）；
-      该章节缺少目标 AC 时补建一行（Expected 取自 Acceptance criteria 的 Then，
-      无法可靠取得的字段用 —，不虚构执行信息）；
+    - 验收标准（Acceptance criteria）：只在此章节内更新目标 AC 行的 Result（第 5 列）与 Evidence（第 6 列）；
+    - 验证记录（Verification evidence）：只在此章节内更新目标行的 Result（第 4 列）与 Evidence（第 5 列）；
+      该章节缺少目标 AC 时补建一行（预期结果取自验收标准的 Then，无法可靠取得的字段用 —，不虚构执行信息）；
     - 章节缺失/目标重复/目标行列数异常 → 抛出 AcSetBlocked，不返回部分结果。
     """
     ev = evidence.replace("|", "/").replace("\n", " ").strip() or "—"
-    ac_sec = _md_section(body, AC_SECTION)
+    ac_sec = _md_section(body, *AC_SECTIONS)
     if ac_sec is None:
-        raise AcSetBlocked(f"缺少 `## {AC_SECTION}` 章节，无法定位验收标准。")
-    ve_sec = _md_section(body, VE_SECTION)
+        raise AcSetBlocked("缺少 `## 验收标准`（Acceptance criteria）章节，无法定位验收标准。")
+    ve_sec = _md_section(body, *VE_SECTIONS)
     if ve_sec is None:
-        raise AcSetBlocked(f"缺少 `## {VE_SECTION}` 章节，无法记录验证证据。")
+        raise AcSetBlocked("缺少 `## 验证记录`（Verification evidence）章节，无法记录验证证据。")
 
     ac_hits = _section_ac_hits(ac_sec.group(1), ac_id)
     if not ac_hits:
-        raise AcSetBlocked(f"{ac_id} 不在 Acceptance criteria 中；新增验收项必须走 Scope Change（T23）。")
+        raise AcSetBlocked(f"{ac_id} 不在验收标准（Acceptance criteria）中；新增验收项必须走 Scope Change（T23）。")
     if len(ac_hits) > 1:
-        raise AcSetBlocked(f"Acceptance criteria 中 {ac_id} 出现 {len(ac_hits)} 次（重复行），拒绝部分更新。")
+        raise AcSetBlocked(f"验收标准中 {ac_id} 出现 {len(ac_hits)} 次（重复行），拒绝部分更新。")
     ac_row = ac_hits[0]
     ac_cells = [c.strip() for c in ac_row.group(2).split("|")]
     if len(ac_cells) != 6:
         raise AcSetBlocked(
-            f"Acceptance criteria 的 {ac_id} 行应为 7 列（AC ID + 6 字段），实际 {len(ac_cells) + 1} 列。")
+            f"验收标准的 {ac_id} 行应为 7 列（验收项编号 + 6 字段），实际 {len(ac_cells) + 1} 列。")
     then_value = ac_cells[2] or "—"
     ac_cells[4] = result
     ac_cells[5] = ev
@@ -178,13 +201,13 @@ def set_ac(body: str, ac_id: str, result: str, evidence: str) -> str:
 
     ve_hits = _section_ac_hits(ve_sec.group(1), ac_id)
     if len(ve_hits) > 1:
-        raise AcSetBlocked(f"Verification evidence 中 {ac_id} 出现 {len(ve_hits)} 次（重复行），拒绝部分更新。")
+        raise AcSetBlocked(f"验证记录中 {ac_id} 出现 {len(ve_hits)} 次（重复行），拒绝部分更新。")
     if ve_hits:
         ve_row = ve_hits[0]
         ve_cells = [c.strip() for c in ve_row.group(2).split("|")]
         if len(ve_cells) != 6:
             raise AcSetBlocked(
-                f"Verification evidence 的 {ac_id} 行应为 7 列（AC ID + 6 字段），实际 {len(ve_cells) + 1} 列。")
+                f"验证记录的 {ac_id} 行应为 7 列（验收项编号 + 6 字段），实际 {len(ve_cells) + 1} 列。")
         ve_cells[3] = result
         ve_cells[4] = ev
         new_ve_row = f"| {ac_id} | " + " | ".join(ve_cells) + " |"
@@ -258,7 +281,7 @@ def ready_gate_problems(fm: dict, body: str, tasks_fm: dict) -> list[str]:
 
 def contract_states(body: str) -> dict:
     out = {}
-    sec = re.search(r"## API contracts[^\n]*\n(.*?)(?=\n## |\Z)", body, re.S)
+    sec = _md_section_loose(body, *API_SECTIONS)
     if sec:
         for m in re.finditer(r"^\|\s*(API-[A-Z0-9\-]+)\s*\|\s*(confirmed|pending)\s*\|", sec.group(1), re.M):
             out[m.group(1)] = m.group(2)
@@ -275,7 +298,7 @@ def latest_integration_result(feat_dir: Path) -> str | None:
     if not f:
         return None
     text = f.read_text(encoding="utf-8")
-    rounds = re.findall(r"## Round \d+ — [^\n]*\n(.*?)(?=\n## |\Z)", text, re.S)
+    rounds = re.findall(r"## (?:第 \d+ 轮|Round \d+) — [^\n]*\n(.*?)(?=\n## |\Z)", text, re.S)
     if not rounds:
         return None
     last = rounds[-1]
@@ -370,9 +393,12 @@ def cmd_create(args) -> int:
 
     body = re.sub(r"- 待确认事项：.*", f"- 待确认事项：{args.open_questions or '无（业务规则已确认）'}", body, count=1)
     if args.data_migration:
-        body = body.replace("## Risks / open questions",
-                            "## Risks / open questions\n\n- L4 数据迁移：ADR＝" + args.adr_note +
-                            "；迁移方案＝" + args.migration_plan + "；回滚＝" + args.rollback_plan, 1)
+        risk_m = re.search(r"^## (?:风险与待解决问题|Risks / open questions)[ \t]*$", body, re.M)
+        if risk_m:
+            body = body[:risk_m.end()] + (
+                "\n\n- L4 数据迁移：ADR＝" + args.adr_note +
+                "；迁移方案＝" + args.migration_plan +
+                "；回滚＝" + args.rollback_plan) + body[risk_m.end():]
     body = append_cl(body, f"-> {fm['lifecycle_status']}（创建 Feature：{args.title}）")
 
     tasks_fm, _, tasks_body = split_md(ttext)
@@ -382,17 +408,17 @@ def cmd_create(args) -> int:
 
     # 路径默认：Lightweight 单端（Frontend + QA）；跨端按参数加 Workstream 任务骨架
     if args.path == "cross-component":
-        tasks_body = add_task_dict(tasks_fm["tasks"], "BE-01", "实现后端能力", "backend",
-                                   fm["owner"], "仅修改目标服务实现与测试", [], None)
-        tasks_body = add_task_dict(tasks_fm["tasks"], "FE-01", "实现前端界面与消费", "frontend",
-                                   fm["owner"], "仅修改目标页面与 API 消费", [], None)
-        tasks_body = add_task_dict(tasks_fm["tasks"], "QA-01", "执行 Feature 统一验收", "qa",
-                                   fm["owner"], "覆盖 FEATURE.md 全部强制 AC", ["BE-01", "FE-01"], None)
+        add_task_dict(tasks_fm["tasks"], "BE-01", "实现后端能力", "backend",
+                      fm["owner"], "仅修改目标服务实现与测试", [], None)
+        add_task_dict(tasks_fm["tasks"], "FE-01", "实现前端界面与消费", "frontend",
+                      fm["owner"], "仅修改目标页面与 API 消费", [], None)
+        add_task_dict(tasks_fm["tasks"], "QA-01", "执行 Feature 统一验收", "qa",
+                      fm["owner"], "覆盖 FEATURE.md 全部强制验收标准", ["BE-01", "FE-01"], None)
     else:
         add_task_dict(tasks_fm["tasks"], "FE-01", "实现单端能力", "frontend",
                       fm["owner"], "仅修改目标组件范围", [], None)
         add_task_dict(tasks_fm["tasks"], "QA-01", "执行 Feature 验收", "qa",
-                      fm["owner"], "覆盖 FEATURE.md 全部强制 AC", ["FE-01"], None)
+                      fm["owner"], "覆盖 FEATURE.md 全部强制验收标准", ["FE-01"], None)
 
     errs = validate_against(fm, "feature.schema.json")
     if errs:
@@ -400,7 +426,7 @@ def cmd_create(args) -> int:
         return EXIT_ERROR
     feat_dir.mkdir(parents=True, exist_ok=False)
     save_md(feat_dir / "FEATURE.md", fm, body)
-    save_tasks(feat_dir, tasks_fm, "")
+    save_tasks(feat_dir, tasks_fm, tasks_body)
     print_zh(f"[OK] 已创建 {feat_id}（lifecycle_status: {fm['lifecycle_status']}，spec_version: {fm['spec_version']}）")
     print_zh(f"     目录：work/features/{feat_dir.name}/（FEATURE.md + TASKS.md 各一份）")
     print_zh(f"     约定：FEATURE.md 是唯一业务意图/Scope/Acceptance 来源；TASKS.md Frontmatter 是唯一 Task 数据源")
@@ -537,15 +563,20 @@ def cmd_contract(args) -> int:
     api_ids.add(args.api_id)
     fm["api_ids"] = sorted(api_ids)
     line = f"| {args.api_id} | {args.status} | Contract 共享约定（{args.note or '见 api-contracts/'}） |"
-    if "## API contracts" in body:
-        sec = re.search(r"## API contracts[^\n]*\n(.*?)(?=\n## |\Z)", body, re.S)
-        if f"| {args.api_id} |" in sec.group(1):
+    api_sec = _md_section_loose(body, *API_SECTIONS)
+    if api_sec:
+        if f"| {args.api_id} |" in api_sec.group(1):
             body = re.sub(rf"^\|\s*{re.escape(args.api_id)}\s*\|.*$", line, body, count=1, flags=re.M)
         else:
-            body = body[:sec.end()] + line + "\n" + body[sec.end():]
+            body = body[:api_sec.end()] + line + "\n" + body[api_sec.end():]
     else:
-        body = body.replace("## Planning and dependencies",
-                            f"## API contracts（仅存在共享接口约定时）\n\n| API ID | 状态 | 说明 |\n|---|---|---|\n{line}\n\n## Planning and dependencies", 1)
+        planning = re.search(r"^## (?:计划与依赖|Planning and dependencies)[ \t]*$", body, re.M)
+        section = (f"## API 接口约定（仅存在共享接口约定时）\n\n"
+                   f"| API ID | 状态 | 说明 |\n|---|---|---|\n{line}\n\n")
+        if planning:
+            body = body[:planning.start()] + section + body[planning.start():]
+        else:
+            body = body.rstrip() + "\n\n" + section
     fm["updated_at"] = today()
     save_md(feat_dir / "FEATURE.md", fm, body)
     print_zh(f"[OK] Contract {args.api_id} → {args.status}")
@@ -578,14 +609,14 @@ def cmd_integration(args) -> int:
         f = feat_dir / f"INTEGRATION-{args.feature_id}.md"
         f.write_text(f"# INTEGRATION-{args.feature_id}\n\n"
                      "> 本文件只记录真实运行过的跨组件/外部联调；未执行写 Not Run，环境不可用写 Blocked。\n"
-                     "> 同一 Feature 多轮联调追加日期 Round 标题，不另建 v2 文件。\n",
+                     "> 同一 Feature 多轮联调追加日期轮次标题，不另建 v2 文件。\n",
                      encoding="utf-8")
     existing = f.read_text(encoding="utf-8")
-    n = len(re.findall(r"^## Round \d+", existing, re.M)) + 1
+    n = len(re.findall(r"^## (?:第 \d+ 轮|Round \d+)", existing, re.M)) + 1
     if args.round_label:
         n = max(n, args.round_label)
-    block = (f"\n## Round {n} — {today()}\n\n"
-             f"| Scenario | Command / Operation | Expected | Actual | Result | Evidence |\n"
+    block = (f"\n## 第 {n} 轮 — {today()}\n\n"
+             f"| 场景 | 命令 / 操作 | 预期结果 | 实际结果 | 执行结果 | 证据 |\n"
              f"|---|---|---|---|---|---|\n"
              f"| {args.scenario} | {args.command or '—'} | {args.expected or '—'} | {args.actual or '—'} "
              f"| {args.result} | {args.evidence or '—'} |\n")
@@ -738,7 +769,7 @@ def cmd_scope_change(args) -> int:
             cells.append("待确认")
         mandatory = cells[3] if len(cells) > 3 else "Yes"
         row = f"| {ac_id} | {cells[0]} | {cells[1]} | {cells[2]} | {mandatory} | Not Run | — |"
-        sec = re.search(r"## Acceptance criteria\n(.*?)(?=\n## |\Z)", body, re.S)
+        sec = _md_section(body, *AC_SECTIONS)
         last_row = list(re.finditer(r"^\|.*AC-\d+.*\|$", sec.group(1), re.M))[-1] if sec and \
             list(re.finditer(r"^\|.*AC-\d+.*\|$", sec.group(1), re.M)) else None
         if last_row:
@@ -770,9 +801,11 @@ def cmd_closeout(args) -> int:
     if feat_dir:
         fm, body = load_feature(feat_dir)
         block = (f"\n- Knowledge Closeout：{result['disposition']}（{result['rationale']}）\n")
-        if "## Evidence and knowledge links" in body:
-            body = body.replace("## Evidence and knowledge links",
-                                "## Evidence and knowledge links\n" + block, 1)
+        links_sec = _md_section_loose(body, *LINKS_SECTIONS)
+        if links_sec:
+            line_end = body.find("\n", links_sec.start())
+            insert_at = line_end + 1 if line_end != -1 else links_sec.end()
+            body = body[:insert_at] + block + body[insert_at:]
         else:
             body += block
         fm["updated_at"] = today()

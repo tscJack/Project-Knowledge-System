@@ -21,15 +21,15 @@ related: []
 
 # BUG-MYAPP-001：缺陷现象标题
 
-> 正文使用简体中文。以下英文章节标题是稳定机器锚点，禁止翻译。未确认内容写“待确认”，不得猜测。
+> 正文与章节标题使用简体中文；机器字段、受控枚举与稳定标识符保持英文。未确认内容写“待确认”，不得猜测。
 
-## Symptom
+## 缺陷现象
 
 - 期望行为：
 - 实际行为：
 - 首次观察时间：
 
-## Impact
+## 影响范围
 
 - 影响用户/角色：
 - 影响范围：
@@ -37,7 +37,7 @@ related: []
 - 发生频率：
 - 绕行方案：
 
-## Environment
+## 环境信息
 
 - 仓库 / 分支 / commit：
 - 运行环境与版本：
@@ -45,7 +45,7 @@ related: []
 - 相关数据前提：
 - 依赖服务状态：
 
-## Reproduction
+## 复现步骤
 
 1. 前置条件：
 2. 操作步骤：
@@ -54,7 +54,7 @@ related: []
 
 最小复现输入（脱敏）：
 
-## Root cause
+## 根因分析
 
 ### RC-01：根因标题
 
@@ -68,7 +68,7 @@ related: []
 
 > 有多个根因时复制 `RC-xx` 小节；不能把多个猜测合并成一个已确认根因。
 
-## Fix
+## 修复方案
 
 - 修复方案：
 - 改动文件：
@@ -77,13 +77,13 @@ related: []
 - 兼容性影响：
 - 回滚方式：
 
-## Regression evidence
+## 回归验证
 
-| Scenario | Command / Operation | Environment / Commit | Expected | Actual | Result | Evidence | Executed At / By |
+| 场景 | 命令 / 操作 | 环境 / Commit | 预期结果 | 实际结果 | 执行结果 | 证据 | 执行时间及执行者 |
 |---|---|---|---|---|---|---|---|
 | 原始复现步骤回归 | 未执行 | — | 缺陷不再发生 | 未执行 | Not Run | — | — |
 
-## Affected contracts/knowledge
+## 受影响的契约与知识
 
 | 类型 | ID / 路径 | 是否需要更新 | 状态 / 说明 |
 |---|---|---|---|
@@ -91,21 +91,21 @@ related: []
 | Feature | — | 否 | — |
 | Canonical Knowledge | — | 待判断 | — |
 
-## Rollback
+## 回滚方案
 
 - 回滚触发条件：
 - 回滚操作：
 - 数据恢复 / 备份：
 - 回滚验证：
 
-## Knowledge update
+## 知识更新
 
 - canonical updated：路径和修改点 / 不适用及原因
 - candidate proposed：KC ID / 不适用及原因
 - no new reusable knowledge：理由
 - 新增待核实项：
 
-## Change log
+## 变更记录
 
 | 日期 | 状态变更 | 说明 | 操作人 |
 |---|---|---|---|
