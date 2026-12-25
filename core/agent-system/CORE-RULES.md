@@ -81,3 +81,11 @@ Feature / BUG 收尾（Knowledge Closeout 之后）执行一次轻量检查：�
 不更新（按既有机制记入 Feature / BUG / Knowledge 即可）：普通页面、组件、CRUD 接口、局部字段或样式修改、临时脚本、一次性技术实现。功能新增不等于 Capability 变化：只有形成项目级、长期有效且已有证据的通用能力才更新 `capabilities`。
 
 边界：本检查只判断项目级事实变化；不为记录 Profile 修改创建 Candidate、Feature 或 BUG；Profile 不是开发日志，也不替代 Canonical Knowledge。Quick Change 不强制走完整流程，但实际改变项目级命令、全局框架配置等事实时仍应更新受影响字段。
+
+## 8. Repository 生命周期边界
+
+1. `repository_id` 是稳定身份，`path` 是可变位置：Move / Restore 不改变 Repository ID，Retired Repository ID 不得被其他 Repository 复用。
+2. Retired Repository 仅供历史追溯：历史 BUG / Feature / Task / Knowledge 引用继续有效；不得把 Retired Repository 作为新开发任务的目标仓库，也不因历史记录引用 Retired Repository 而否定历史记录有效性。
+3. Pending Revalidation Repository 尚未完成 B1 核验，不得用于正常代码修改、构建和部署；仅可被解析与核验。
+4. 使用 Profile 中的 Components、Technology、Commands 和 Capability 时，必须检查其 Repository Scope 与失效标记：仅属于 Retired / Pending Repository 或最近 B1 核验未再观察到的条目不得推荐为当前可用；多仓库共享事实保留其仍然有效的 Active Scope。
+5. Remove 只解除 Repository 与当前 Project PKS Instance 的关联，不删除源码目录、Git 数据、历史记录或实例；路径暂时不可解析不等于用户移除。

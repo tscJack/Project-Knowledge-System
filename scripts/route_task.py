@@ -361,19 +361,30 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
     resolved_paths: list = []
 
     # §4.3：物理路径只来自 config；仓库/组件身份来自 Profile；unknown Capability 不当存在
+    # Repository Lifecycle：Retired 不参与当前开发目标；Pending 不作为正常开发目标。
     if instance:
+        from pks_paths import (available_profile_capabilities, config_repo_sets)
         cfg_path = instance / ".pks" / "config.yaml"
+        config = None
+        sets = {"active": set(), "pending": set(), "retired": set(), "known": set()}
         if cfg_path.exists():
             config = load_yaml(cfg_path)
-            repo_ids = list(config.get("repositories", {}).keys())
+            sets = config_repo_sets(config)
+            repo_ids = sorted(sets["active"])
         prof_path = instance / "project" / "PROFILE.yaml"
         if prof_path.exists():
             profile = load_yaml(prof_path)
             project_id = profile.get("project", {}).get("id", project_id)
-            for cap, meta in (profile.get("capabilities") or {}).items():
+            caps_usable = (available_profile_capabilities(profile, config)
+                           if config is not None
+                           else (profile.get("capabilities") or {}))
+            for cap, meta in caps_usable.items():
                 if meta.get("status") in ("observed", "user_confirmed", "verified"):
                     capabilities.append(cap)
             for comp in (profile.get("topology", {}).get("components") or []):
+                if config is not None and comp.get("repository_id") in (
+                        sets["pending"] | sets["retired"]):
+                    continue
                 component_ids.append(comp.get("id"))
     capabilities = sorted(set(capabilities))
 

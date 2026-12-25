@@ -31,7 +31,12 @@ from pks_bootstrap_common import (  # noqa: E402
     derive_overall_status, dump_yaml, exclusive_write_yaml, is_secret_file,
     is_within, load_yaml, new_stage, print_zh, today, validate_against,
 )
-from pks_paths import PathResolveError, resolve_repo_path  # noqa: E402
+from pks_paths import (  # noqa: E402
+    PathResolveError, REPO_STATUS_ACTIVE, REPO_STATUS_PENDING,
+    REPO_STATUS_RETIRED, available_profile_capabilities,
+    available_profile_commands, profile_repo_map, profile_repo_status,
+    repo_entry_status, resolve_repo_path, write_yaml_transactional,
+)
 import pks_ui as ui  # noqa: E402
 
 
@@ -446,6 +451,7 @@ def build_profile(args, config: dict, repo_data: list[dict]) -> tuple[dict, list
             "structure": "monorepo" if r["workspaces"] else (
                 "single-project" if r["manifests"] else "unknown"),
             "responsibility": fact(None, "unknown", []),
+            "lifecycle_status": REPO_STATUS_ACTIVE,
         })
 
     shape = "unknown"
@@ -615,8 +621,15 @@ def merge_profile(existing: dict, fresh: dict,
         if not isinstance(r, dict):
             continue
         fr = fresh_by_id.get(r.get("id"))
+        old_status = r.get("lifecycle_status") or REPO_STATUS_ACTIVE
+        if old_status == REPO_STATUS_RETIRED:
+            # Retired Repository 不参与正常扫描，也不因再次 B1 自动恢复 Active
+            if fr is not None:
+                skipped.append(
+                    f"topology.repositories.{r.get('id')}（retired 保持，不自动恢复）")
+            continue
         if fr is None:
-            continue  # 本次未扫描到（暂不可解析等）→ 保留原条目，不推断删除
+            continue  # 本次未扫描到（暂不可解析等）→ 保留原条目与 Pending 状态，不推断删除
         # 实际检出分支是观测值：按当前 Git 检出状态更新（不锁定分支，不伪造）
         if fr.get("branch") and r.get("branch") != fr.get("branch"):
             r["branch"] = fr["branch"]
@@ -625,6 +638,13 @@ def merge_profile(existing: dict, fresh: dict,
                 and fr.get("structure") not in (None, "unknown"):
             r["structure"] = fr["structure"]
             changed = True
+        # 只有显式 Move / Restore 触发的 Pending，在本次成功扫描后才恢复 Active
+        if old_status == REPO_STATUS_PENDING:
+            r["lifecycle_status"] = REPO_STATUS_ACTIVE
+            changed = True
+            skipped.append(
+                f"topology.repositories.{r.get('id')} 生命周期 "
+                "pending_revalidation → active（B1 核验通过）")
 
     # ---- technology.languages / frameworks：name + scope.repository_id 去重 ----
     tech_old = existing.setdefault("technology", {})
@@ -724,6 +744,7 @@ def merge_profile(existing: dict, fresh: dict,
         return rec
 
     # 本次扫描结果按来源身份分组（仅本次扫描 = reliable evidence，不用历史反向充当）
+    scanned_repo_ids = set(fresh_by_id.keys())
     fresh_groups: dict = {}
     for c in (fresh.get("commands") or []):
         if not isinstance(c, dict) or not c.get("command"):
@@ -750,6 +771,7 @@ def merge_profile(existing: dict, fresh: dict,
         return (f"commands.{sk[0]}.{sk[1]}（来源 {sk[2]} / "
                 f"locator={locator}）")
 
+    conflict_keys: set = set()
     for sk, candidates in fresh_groups.items():
         # 同一身份本次扫描产生多条内容冲突结果 → 不随意选择、不清理原记录，报告冲突
         by_cmd: dict = {}
@@ -757,6 +779,7 @@ def merge_profile(existing: dict, fresh: dict,
             by_cmd.setdefault(c.get("command"), c)
         conflict_cmds = sorted(str(x) for x in by_cmd)
         if len(conflict_cmds) > 1:
+            conflict_keys.add(sk)
             skipped.append(
                 f"{_identity_desc(sk)}：本次扫描对同一身份产生冲突定义 "
                 f"{conflict_cmds}；已跳过该身份的合并与清理，保留原记录待人工确认")
@@ -832,6 +855,32 @@ def merge_profile(existing: dict, fresh: dict,
         by_source[sk] = [keeper]
         by_text[(sk[0], sk[1], keeper.get("command"))] = keeper
 
+    # 陈旧 Commands 标记（C 边界）：本次实际扫描的仓库中，已声明且有可靠来源的命令
+    # 若未在本次扫描结果中再次观察到，保留历史记录但标记 stale，不作为当前可执行命令。
+    for c in cmds_old:
+        if not isinstance(c, dict):
+            continue
+        rid = c.get("repository_id")
+        if rid not in scanned_repo_ids:
+            continue
+        if c.get("declaration_status") == "user_confirmed":
+            continue  # 人工确认事实不被自动降级
+        sk = cmd_source_key(c)
+        if sk is None:
+            continue  # 缺可靠来源的历史记录保守保留，已由规则 D 报告
+        matched = sk in fresh_groups and sk not in conflict_keys
+        if matched:
+            if c.get("revalidation_status") == "stale":
+                c.pop("revalidation_status", None)
+                changed = True
+        else:
+            if c.get("revalidation_status") != "stale":
+                c["revalidation_status"] = "stale"
+                changed = True
+                skipped.append(
+                    f"{_identity_desc(sk)}：本次 B1 核验未再观察到，"
+                    "保留历史记录并标记 stale（不作为当前可执行命令）")
+
     # 规则 D 报告：缺少可靠来源的历史记录无法自动判定命令变化，保留待人工确认
     for lg in legacy_no_source:
         skipped.append(
@@ -858,6 +907,44 @@ def merge_profile(existing: dict, fresh: dict,
         if oc.get("status") in (None, "unknown", "pending") \
                 and cap.get("status") not in (None, "unknown", "pending"):
             oc["status"] = cap["status"]
+            changed = True
+
+    # 陈旧 Capability Scope 标记（C 边界）：本次扫描的仓库中，曾由该仓库证据支撑的
+    # 能力若未在本次扫描中再次观察到，仅将该 Repository 标记 stale；历史 Scope 与
+    # 共享能力的其他 Active Scope 保留。user_confirmed / verified 不自动降级。
+    fresh_cap_repos: dict = {}
+    for name, cap in (fresh.get("capabilities") or {}).items():
+        if isinstance(cap, dict):
+            fresh_cap_repos[name] = set(
+                ((cap.get("scope") or {}).get("repository_ids") or []))
+    for name, oc in caps_old.items():
+        if not isinstance(oc, dict):
+            continue
+        if oc.get("status") in ("user_confirmed", "verified"):
+            continue
+        scope_ids = ((oc.get("scope") or {}).get("repository_ids") or [])
+        stale_ids = list(oc.get("stale_repository_ids") or [])
+        stale_changed = False
+        for rid in sorted(scanned_repo_ids & set(scope_ids)):
+            observed = rid in fresh_cap_repos.get(name, set())
+            has_repo_evidence = any(
+                isinstance(e, dict) and e.get("repository_id") == rid
+                for e in (oc.get("evidence") or []))
+            if observed:
+                if rid in stale_ids:
+                    stale_ids.remove(rid)
+                    stale_changed = True
+            elif has_repo_evidence and rid not in stale_ids:
+                stale_ids.append(rid)
+                stale_changed = True
+                skipped.append(
+                    f"capabilities.{name}（Repository {rid} 本次 B1 核验未再观察到，"
+                    "保留历史 Scope 并标记 stale）")
+        if stale_changed:
+            if stale_ids:
+                oc["stale_repository_ids"] = stale_ids
+            else:
+                oc.pop("stale_repository_ids", None)
             changed = True
 
     # ---- constraints：仅补充新 id；user_confirmed 语句不覆盖 ----
@@ -931,8 +1018,14 @@ def run(args: argparse.Namespace) -> int:
     print_zh("== PKS 初始化阶段：B1 最小项目画像 ==")
 
     # B1-01：验证仓库路径（不猜测缺失路径；统一 resolver 支持 workspace/instance 基准）
+    # Retired Repository 不参与正常 B1 扫描；Pending 仓库参与扫描核验。
     repo_paths: dict[str, Path] = {}
+    configured_ids: list[str] = []
     for rid, entry in config["repositories"].items():
+        if repo_entry_status(entry) == REPO_STATUS_RETIRED:
+            _zh("info", f"跳过 Retired Repository：{rid}", "不参与 B1 扫描")
+            continue
+        configured_ids.append(rid)
         try:
             p = resolve_repo_path(instance, rid, entry, config)
         except PathResolveError as e:
@@ -969,14 +1062,51 @@ def run(args: argparse.Namespace) -> int:
     # B1-08：写入（存在则合并；独占创建）
     profile_path = instance / "project" / "PROFILE.yaml"
     profile_path.parent.mkdir(parents=True, exist_ok=True)
+
+    def _pending_restorable(profile_obj: dict) -> list[str]:
+        """本次实际成功扫描、且 Profile 未标记 Retired 的 Pending 仓库才可恢复 Active。"""
+        pmap = profile_repo_map(profile_obj)
+        out_ids: list[str] = []
+        for rid in sorted(repo_paths):
+            entry = (config.get("repositories") or {}).get(rid)
+            if not isinstance(entry, dict) \
+                    or repo_entry_status(entry) != REPO_STATUS_PENDING:
+                continue
+            repo = pmap.get(rid)
+            if repo is not None and profile_repo_status(repo) == REPO_STATUS_RETIRED:
+                continue
+            out_ids.append(rid)
+        return out_ids
+
+    restored_pending: list[str] = []
     if profile_path.exists():
         existing = load_yaml(profile_path)
         # 形状只在全部配置仓库均可解析时更新：暂不可解析 ≠ 已删除，
         # 避免把 multi-repo 误降级为 single-repo（PKS-PROFILE-MERGE-ACCURACY-001 §5.2）
-        scan_complete = len(repo_paths) == len(config.get("repositories") or {})
+        scan_complete = len(repo_paths) == len(configured_ids)
         final, skipped = merge_profile(existing, profile,
                                        allow_shape_update=scan_complete)
-        dump_yaml(final, profile_path)
+        final_errs = validate_against(final, "project-profile.schema.json")
+        if final_errs:
+            _zh("failed", "Profile Schema 校验（未写入）", "; ".join(final_errs[:3]))
+            return EXIT_ERROR
+        restored_pending = _pending_restorable(final)
+        changes: list[tuple[Path, dict]] = [(profile_path, final)]
+        if restored_pending:
+            for rid in restored_pending:
+                config["repositories"][rid]["status"] = REPO_STATUS_ACTIVE
+            cfg_errs = validate_against(config, "config.schema.json")
+            if cfg_errs:
+                _zh("failed", "更新后的 config.yaml 未通过 Schema 校验（未写入）",
+                    "; ".join(cfg_errs[:3]))
+                return EXIT_ERROR
+            changes.append((config_path, config))
+        try:
+            write_yaml_transactional(changes)
+        except Exception as e:  # noqa: BLE001
+            _zh("failed", "Profile / Config 写入失败（已回滚）",
+                f"{e.__class__.__name__}: {e}")
+            return EXIT_ERROR
         if skipped:
             detail = "；".join(skipped[:3])
             if len(skipped) > 3:
@@ -989,13 +1119,35 @@ def run(args: argparse.Namespace) -> int:
             final = profile
         else:  # 并发创建
             final, skipped = merge_profile(load_yaml(profile_path), profile)
+            final_errs = validate_against(final, "project-profile.schema.json")
+            if final_errs:
+                _zh("failed", "Profile Schema 校验（未写入）", "; ".join(final_errs[:3]))
+                return EXIT_ERROR
             dump_yaml(final, profile_path)
+        final_errs = validate_against(final, "project-profile.schema.json")
+        if final_errs:
+            _zh("failed", "Profile Schema 校验", "; ".join(final_errs[:3]))
+            return EXIT_ERROR
+        restored_pending = _pending_restorable(final)
+        if restored_pending:
+            for rid in restored_pending:
+                config["repositories"][rid]["status"] = REPO_STATUS_ACTIVE
+            cfg_errs = validate_against(config, "config.schema.json")
+            if cfg_errs:
+                _zh("failed", "更新后的 config.yaml 未通过 Schema 校验（未写入）",
+                    "; ".join(cfg_errs[:3]))
+                return EXIT_ERROR
+            try:
+                write_yaml_transactional([(config_path, config)])
+            except Exception as e:  # noqa: BLE001
+                _zh("failed", "Config 写入失败（已回滚）",
+                    f"{e.__class__.__name__}: {e}")
+                return EXIT_ERROR
         _zh("done", "已生成项目画像 PROFILE.yaml", str(profile_path))
 
-    final_errs = validate_against(final, "project-profile.schema.json")
-    if final_errs:
-        _zh("failed", "Profile Schema 校验", "; ".join(final_errs[:3]))
-        return EXIT_ERROR
+    if restored_pending:
+        _zh("done", "Repository 生命周期更新",
+            f"{', '.join(restored_pending)} → active（B1 核验通过）")
     _zh("passed", "Profile Schema 校验", "project-profile.schema.json")
 
     # B1-10：完成状态（overall 由阶段状态派生）
@@ -1025,8 +1177,11 @@ def run(args: argparse.Namespace) -> int:
     fws = sorted({f['name'] for f in final["technology"]["frameworks"]})
     print_zh("主要语言：" + ("、".join(lang_map.get(x, x) for x in langs) if langs else "尚未识别"))
     print_zh("主要框架：" + ("、".join(fws) if fws else "尚未识别"))
-    print_zh(f"已声明命令：{len(final['commands'])} 条（B1 未执行任何构建/测试）")
-    caps = sorted((final.get("capabilities") or {}).keys())
+    current_cmds = available_profile_commands(final, config)
+    print_zh(f"已声明命令：{len(final['commands'])} 条"
+             f"（当前可用 {len(current_cmds)} 条；B1 未执行任何构建/测试）")
+    caps_available = available_profile_capabilities(final, config)
+    caps = sorted(caps_available.keys())
     print_zh("项目能力：" + ("、".join(cap_map.get(x, x) for x in caps)
                               if caps else "尚未识别"))
     print_zh(f"未知信息：{len(final.get('unknowns') or [])} 项（见 PROFILE.yaml unknowns）")

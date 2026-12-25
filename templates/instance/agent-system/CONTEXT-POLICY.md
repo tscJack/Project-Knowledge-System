@@ -36,6 +36,7 @@
 1. 入口或启动集文件缺失时，先提示缺失清单，再按只读安全模式继续：不做写入、不做破坏性操作，建议先完成初始化。
 2. `.pks/config.yaml` 缺失或仓库路径不可解析时，不猜测路径；向用户确认后继续。
 3. Profile 未建立（B1 未完成）时允许继续任务，但涉及项目事实的结论一律标记 `unknown` / `pending`。
+4. Repository 生命周期以 `.pks/config.yaml` 为操作依据，`project/PROFILE.yaml` 的 `lifecycle_status` 是可读投影：使用 Repository 相关事实时检查其 Scope 与生命周期状态；Retired 仅供历史追溯，Pending Revalidation 不得用于正常代码修改、构建和部署。
 
 ## 4. 工作流资产缺失降级矩阵
 

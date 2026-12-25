@@ -17,11 +17,20 @@ from __future__ import annotations
 
 import datetime
 import os
+import tempfile
 from pathlib import Path
 from typing import Optional
 
 WORKSPACE_REF = "@workspace"          # config.workspace.root 的逻辑引用值
 LOCAL_PATHS_FILENAME = "local-paths.yaml"
+
+# Repository Lifecycle（PKS-REPOSITORY-LIFECYCLE-001）
+REPO_STATUS_ACTIVE = "active"
+REPO_STATUS_PENDING = "pending_revalidation"
+REPO_STATUS_RETIRED = "retired"
+REPO_LIFECYCLE_STATUSES = (
+    REPO_STATUS_ACTIVE, REPO_STATUS_PENDING, REPO_STATUS_RETIRED)
+RETIRED_REPOS_KEY = "retired_repositories"
 
 
 class PathResolveError(Exception):
@@ -85,8 +94,37 @@ def resolve_repo_path(instance_root: Path, repo_id: str, repo_entry: dict,
     - 不做存在性检查：存在性由调用方按各自语义判定（Failed / Paused）。
     """
     entry = repo_entry or {}
-    base = (entry.get("base") or "instance").strip().lower()
-    rel = str(entry.get("path") or "")
+    if repo_entry_status(entry) == REPO_STATUS_RETIRED:
+        raise PathResolveError(
+            f"仓库 {repo_id} 已 retired，不参与正常路径解析")
+    return _resolve_entry_path(instance_root, repo_id, entry,
+                               entry.get("path"), entry.get("base"),
+                               config, local_paths)
+
+
+def resolve_retired_repo_path(instance_root: Path, repo_id: str,
+                              retired_entry: dict, config: Optional[dict] = None,
+                              local_paths: Optional[dict] = None) -> Path:
+    """解析 Retired Repository 的“最后已知路径”（仅展示 / 诊断用，不参与正常解析）。"""
+    entry = retired_entry or {}
+    return _resolve_entry_path(instance_root, repo_id, entry,
+                               entry.get("last_path"), entry.get("last_base"),
+                               config, local_paths)
+
+
+def resolve_repo_location(instance_root: Path, rel_path: str, base: str,
+                          config: Optional[dict] = None,
+                          local_paths: Optional[dict] = None) -> Path:
+    """按 base 语义解析候选 Repository 相对路径（不检查存在性，不读取 Registry）。"""
+    return _resolve_entry_path(instance_root, "<target>", {}, rel_path, base,
+                               config, local_paths)
+
+
+def _resolve_entry_path(instance_root: Path, repo_id: str, entry: dict,
+                        rel_value, base_value, config: Optional[dict],
+                        local_paths: Optional[dict]) -> Path:
+    base = (base_value or "instance").strip().lower()
+    rel = str(rel_value or "")
     if not rel:
         raise PathResolveError(f"仓库 {repo_id} 的 path 为空")
     if base == "workspace":
@@ -96,6 +134,189 @@ def resolve_repo_path(instance_root: Path, repo_id: str, repo_entry: dict,
         return _resolve_against(instance_root, rel)
     raise PathResolveError(
         f"仓库 {repo_id} 的 base 取值不支持：{base}（支持 workspace / instance）")
+
+
+def repo_entry_status(entry: Optional[dict]) -> str:
+    """Config 仓库条目生命周期状态；缺省（旧配置）按 active 兼容。"""
+    raw = str((entry or {}).get("status") or REPO_STATUS_ACTIVE).strip().lower()
+    return raw or REPO_STATUS_ACTIVE
+
+
+def profile_repo_status(repo: Optional[dict]) -> str:
+    """Profile 仓库条目的 lifecycle_status；缺省（旧 Profile）按 active 兼容。"""
+    raw = str((repo or {}).get("lifecycle_status") or REPO_STATUS_ACTIVE).strip().lower()
+    return raw or REPO_STATUS_ACTIVE
+
+
+def config_repo_sets(config: Optional[dict]) -> dict:
+    """拆分 Config 中的 Repository 生命周期集合（旧配置 status 缺省 = active）。"""
+    repos = (config or {}).get("repositories") or {}
+    active: set = set()
+    pending: set = set()
+    for rid, entry in repos.items():
+        if repo_entry_status(entry) == REPO_STATUS_PENDING:
+            pending.add(rid)
+        else:
+            active.add(rid)
+    retired = set(((config or {}).get(RETIRED_REPOS_KEY) or {}).keys())
+    return {
+        "active": active,
+        "pending": pending,
+        "retired": retired,
+        "known": active | pending | retired,
+    }
+
+
+def profile_repo_map(profile: Optional[dict]) -> dict:
+    repos = (((profile or {}).get("topology") or {}).get("repositories") or [])
+    return {r.get("id"): r for r in repos if isinstance(r, dict) and r.get("id")}
+
+
+def lifecycle_consistency_errors(config: Optional[dict],
+                                 profile: Optional[dict]) -> list[str]:
+    """Config 与 Profile Repository 生命周期一致性校验。
+
+    规则：
+    - Repository ID 在 config.repositories 与 config.retired_repositories 不得重复；
+    - Config Active + Pending IDs == Profile 非 Retired Repository IDs；
+    - Config Retired IDs == Profile Retired Repository IDs；
+    - 同一 Repository 的 active / pending 状态在 Config 与 Profile 一致；
+    - Profile 缺失时只做 Config 内部重复校验（Profile 为可选产物）。
+    """
+    errs: list[str] = []
+    sets = config_repo_sets(config)
+    dup = sets["active"] & sets["retired"] | sets["pending"] & sets["retired"]
+    if dup:
+        errs.append(
+            "Repository ID 同时存在于 repositories 与 retired_repositories："
+            + ", ".join(sorted(dup)))
+    if profile is None:
+        return errs
+    pmap = profile_repo_map(profile)
+    p_non_retired = {rid for rid, r in pmap.items()
+                     if profile_repo_status(r) != REPO_STATUS_RETIRED}
+    p_retired = {rid for rid, r in pmap.items()
+                 if profile_repo_status(r) == REPO_STATUS_RETIRED}
+    c_non_retired = sets["active"] | sets["pending"]
+    if c_non_retired != p_non_retired:
+        errs.append(
+            "Config Active/Pending Repository 集合与 Profile 非 Retired 集合不一致："
+            f"config={sorted(c_non_retired)} profile={sorted(p_non_retired)}")
+    if sets["retired"] != p_retired:
+        errs.append(
+            "Config Retired Repository 集合与 Profile Retired 集合不一致："
+            f"config={sorted(sets['retired'])} profile={sorted(p_retired)}")
+    for rid in sorted(c_non_retired & p_non_retired):
+        c_status = REPO_STATUS_PENDING if rid in sets["pending"] else REPO_STATUS_ACTIVE
+        p_status = profile_repo_status(pmap.get(rid))
+        if c_status != p_status:
+            errs.append(
+                f"Repository {rid} 生命周期状态不一致：config={c_status} "
+                f"profile={p_status}")
+    return errs
+
+
+def available_profile_commands(profile: Optional[dict],
+                               config: Optional[dict]) -> list[dict]:
+    """当前可作为可执行命令推荐的 Profile Commands。
+
+    仅 Active Repository Scope 且未被最近 B1 核验标记为 stale 的命令。
+    """
+    sets = config_repo_sets(config)
+    out = []
+    for c in ((profile or {}).get("commands") or []):
+        if not isinstance(c, dict):
+            continue
+        if c.get("repository_id") not in sets["active"]:
+            continue
+        if c.get("revalidation_status") == "stale":
+            continue
+        out.append(c)
+    return out
+
+
+def available_profile_capabilities(profile: Optional[dict],
+                                   config: Optional[dict]) -> dict:
+    """当前可用 Capability：Scope 至少包含一个 Active 且未被标记 stale 的 Repository。
+
+    - 多仓库共享 Capability 保留其仍然有效的 Active Scope（单仓库状态变化不影响其他 Scope）；
+    - Scope 全部指向 Pending / Retired / stale 的 Capability 不作为当前可用能力；
+    - 无 Repository Scope 的旧数据保持兼容（保留）。
+    """
+    sets = config_repo_sets(config)
+    out: dict = {}
+    for name, meta in (((profile or {}).get("capabilities") or {}) or {}).items():
+        if not isinstance(meta, dict):
+            continue
+        scope_ids = ((meta.get("scope") or {}).get("repository_ids") or [])
+        stale_ids = set(meta.get("stale_repository_ids") or [])
+        active_scope = [rid for rid in scope_ids
+                        if rid in sets["active"] and rid not in stale_ids]
+        if not scope_ids or active_scope:
+            out[name] = meta
+    return out
+
+
+def write_yaml_transactional(changes: list[tuple[Path, dict]]) -> None:
+    """安全写入多个 YAML 文件：临时文件 + 原字节备份 + 原子替换 + 失败回滚。
+
+    changes 为 [(目标路径, 数据)]。先全部序列化并写入临时文件，再逐个 os.replace；
+    任一替换失败时，用内存中的原字节恢复已替换文件，并清理临时文件。
+    """
+    import yaml  # 延迟导入：与其它解析函数一致的运行依赖约定
+
+    prepared: list[tuple[Path, bytes]] = []
+    for path, data in changes:
+        p = Path(path)
+        payload = yaml.safe_dump(data, allow_unicode=True, sort_keys=False).encode("utf-8")
+        prepared.append((p, payload))
+
+    temps: list[Path] = []
+    backups: list[Optional[bytes]] = []
+    replaced: list[int] = []
+    try:
+        for p, payload in prepared:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(
+                prefix=f".{p.name}.", suffix=".tmp", dir=str(p.parent))
+            with os.fdopen(fd, "wb") as f:
+                f.write(payload)
+                f.flush()
+                try:
+                    os.fsync(f.fileno())
+                except OSError:
+                    pass
+            temps.append(Path(tmp_name))
+        for p, _ in prepared:
+            backups.append(p.read_bytes() if p.exists() else None)
+        try:
+            for idx, ((p, _), tmp) in enumerate(zip(prepared, temps)):
+                os.replace(tmp, p)
+                replaced.append(idx)
+        except Exception:
+            # 回滚已完成的替换；未替换的目标保持原样
+            for idx in reversed(replaced):
+                p = prepared[idx][0]
+                original = backups[idx]
+                if original is None:
+                    p.unlink(missing_ok=True)
+                    continue
+                fd, rb_name = tempfile.mkstemp(
+                    prefix=f".{p.name}.rollback.", suffix=".tmp", dir=str(p.parent))
+                with os.fdopen(fd, "wb") as f:
+                    f.write(original)
+                    f.flush()
+                try:
+                    os.replace(Path(rb_name), p)
+                finally:
+                    rb_path = Path(rb_name)
+                    if rb_path.exists():
+                        rb_path.unlink(missing_ok=True)
+            raise
+    finally:
+        for tmp in temps:
+            if tmp.exists():
+                tmp.unlink(missing_ok=True)
 
 
 def build_local_paths(workspace_root: Path) -> dict:

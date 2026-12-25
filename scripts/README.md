@@ -30,8 +30,11 @@ python -m pip install PyYAML jsonschema
 | `b0_install.py` | 安装实例模板、建立实例 Git 边界、关联源码仓库、写入 `.pks/config.yaml` 和初始化状态 |
 | `b1_profile.py` | 对源码仓库执行有限只读发现，生成 `project/PROFILE.yaml`；未知事实保留 unknown/pending |
 | `b2_first_task.py` | 使用统一 Router 执行首个真实任务的任务驱动发现，写入首任务发现里程碑 |
-| `validate_instance.py` | 校验 config、bootstrap-state、Profile 和整体初始化状态派生关系 |
+| `validate_instance.py` | 校验 config、bootstrap-state、Profile、Schema 与 Config/Profile Repository 生命周期一致性 |
+| `pks_paths.py` | 统一路径解析；Repository 生命周期集合 / 一致性辅助与多文件安全事务写入 |
 | `next_id.py` | 从 Canonical Path 扫描最大序号并独占创建记录，避免中央序号数据库 |
+
+> Repository 生命周期管理（list / inspect / remove / move / restore / reconcile）统一由产品根 `pks.py repo` 提供（见 `docs/CLI-REFERENCE-zh-CN.md` §9）；B1 扫描与 Profile 合并会跳过 Retired Repository，并在 Pending Repository 重新核验成功后恢复 Active。
 
 > 编排关系：`pks.py init` 按设计依次调用 `b0_install.py`（退出码 0/3/4/1 严格区分）、`b1_profile.py`，随后调用 `validate_instance.py` 与 `pks_check.py all` 做最终验证；Clone、staging、运行状态（`<workspace>/.pks-init/state.json`）与恢复由 `pks.py` 负责。
 
@@ -78,6 +81,11 @@ python scripts/pks_check.py all --instance /path/to/project-pks
 
 # 实例快速检查（会产生显式 Skipped）
 python scripts/pks_check.py all --instance /path/to/project-pks --fast
+
+# Repository 生命周期（产品根目录执行）
+python pks.py repo list --workspace /path/to/workspace
+python pks.py repo inspect --workspace /path/to/workspace --id backend
+python pks.py repo reconcile --workspace /path/to/workspace
 
 # 路由预览
 python scripts/route_task.py --instance /path/to/project-pks --request "任务描述"

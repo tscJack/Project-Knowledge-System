@@ -83,6 +83,55 @@
               "workspace",
               "instance"
             ]
+          },
+          "status": {
+            "description": "Repository 生命周期状态：active（缺省，旧配置兼容）/ pending_revalidation（Move/Restore 后待 B1 重新核验）；retired 仅存放于 retired_repositories",
+            "enum": [
+              "active",
+              "pending_revalidation"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "retired_repositories": {
+      "description": "已解除与当前 Project PKS Instance 关联的 Repository 注册表（稳定 ID 保留，供历史记录追溯；不参与正常路径解析与 B1 扫描）",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "kind",
+          "last_path",
+          "retired_at",
+          "reason"
+        ],
+        "properties": {
+          "kind": {
+            "const": "source"
+          },
+          "last_path": {
+            "description": "解除关联时的可移植相对路径（沿用原 base 语义）",
+            "type": "string",
+            "minLength": 1
+          },
+          "last_base": {
+            "description": "last_path 的基准：workspace / instance；缺省按 instance 兼容",
+            "enum": [
+              "workspace",
+              "instance"
+            ]
+          },
+          "retired_at": {
+            "type": "string",
+            "format": "date"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false

@@ -210,7 +210,7 @@ project-pks/
 |---|---|---|---|
 | `AGENTS.md` | Managed | Agent 入口；通常不用修改 | 只负责引用，不应复制规则正文 |
 | `CLAUDE.md` | Managed | Claude Code 入口 | 引用 `AGENTS.md`，不要维护第二套规则 |
-| `.pks/config.yaml` | User-owned | 配置 Workspace 和源码仓库相对路径 | 新配置 `base: workspace` 时相对 Workspace 根解析；旧配置（无 `base`）相对实例根解析；换目录后需重新核对 |
+| `.pks/config.yaml` | User-owned | 配置 Workspace 和源码仓库相对路径，以及 Repository 生命周期注册（`repositories` active/pending；`retired_repositories` 历史身份） | 新配置 `base: workspace` 时相对 Workspace 根解析；旧配置（无 `base`）相对实例根解析；换目录后需重新核对 |
 | `.pks/bootstrap-state.yaml` | User-owned / 脚本更新 | 查看 B0/B1 初始化里程碑与 B2 首任务发现里程碑 | 只记录初始化状态，不记录每次任务状态 |
 | `agent-system/` | Managed | 阅读通用执行、上下文、语言和知识规则 | 不要直接修改实例副本；应通过产品升级流程更新 |
 | `retrieval/` | Managed | 任务路由与检索规则 | 是 Agent 检索入口，实例副本不可独立演进 |
@@ -337,7 +337,7 @@ MyWorkspace/
 
 **失败与恢复：** 任一仓库验证或 Clone 失败时初始化暂停，已成功的仓库与运行状态保留在 `<workspace>/.pks-init/state.json`；修复网络或凭据后运行 `python pks.py init --resume` 从断点继续（已放置仓库不重复 Clone，B0/B1 已完成阶段不重复执行）。`--resume` 会校验 run_id、计划 hash 与各仓库 Git Root / remote；与原计划不一致时暂停并要求重新确认。
 
-**再次运行与变更：** 对已初始化（存在 `.pks-workspace.yaml`）的 Workspace 再运行 `python pks.py init --workspace <workspace>`，进入已初始化项目模式：展示现有配置与检查结果并返回 `already_initialized`，不再询问路径与 Git URL、不重复 Clone / B0 / B1。如需变更实例路径或仓库，显式使用 `--reconfigure`：展示差异计划并要求重新确认；首版仅自动应用"新增仓库"（Clone + 放置 + 追加 config 条目 + B1 增量合并），实例 / 仓库的移动或删除只展示人工操作计划，绝不自动移动。
+**再次运行与变更：** 对已初始化（存在 `.pks-workspace.yaml`）的 Workspace 再运行 `python pks.py init --workspace <workspace>`，进入已初始化项目模式：展示现有配置与检查结果并返回 `already_initialized`，不再询问路径与 Git URL、不重复 Clone / B0 / B1。如需变更实例路径或仓库，显式使用 `--reconfigure`：展示差异计划并要求重新确认；`--reconfigure` 仅自动应用"新增仓库"（Clone + 放置 + 追加 config 条目 + B1 增量合并）；已移除（Retired）Repository 的 ID 不允许被新增仓库复用，必须走显式 `pks.py repo restore`。Repository 的移除、路径移动/重绑、恢复与只读核对使用 `pks.py repo`（见 §6.6）。
 
 **环境自检：** `python pks.py doctor` 检查 Python 3.11+、Git、`PyYAML` / `jsonschema` 与产品必要文件（只读，不安装）。
 
@@ -506,6 +506,18 @@ B2 是可选的首任务发现步骤：可以执行以记录 `first_task_discove
 | B1 | 最小 Profile、有限技术事实、未知项 | 不递归扫描源码，不运行测试，不建立所有业务知识 |
 | B2（独立可选） | 首个任务的路由与精准发现；记录 `first_task_discovery` 里程碑 | 不是 `pks.py init` 步骤；不预建空知识域，不生成永久 Route 数据库 |
 | 日常任务 | 根据 BUG / Feature / Research 等实际工作补充记录 | 不重复执行全量初始化 |
+
+### 6.6 Repository 生命周期管理（`pks.py repo`）
+
+`repository_id` 是稳定身份，`path` 是可变位置。PKS 管理的是项目与 Repository 的关联生命周期，不是接管 Git 仓库：
+
+- **List / Inspect（只读）**：`python pks.py repo list --workspace <workspace>` 展示 Active / Pending Revalidation / Retired；`python pks.py repo inspect --workspace <workspace> --id <id>` 查看路径、Git Root / Branch / 工作区、Profile 事实、历史 Work 引用与待处理 Task。
+- **Remove（解除关联，不是删除仓库）**：`python pks.py repo remove --workspace <workspace> --id <id> --reason "<原因>" --confirm-id <id> --yes`。存在未完成 Task 引用时默认 Blocked；影响分析会展示归属无法确定的未归属活动 Feature / BUG（不猜测归属、不修改记录），实际移除需显式 `--confirm-unclassified-work`（交互模式需额外确认）；移除最后一个 Active Repository 需显式 `--allow-empty-project`。Remove 将 Config 条目移入 `retired_repositories`、Profile 标记 `lifecycle_status: retired`，**绝不删除源码目录、Git 仓库/历史、历史 BUG/Feature/Task/Knowledge、实例或其他 Workspace 文件**。
+- **Move / Rebind**：用户或外部工具完成目录移动后，执行 `python pks.py repo move --workspace <workspace> --id <id> --path <new-path> --base workspace --confirm-id <id> --yes`。目标必须存在且为有效 Git Root；同时可访问旧/新路径时核对标准化 Remote（不一致则阻断）；旧路径不可访问或无法比对时需显式 `--confirm-same-repo`。Move 不移动目录、不 Clone、不改 Remote、不改变 Repository ID；更新后状态为 `pending_revalidation`，由 B1 重新核验成功后恢复 Active。
+- **Restore**：`python pks.py repo restore --workspace <workspace> --id <id> --path <path> --base workspace --confirm-id <id> --yes`。ID 必须在 Retired Registry 中，保留原 ID 重新加入 Config 并置为 `pending_revalidation`；B1 有限只读发现与 Profile 校验成功后才恢复 Active；失败则保持 `pending_revalidation`、说明原因并保留可恢复状态与历史记录。
+- **Reconcile（V1 只读）**：`python pks.py repo reconcile --workspace <workspace>` 检查 Config/Profile 生命周期一致性、Active/Pending 路径与 Git Root、重复 Repository ID / 重复 Git Root、Retired 关联未完成任务、未知 Repository ID 引用、Pending 长期未核验；不自动删除、移动或恢复任何 Repository。路径暂时不存在不代表用户想删除仓库。
+
+生命周期与历史数据规则：Retired Repository 仍是有效历史身份，历史 BUG / Feature / Task / Knowledge 引用继续合法；但不得作为新开发任务目标，仅属于 Retired / Pending Repository 的 Commands 与 Capability 不作为当前可执行能力推荐；Pending Revalidation Repository 不得用于正常代码修改、构建和部署。Restore 并执行 B1 后，旧 Commands / Capabilities 若在最近一次 B1 核验中未再被观察到，保留历史记录但标记为失效，不再进入当前可用命令与能力；共享 Capability 保留仍然有效的 Active Scope。Config 为操作依据，Profile 的 `lifecycle_status` 是可读投影；旧 Config 缺 `status`、旧 Profile 缺 `lifecycle_status` 均按 `active` 兼容。详细参数见 [`CLI-REFERENCE-zh-CN.md`](CLI-REFERENCE-zh-CN.md) §9。
 
 ---
 

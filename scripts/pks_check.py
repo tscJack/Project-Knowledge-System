@@ -21,7 +21,9 @@ import contextlib
 import datetime
 import io
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -60,6 +62,45 @@ class Collector:
 
 # ---------------------------------------------------------------- 结构检查
 
+def _same_path_str(a: str, b: str) -> bool:
+    try:
+        return os.path.normcase(os.path.realpath(a)) == \
+            os.path.normcase(os.path.realpath(b))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _git_root_readonly(path: Path) -> str | None:
+    try:
+        r = subprocess.run(["git", "-C", str(path), "rev-parse", "--show-toplevel"],
+                           capture_output=True, text=True, shell=False,
+                           encoding="utf-8", errors="replace", timeout=30)
+    except Exception:  # noqa: BLE001
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def _profile_repository_refs(profile: dict) -> list[tuple[str, str]]:
+    """收集 Profile 中引用 repository_id 的位置（用于未知 ID 校验）。"""
+    refs: list[tuple[str, str]] = []
+    topo = profile.get("topology") or {}
+    for comp in topo.get("components") or []:
+        if isinstance(comp, dict) and comp.get("repository_id"):
+            refs.append((f"topology.components.{comp.get('id')}", comp["repository_id"]))
+    for key in ("languages", "frameworks"):
+        for i, e in enumerate((profile.get("technology") or {}).get(key) or []):
+            if isinstance(e, dict) and (e.get("scope") or {}).get("repository_id"):
+                refs.append((f"technology.{key}[{i}]", e["scope"]["repository_id"]))
+    for c in profile.get("commands") or []:
+        if isinstance(c, dict) and c.get("repository_id"):
+            refs.append((f"commands.{c.get('id')}", c["repository_id"]))
+    for name, cap in (profile.get("capabilities") or {}).items():
+        if isinstance(cap, dict):
+            for rid in (cap.get("scope") or {}).get("repository_ids") or []:
+                refs.append((f"capabilities.{name}", rid))
+    return refs
+
+
 def check_config(instance: Path, col: Collector):
     p = instance / ".pks" / "config.yaml"
     if not p.exists():
@@ -73,16 +114,68 @@ def check_config(instance: Path, col: Collector):
     errs = validate_against(data, "config.schema.json")
     col.emit("Failed" if errs else "Passed", "config.yaml -> config.schema.json",
              "; ".join(errs[:2]) if errs else "")
-    from pks_paths import PathResolveError, resolve_repo_path
+    from pks_paths import (PathResolveError, config_repo_sets,
+                           lifecycle_consistency_errors, repo_entry_status,
+                           resolve_repo_path)
+    sets = config_repo_sets(data)
+    dup = sets["active"] & sets["retired"] | sets["pending"] & sets["retired"]
+    if dup:
+        col.emit("Failed", "Repository ID 在 Active/Pending 与 Retired 集合唯一",
+                 "重复 ID：" + ", ".join(sorted(dup)))
     for rid, entry in (data.get("repositories") or {}).items():
+        status = repo_entry_status(entry)
+        if status == "retired":
+            col.emit("Passed", f"Retired 仓库不参与正常路径解析：{rid}",
+                     "Retired 条目应位于 retired_repositories（Schema 已提示）")
+            continue
         try:
             rp = resolve_repo_path(instance, rid, entry, data)
-            ok = rp.is_dir()
-            detail = "" if ok else f"{entry.get('path')} 不存在"
+            if status == "pending_revalidation":
+                ok = rp.is_dir()
+                detail = "" if ok else f"{entry.get('path')} 不存在（pending_revalidation 待核验）"
+                if ok:
+                    root = _git_root_readonly(rp)
+                    if root is None or not _same_path_str(root, str(rp)):
+                        ok = False
+                        detail = f"Git Root 不一致或不可用：root={root or '（无法确定）'}"
+                col.emit("Passed" if ok else "Failed",
+                         f"Pending 仓库路径与 Git Root 可核验：{rid}", detail)
+            else:
+                ok = rp.is_dir()
+                detail = "" if ok else f"{entry.get('path')} 不存在"
+                col.emit("Passed" if ok else "Failed", f"仓库路径可解析：{rid}", detail)
         except PathResolveError as e:
             ok = False
             detail = f"路径解析失败：{e}"
-        col.emit("Passed" if ok else "Failed", f"仓库路径可解析：{rid}", detail)
+            if status == "pending_revalidation":
+                col.emit("Failed", f"Pending 仓库路径与 Git Root 可核验：{rid}", detail)
+            else:
+                col.emit("Failed", f"仓库路径可解析：{rid}", detail)
+    for rid in sorted((data.get("retired_repositories") or {}).keys()):
+        # Retired：不执行路径解析，不因 last_path 不存在而 Failed
+        col.emit("Passed", f"Retired 仓库跳过路径解析：{rid}",
+                 "仅保留历史身份；不因最后已知路径不存在判定失败")
+    # Config / Profile 生命周期一致性
+    pp = instance / "project" / "PROFILE.yaml"
+    profile = None
+    if pp.exists():
+        try:
+            profile = load_yaml(pp)
+        except Exception as e:  # noqa: BLE001
+            col.emit("Blocked", "Config / Profile Repository 生命周期一致",
+                     f"PROFILE.yaml 无法解析：{e.__class__.__name__}: {e}")
+            profile = None
+    if profile is not None:
+        lc_errs = lifecycle_consistency_errors(data, profile)
+        if lc_errs:
+            col.emit("Blocked", "Config / Profile Repository 生命周期一致",
+                     "; ".join(lc_errs[:2]))
+        known = sets["known"]
+        unknown_refs = [(loc, rid) for loc, rid in _profile_repository_refs(profile)
+                        if rid not in known]
+        if unknown_refs:
+            col.emit("Failed", "Profile Repository 引用均指向已知 Repository ID",
+                     "; ".join(f"{loc}->{rid}" for loc, rid in unknown_refs[:3]))
 
 
 def check_profile(instance: Path, col: Collector):
@@ -366,17 +459,27 @@ def check_links(instance: Path, col: Collector):
 
     # 2) Repository / Component / API / BUG / Feature / Knowledge 关联
     assoc_fail = 0
+    assoc_blocked = 0
     cfg = {}
     cp = instance / ".pks" / "config.yaml"
     if cp.exists():
         cfg = load_yaml(cp)
-    repo_ids = set((cfg.get("repositories") or {}).keys())
+    from pks_paths import config_repo_sets
+    repo_sets = config_repo_sets(cfg)
+    active_ids = repo_sets["active"]
+    pending_ids = repo_sets["pending"]
+    retired_ids = repo_sets["retired"]
+    known_ids = repo_sets["known"]
     comp_ids: set = set()
+    comp_repo: dict = {}
     pp = instance / "project" / "PROFILE.yaml"
     if pp.exists():
         prof = load_yaml(pp)
         for comp in (prof.get("topology", {}).get("components") or []):
             comp_ids.add(comp.get("id"))
+            if comp.get("id"):
+                comp_repo[comp.get("id")] = comp.get("repository_id")
+    retired_comp_ids = {cid for cid, rid in comp_repo.items() if rid in retired_ids}
     api_dir = instance / "work" / "api-contracts"
 
     def api_exists(api: str) -> bool:
@@ -405,14 +508,37 @@ def check_links(instance: Path, col: Collector):
             if not api_exists(str(api)):
                 col.emit("Failed", f"Feature API 关联：{rel}", f"api_id={api} 不存在")
                 assoc_fail += 1
-        for rid in {t.get("repository_id") for t in (tasks_fm.get("tasks") or []) if t.get("repository_id")}:
-            if repo_ids and rid not in repo_ids:
-                col.emit("Failed", f"Task Repository 引用：{rel}", f"repository_id={rid} 未在 config 声明")
-                assoc_fail += 1
-        for cid in {t.get("component_id") for t in (tasks_fm.get("tasks") or []) if t.get("component_id")}:
-            if comp_ids and cid not in comp_ids:
-                col.emit("Failed", f"Task Component 引用：{rel}", f"component_id={cid} 不在 PROFILE components")
-                assoc_fail += 1
+        for t in (tasks_fm.get("tasks") or []):
+            rid = t.get("repository_id")
+            if rid:
+                historical = t.get("status") in ("done", "not_applicable")
+                if known_ids and rid not in known_ids:
+                    col.emit("Failed", f"Task Repository 引用：{rel} {t.get('task_id')}",
+                             f"repository_id={rid} 未在 config 声明（未知 Repository ID）")
+                    assoc_fail += 1
+                elif rid in retired_ids and historical:
+                    col.emit("Passed", f"历史 Task 引用 Retired Repository 合法："
+                                       f"{rel} {t.get('task_id')}",
+                             f"repository_id={rid} 保持历史可追溯")
+                elif rid in retired_ids and not historical:
+                    col.emit("Blocked", f"活动 Task 指向 Retired Repository："
+                                        f"{rel} {t.get('task_id')}",
+                             f"repository_id={rid} status={t.get('status')}；"
+                             "不得继续以 Retired Repository 作为开发目标")
+                    assoc_blocked += 1
+            cid = t.get("component_id")
+            if cid:
+                historical = t.get("status") in ("done", "not_applicable")
+                if comp_ids and cid not in comp_ids:
+                    col.emit("Failed", f"Task Component 引用：{rel} {t.get('task_id')}",
+                             f"component_id={cid} 不在 PROFILE components")
+                    assoc_fail += 1
+                elif cid in retired_comp_ids and not historical:
+                    col.emit("Blocked", f"活动 Task 引用 Retired Repository 的 Component："
+                                        f"{rel} {t.get('task_id')}",
+                             f"component_id={cid} 所属 Repository 已 retired，"
+                             "不得作为当前可用 Component")
+                    assoc_blocked += 1
     for p, fm in _knowledge_docs(instance):
         rel = p.relative_to(instance).as_posix()
         for field in ("related", "supersedes", "superseded_by"):
@@ -420,7 +546,20 @@ def check_links(instance: Path, col: Collector):
                 if not _id_exists(instance, str(ref)):
                     col.emit("Failed", f"Knowledge 关联：{rel}", f"{field}={ref} 不存在")
                     assoc_fail += 1
-    if assoc_fail == 0:
+        for src in (fm.get("source") or []):
+            if not isinstance(src, dict):
+                continue
+            rid = src.get("repository_id")
+            if not rid:
+                continue
+            if known_ids and rid not in known_ids:
+                col.emit("Failed", f"Knowledge Repository 引用：{rel}",
+                         f"source.repository_id={rid} 未在 config 声明（未知 Repository ID）")
+                assoc_fail += 1
+            elif rid in retired_ids:
+                col.emit("Passed", f"Knowledge 历史来源引用 Retired Repository 合法：{rel}",
+                         f"source.repository_id={rid}；不因 Repository Retired 否定知识")
+    if assoc_fail == 0 and assoc_blocked == 0:
         col.emit("Passed", "Repository / Component / API / BUG / Feature / Knowledge 关联均可解析")
 
 

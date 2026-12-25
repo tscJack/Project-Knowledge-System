@@ -91,9 +91,11 @@
     "tests/feature/test_b06_feature_workflow.py",
     "tests/knowledge-lifecycle-cases.yaml",
     "tests/knowledge/test_b04_knowledge.py",
+    "tests/repository/test_repository_lifecycle.py",
     "tests/routing-cases.yaml",
     "tests/routing/test_b03_router.py",
-    "tests/workflow-sync/test_workflow_sync_regression.py"
+    "tests/workflow-sync/test_workflow_sync_regression.py",
+    "tests/repository/test_lifecycle_boundary.py"
   ],
   "examples": [
     "examples/example-instance/README.md",

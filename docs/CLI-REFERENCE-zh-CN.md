@@ -7,6 +7,7 @@
 | 命令 | 用途 |
 |---|---|
 | `python pks.py init` | 交互式初始化：Git URL 验证 → Clone → Project PKS Instance（B0）→ 最小 Profile（B1）→ 校验 |
+| `python pks.py repo ...` | Repository 生命周期管理：list / inspect / remove / move / restore / reconcile |
 | `python pks.py doctor` | 检查 Python 3.11+、Git、PyYAML / jsonschema 与产品必要文件（只读，不安装） |
 
 `pks.py init` 是编排层：内部复用 `scripts/b0_install.py`、`scripts/b1_profile.py`、`scripts/validate_instance.py`、`scripts/pks_check.py`，不复制其核心业务逻辑。底层脚本继续保留给维护者（见 [`../scripts/README.md`](../scripts/README.md)）。
@@ -181,3 +182,54 @@ python pks.py doctor
 ## 8. B2 边界
 
 初始化只执行 B0 / B1。B2（首个真实任务的上下文发现）不在没有真实开发请求时执行：在 Workspace 中打开受支持的 Agent，直接描述第一个真实任务，由实例的固定启动集与任务路由规则按需发现；不要虚构"初始化任务"，也无需手工输入 B2 命令。
+
+## 9. Repository 生命周期管理（`pks.py repo`）
+
+`repository_id` 是稳定身份，`path` 是可变位置；PKS 管理的是项目与 Repository 的关联生命周期，不接管 Git 仓库。Config 为操作依据，Profile `lifecycle_status` 为可读投影，二者必须一致。
+
+### 9.1 命令与示例
+
+```powershell
+# List：只读展示 Active / Pending Revalidation / Retired、ID、当前或最后已知路径
+python pks.py repo list --workspace C:\work\platform
+
+# Inspect：只读查看路径、Git Root / Branch / 工作区、Profile 事实、历史引用、待处理 Task
+python pks.py repo inspect --workspace C:\work\platform --id backend
+
+# Remove：解除关联（Retired）；不删除源码目录、Git 数据、历史记录或实例
+python pks.py repo remove --workspace C:\work\platform --id backend `
+  --reason "该服务已从当前项目拆分" --confirm-id backend --yes
+
+# 先看影响分析（不写入）
+python pks.py repo remove --workspace C:\work\platform --id backend --dry-run
+
+# 最后一个 Active Repository 需显式允许空项目
+python pks.py repo remove --workspace C:\work\platform --id backend `
+  --reason "项目结束" --confirm-id backend --yes --allow-empty-project
+
+# Move / Rebind：用户/外部工具已完成目录移动后，更新路径映射并重新核验
+python pks.py repo move --workspace C:\work\platform --id backend `
+  --path services/backend --base workspace --confirm-id backend --yes
+
+# 旧路径不可访问或无法比对 Remote 时，必须显式确认仍是同一 Repository
+python pks.py repo move --workspace C:\work\platform --id backend `
+  --path services/backend --base workspace --confirm-id backend `
+  --confirm-same-repo --yes
+
+# Restore：使用原 Repository ID 重新加入，先 pending_revalidation，B1 核验通过后 Active
+python pks.py repo restore --workspace C:\work\platform --id backend `
+  --path backend --base workspace --confirm-id backend --yes
+
+# Reconcile：只读检查 Config/Profile 生命周期、路径、Git Root、重复注册与历史引用
+python pks.py repo reconcile --workspace C:\work\platform
+```
+
+### 9.2 规则摘要
+
+- `remove`：仅 Active Repository 可移除；存在未完成 Task 引用时默认 Blocked；影响分析会展示归属无法确定的未归属活动 Feature / BUG（不自动推断归属、不修改记录），实际移除需显式 `--confirm-unclassified-work`（交互模式需额外确认）；移除最后一个 Active Repository 需 `--allow-empty-project`；非交互模式必须同时提供 `--yes`、`--reason`、`--confirm-id <精确 ID>`；不删除任何源码目录、Git 内容或历史工作记录。`--dry-run` 只展示影响分析与风险提示，不写入。
+- `move`：目标必须存在且 `git rev-parse --show-toplevel` 与目标路径一致；同时可访问旧/新路径时核对标准化 Remote（不一致则阻断）；旧路径不可访问或无法比对时需 `--confirm-same-repo`；不移动目录、不 Clone、不改 Git Remote、不改变 Repository ID；更新后状态为 `pending_revalidation`，由 B1 重新核验通过后恢复 Active。
+- `restore`：Repository ID 必须在 `retired_repositories` 中；验证目标 Git Root 并确认原身份；先置为 `pending_revalidation` 并调用 B1 有限只读发现；B1 成功后才恢复 Active，失败则保持 `pending_revalidation` 并明确报告未成功，不删除历史 Profile 与工作记录。
+- `reconcile`：V1 只读，不删除、移动或恢复任何 Repository；发现 Config/Profile 不一致、路径/Git Root 异常、重复 ID / 重复 Git Root、Retired 关联未完成任务、未知 Repository ID 引用、Pending 长期未核验等问题；路径暂时不存在不代表用户想删除仓库。
+- 旧 Config 缺少 `status` 按 `active` 兼容；旧 Profile 缺少 `lifecycle_status` 按 `active` 兼容；`retired_repositories` 可缺省。
+- Retired Repository 仍为有效历史身份：历史 BUG / Feature / Task / Knowledge 引用继续有效；但不得作为新开发任务目标；Retired 命令 / Capability 不作为当前可用能力推荐。
+- Restore 并执行 B1 后，旧 Commands / Capabilities 若在最近一次 B1 核验中未再被观察到，保留历史记录但标记为失效（`revalidation_status: stale` / `stale_repository_ids`），不再进入当前可用命令与能力；共享 Capability 保留仍然有效的 Active Scope。

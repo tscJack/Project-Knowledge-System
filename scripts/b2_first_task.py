@@ -69,12 +69,21 @@ def run(args: argparse.Namespace) -> int:
                   for _ in [0]) if (instance / "work").exists() else False
         findings.append((f"record:{ident}", "AVAILABLE" if hit else "NOT_FOUND"))
     cfg = load_yaml(instance / ".pks" / "config.yaml")
-    from pks_paths import PathResolveError, resolve_repo_path
+    from pks_paths import (PathResolveError, repo_entry_status,
+                           resolve_repo_path)
     for tp in args.target_path or []:
         rid, _, p = tp.partition("=")
         repo_entry = cfg.get("repositories", {}).get(rid)
         if not repo_entry:
-            findings.append((f"path:{tp}", "NOT_FOUND（未在 config 声明）"))
+            if rid in (cfg.get("retired_repositories") or {}):
+                findings.append((f"path:{tp}",
+                                 "NOT_FOUND（Repository 状态为 retired，不可作为当前开发目标）"))
+            else:
+                findings.append((f"path:{tp}", "NOT_FOUND（未在 config 声明）"))
+            continue
+        if repo_entry_status(repo_entry) != "active":
+            findings.append((f"path:{tp}",
+                             f"NOT_FOUND（Repository 状态为 {repo_entry_status(repo_entry)}，不可作为当前开发目标）"))
             continue
         try:
             repo_root = resolve_repo_path(instance, rid, repo_entry, cfg)

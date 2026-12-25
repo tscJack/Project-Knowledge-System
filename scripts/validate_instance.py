@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pks_bootstrap_common import (  # noqa: E402
     derive_overall_status, load_yaml, print_zh, validate_against,
 )
+from pks_paths import lifecycle_consistency_errors  # noqa: E402
 import pks_ui as ui  # noqa: E402
 
 
@@ -44,6 +45,7 @@ def main(argv: list[str] | None = None) -> int:
         print_zh(ui.format_status(status, label) + (f" — {detail}" if detail else ""))
 
     # config.yaml
+    config = None
     config_path = instance / ".pks" / "config.yaml"
     if config_path.exists():
         config = load_yaml(config_path)
@@ -67,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         check(".pks/bootstrap-state.yaml exists", False, "未找到（B0 必建）")
 
     # project/PROFILE.yaml（B1 产物，可选）
+    profile = None
     profile_path = instance / "project" / "PROFILE.yaml"
     if profile_path.exists():
         profile = load_yaml(profile_path)
@@ -75,6 +78,11 @@ def main(argv: list[str] | None = None) -> int:
     else:
         check("project/PROFILE.yaml exists", True, "B1 未执行（可选，跳过不计失败）",
               skipped_row=True)
+
+    # Repository 生命周期一致性（Config 为操作依据，Profile 为可读投影）
+    if isinstance(config, dict):
+        lc_errs = lifecycle_consistency_errors(config, profile if isinstance(profile, dict) else None)
+        check("Config / Profile Repository 生命周期一致", not lc_errs, "; ".join(lc_errs[:3]))
 
     print_zh()
     print_zh(f"实例配置校验摘要：通过={passed} 失败={failures} 跳过={skipped}")

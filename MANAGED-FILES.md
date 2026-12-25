@@ -54,9 +54,9 @@
 
 | Instance Path | 创建时机 | 内容 |
 |---|---|---|
-| `.pks/config.yaml` | B0 | 本地仓库路径映射 |
+| `.pks/config.yaml` | B0 | 本地仓库路径映射与 Repository 生命周期注册（`repositories` active/pending；`retired_repositories` 历史身份） |
 | `.pks/bootstrap-state.yaml` | B0 | 初始化里程碑 |
-| `project/PROFILE.yaml` | B1 | 唯一项目档案 |
+| `project/PROFILE.yaml` | B1 | 唯一项目档案（`topology.repositories[].lifecycle_status` 为 Config 生命周期投影） |
 | `work/`、`knowledge/`、`memory/` 下全部记录 | 真实任务 | BUG / Feature / Knowledge / Candidate 等 |
 | `knowledge/INDEX.md` | 首条 Canonical Knowledge | 只索引 Canonical Owner |
 | `skills/` | 项目维护者按需创建 | 项目专属 Agent Skill，由项目维护者管理，产品初始化不自动安装或覆盖 |

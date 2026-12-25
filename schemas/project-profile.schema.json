@@ -316,6 +316,14 @@
             "unknown"
           ]
         },
+        "lifecycle_status": {
+          "description": "Repository 生命周期投影（Config 为操作依据）：active（缺省，旧 Profile 兼容）/ pending_revalidation / retired",
+          "enum": [
+            "active",
+            "pending_revalidation",
+            "retired"
+          ]
+        },
         "responsibility": {
           "$ref": "#/$defs/stringArrayFact"
         }
@@ -449,6 +457,14 @@
         "verified_at": {
           "type": "string",
           "format": "date"
+        },
+        "stale_repository_ids": {
+          "description": "最近 B1 核验未再观察到该能力、但历史 Scope 仍保留的 Repository ID；这些 Scope 不作为当前可用能力",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/slug"
+          }
         }
       },
       "additionalProperties": true,
@@ -532,6 +548,13 @@
           "enum": [
             "declared",
             "user_confirmed"
+          ]
+        },
+        "revalidation_status": {
+          "description": "最近一次 B1 核验结果：缺省/current = 当前有效；stale = 保留历史记录但最近核验未再观察到，不得作为当前可执行命令推荐",
+          "enum": [
+            "current",
+            "stale"
           ]
         },
         "evidence": {
