@@ -129,7 +129,7 @@ class TestRouterContract(unittest.TestCase):
 
     def test_unidentified_feature_continuation_requires_discovered_id(self):
         """描述续作但没有 ID 时，Router 不得编造目标 Feature ID。"""
-        with self.assertRaisesRegex(ValueError, "需要现有 Feature ID"):
+        with self.assertRaisesRegex(ValueError, "continue-feature 未发现可唯一确认的活动历史 Feature"):
             self.route("继续昨天没完成的功能。",
                        capabilities=["frontend-ui", "backend-api-provider"])
 
@@ -197,6 +197,31 @@ class TestRouterContract(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "continue-feature 未发现可唯一确认的活动历史 Feature"):
             self.route("继续昨天没完成的权限管理功能。", capabilities=["frontend-ui", "backend-api-provider"], instance=tmp)
         self.assertTrue((feature / "FEATURE.md").read_text(encoding="utf-8").find("lifecycle_status: archived") >= 0)
+    def test_historical_discovery_finds_closed_bug_without_reopening(self):
+        """历史 BUG 可被发现并关联，但关闭状态不被自动改变。"""
+        tmp = Path(tempfile.mkdtemp(prefix="pks-history-bug-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        bugs = tmp / "work" / "bugs"
+        bugs.mkdir(parents=True)
+        bug = bugs / "BUG-DEMO-003-login-timeout.md"
+        bug.write_text("---\\nid: BUG-DEMO-003\\ntitle: 登录超时\\nstatus: closed\\nverification: verified\\n---\\n# 登录超时\\n登录请求超时并返回错误。\\n", encoding="utf-8")
+        r = self.route("之前处理过登录超时，现在又出现类似情况。", capabilities=["backend-api-provider"], instance=tmp)
+        self.assertEqual(r["historical_discovery"]["bugs"]["status"], "unique")
+        self.assertIn("BUG-DEMO-003", r["retrieval"]["exact_identifiers"])
+        self.assertEqual(r["historical_discovery"]["bugs"]["candidates"][0]["status"], "closed")
+        self.assertIn("status: closed", bug.read_text(encoding="utf-8"))
+
+    def test_historical_discovery_finds_api_contract_by_business_description(self):
+        """API Contract 可由接口业务描述发现，不要求调用者先给 API ID。"""
+        tmp = Path(tempfile.mkdtemp(prefix="pks-history-api-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        contracts = tmp / "work" / "api-contracts"
+        contracts.mkdir(parents=True)
+        contract = contracts / "API-DEMO-001-user-permissions.md"
+        contract.write_text("---\\nid: API-DEMO-001\\ntitle: 用户权限查询接口\\nstatus: active\\n---\\n# 用户权限查询接口\\n响应字段包含角色与权限列表。\\n", encoding="utf-8")
+        r = self.route("调整用户权限接口响应字段。", capabilities=["backend-api-provider"], instance=tmp)
+        self.assertEqual(r["historical_discovery"]["api_contracts"]["status"], "unique")
+        self.assertIn("API-DEMO-001", r["retrieval"]["exact_identifiers"])
     def test_workflow_mapping_fixed(self):
         """验收：8 个 Task Type 与唯一 Workflow 映射一致。"""
         mapping = {

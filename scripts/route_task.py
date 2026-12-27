@@ -283,6 +283,9 @@ def select_role(request: str, evidence: str, explicit_role: str | None,
         return "frontend", [], "target_scope", False
     if has_backend and not has_frontend:
         return "backend", [], "target_scope", False
+    # 外部集成与数据/事务关键词本身是后端工程边界证据，不是多仓库 Capability 猜测。
+    if RE_EXTERNAL.search(request) or RE_DATA.search(request):
+        return "backend", [], "fallback", False
     if frontend_cap and not backend_cap:
         return "frontend", [], "fallback", False
     if backend_cap and not frontend_cap:
