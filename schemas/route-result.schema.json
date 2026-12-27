@@ -477,7 +477,7 @@
                   },
                   "score": {
                     "type": "integer",
-                    "minimum": 4
+                    "minimum": 6
                   },
                   "task_summary": {
                     "type": "object",
@@ -585,7 +585,7 @@
                   },
                   "score": {
                     "type": "integer",
-                    "minimum": 4
+                    "minimum": 6
                   }
                 }
               }
@@ -642,7 +642,7 @@
                   },
                   "score": {
                     "type": "integer",
-                    "minimum": 4
+                    "minimum": 6
                   }
                 }
               }

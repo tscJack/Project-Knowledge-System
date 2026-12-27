@@ -202,6 +202,16 @@ class TestRouterContract(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "continue-feature 未发现可唯一确认的活动历史 Feature"):
             self.route("继续昨天没完成的权限管理功能。", capabilities=["frontend-ui", "backend-api-provider"], instance=tmp)
         self.assertTrue((feature / "FEATURE.md").read_text(encoding="utf-8").find("lifecycle_status: archived") >= 0)
+    def test_historical_discovery_ignores_single_generic_word_overlap(self):
+        """仅命中一个宽泛词汇时不作为历史记录候选，避免误关联。"""
+        tmp = Path(tempfile.mkdtemp(prefix="pks-history-low-score-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        feature = tmp / "work" / "features" / "FEAT-DEMO-010-user-permission"
+        feature.mkdir(parents=True)
+        (feature / "FEATURE.md").write_text("---\nid: FEAT-DEMO-010\ntitle: 用户权限管理\nlifecycle_status: in_development\nverification: pending\nkeywords: []\n---\n# 用户权限管理\n权限分配。\n", encoding="utf-8")
+        from route_task import discover_historical_records
+        result = discover_historical_records(tmp, "继续用户资料页面开发", "new-feature")
+        self.assertEqual(result["features"]["status"], "none")
     def test_historical_discovery_finds_closed_bug_without_reopening(self):
         """历史 BUG 可被发现并关联，但关闭状态不被自动改变。"""
         tmp = Path(tempfile.mkdtemp(prefix="pks-history-bug-"))

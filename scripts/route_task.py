@@ -133,7 +133,7 @@ def discover_historical_records(instance: Path, request: str, task_type: str) ->
                 searchable = _historical_terms(title) | _historical_terms(" ".join(map(str, keywords)))
                 body_terms = _historical_terms(body[:1800])
                 score = len(terms & searchable) * 4 + len(terms & body_terms)
-                if score < 4:
+                if score < 6:
                     continue
                 state = (metadata.get("lifecycle_status") or metadata.get("status") or metadata.get("state") or "unknown")
                 verification = metadata.get("verification") or "unknown"
