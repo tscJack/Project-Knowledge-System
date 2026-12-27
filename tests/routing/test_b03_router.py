@@ -133,6 +133,35 @@ class TestRouterContract(unittest.TestCase):
             self.route("继续昨天没完成的功能。",
                        capabilities=["frontend-ui", "backend-api-provider"])
 
+    def test_ambiguous_multi_repo_role_is_not_defaulted_to_frontend(self):
+        """多仓库 Capability 同时存在但请求无工程边界时，角色保持未决。"""
+        r = self.route("调整现有业务逻辑。", capabilities=["frontend-ui", "backend-api-provider"])
+        self.assertIsNone(r["role"]["primary"])
+        self.assertEqual(r["role"]["source"], "fallback")
+        self.assertEqual(r["role"]["confidence"], "low")
+        self.assertFalse(r["role"]["explicit_override"])
+        self.assertIn("需补充", " ".join(r["reasons"]))
+
+    def test_ambiguous_bug_keeps_bug_domain_without_frontend_fallback(self):
+        """多仓库 BUG 未知根因时不得默认前端，且保留 BUG 检索域。"""
+        r = self.route("处理这个问题。", capabilities=["frontend-ui", "backend-api-provider"], explicit_task_type="bug-incident")
+        self.assertIsNone(r["role"]["primary"])
+        self.assertIn("bugs-incidents", r["retrieval"]["required_domains"])
+        self.assertNotIn("project-context", r["retrieval"]["required_domains"])
+
+    def test_single_repository_capability_can_still_be_role_fallback(self):
+        """仅存在单端 Capability 时，保留原有轻量兜底。"""
+        r = self.route("调整现有业务逻辑。", capabilities=["backend-api-provider"])
+        self.assertEqual(r["role"]["primary"], "backend")
+        self.assertEqual(r["role"]["source"], "fallback")
+        self.assertEqual(r["role"]["confidence"], "medium")
+
+    def test_continue_feature_without_workstream_does_not_guess_role(self):
+        """续作 Feature 未提供 Workstream 且前后端能力并存时，不猜角色。"""
+        r = self.route("继续 FEAT-DEMO-003 的未完成工作。", capabilities=["frontend-ui", "backend-api-provider"])
+        self.assertEqual(r["task"]["type"], "continue-feature")
+        self.assertIsNone(r["role"]["primary"])
+        self.assertEqual(r["role"]["source"], "fallback")
     def test_workflow_mapping_fixed(self):
         """验收：8 个 Task Type 与唯一 Workflow 映射一致。"""
         mapping = {

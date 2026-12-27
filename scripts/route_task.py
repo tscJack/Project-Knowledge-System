@@ -183,7 +183,11 @@ def select_role(request: str, evidence: str, explicit_role: str | None,
         m = re.search(r"(Backend|Frontend)\s*Workstream", request, re.I)
         if m:
             return m.group(1).lower(), [], "target_scope", False
-        return ("frontend" if has_frontend else "backend"), [], "task_intent", False
+        if has_frontend and not has_backend:
+            return "frontend", [], "target_scope", False
+        if has_backend and not has_frontend:
+            return "backend", [], "target_scope", False
+        return None, [], "fallback", False
     if task_type == "research-decision" and both_caps and \
             re.search(r"接口|API|分页|方案|契约", request):
         return "fullstack", [], "task_intent", False
@@ -191,18 +195,19 @@ def select_role(request: str, evidence: str, explicit_role: str | None,
         return "backend", [], "task_intent", False
     if consumer_only and task_type == "new-feature":
         return "frontend", [], "task_intent", False
-    if both_caps and task_type == "new-feature":
-        return "fullstack", ["frontend", "backend"], "task_intent", False
-    if both_caps and task_type == "bug-incident":
-        return "frontend", [], "task_intent", False
-
-    # 5. 兜底：关键词 / 能力存在性（不凭目录名，§4.2）
-    if has_frontend or "frontend-ui" in capability_ids:
+    # 5. 兜底：仅当 Profile 只有一个可用工程视角时才用 Capability 兜底。
+    # 多仓库同时具备前后端能力，不代表当前任务同时涉及两端；证据不足时保持未决。
+    frontend_cap = bool({"frontend-ui", "frontend-api-consumer"} & capability_ids)
+    backend_cap = "backend-api-provider" in capability_ids
+    if has_frontend and not has_backend:
+        return "frontend", [], "target_scope", False
+    if has_backend and not has_frontend:
+        return "backend", [], "target_scope", False
+    if frontend_cap and not backend_cap:
         return "frontend", [], "fallback", False
-    if has_backend or RE_EXTERNAL.search(request) or RE_DATA.search(request) or \
-            "backend-api-provider" in capability_ids:
+    if backend_cap and not frontend_cap:
         return "backend", [], "fallback", False
-    return None, [], "not_applicable", False
+    return None, [], "fallback", False
 
 
 def detect_domains(request: str, evidence: str, task_type: str, primary, explicit_role,
@@ -270,8 +275,8 @@ def detect_domains(request: str, evidence: str, task_type: str, primary, explici
             required |= {"frontend", "backend"}
         # 推断 fullstack 的 research：不自动拉两端（RT-011），仅按关键词
     elif primary is None:
-        required = {"project-context"}  # 无工程视角 → 项目上下文域（RT-026）
-        boundary = ["documentation-only"] if "documentation" in detect_overlays(request, task_type) else ["unknown"]
+        # 角色未决不应抹掉任务本身需要的工作域（例如 bugs-incidents / feature-work）。
+        boundary = ["unknown"]
 
     # ---- 条件扩展（只在真实不确定性时）----
     if task_type == "bug-incident" and RE_UNCERTAIN.search(request) and primary == "frontend" \
@@ -460,7 +465,7 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
         if doc_only:
             reasons.append("任务无实质工程视角（纯产品文档维护），Developer Role 不适用")
         else:
-            reasons.append("缺少可判定角色边界的证据与能力信息，角色待补充后再路由")
+            reasons.append("当前请求不足以区分前端与后端目标；不按多仓库 Capability 默认选择角色，需补充目标模块、路径或工程边界")
     elif source == "evidence":
         reasons.append("证据显示根因边界，角色按证据定位")
     else:
@@ -488,8 +493,8 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
         "role": {
             "primary": primary,
             "secondary": secondary,
-            "confidence": "high" if (explicit_role or primary is None
-                                     or source in ("target_scope", "evidence")) else "medium",
+            "confidence": ("high" if (explicit_role or source in ("target_scope", "evidence", "not_applicable"))
+                           else ("low" if primary is None else "medium")),
             "source": source,
             "explicit_override": bool(explicit_role),
         },
