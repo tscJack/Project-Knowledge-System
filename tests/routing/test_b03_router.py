@@ -119,6 +119,20 @@ class TestRouterContract(unittest.TestCase):
         r3 = self.route("修复分页后姓氏过滤条件丢失的问题", project_id="petclinic")
         self.assertIsNone(r3["role"]["primary"])
 
+    def test_historical_recurrence_routes_to_bug_workflow(self):
+        """历史缺陷再次出现时，优先进入 BUG 工作流发现并复用原记录。"""
+        r = self.route("之前处理过登录超时，现在又出现类似情况。",
+                       capabilities=["frontend-ui", "backend-api-provider"])
+        self.assertEqual(r["task"]["type"], "bug-incident")
+        self.assertEqual(r["workflow"]["primary"], "bug-workflow")
+        self.assertIn("bugs-incidents", r["retrieval"]["required_domains"])
+
+    def test_unidentified_feature_continuation_requires_discovered_id(self):
+        """描述续作但没有 ID 时，Router 不得编造目标 Feature ID。"""
+        with self.assertRaisesRegex(ValueError, "需要现有 Feature ID"):
+            self.route("继续昨天没完成的功能。",
+                       capabilities=["frontend-ui", "backend-api-provider"])
+
     def test_workflow_mapping_fixed(self):
         """验收：8 个 Task Type 与唯一 Workflow 映射一致。"""
         mapping = {

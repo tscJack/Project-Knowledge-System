@@ -72,8 +72,13 @@ def classify_task_type(request: str, identifiers: list,
     m = FEAT_RE.search(request)
     if (m or existing) and re.search(r"继续|续作|接着", request):
         return "continue-feature", existing or (m.group(0) if m else None)
+    if re.search(r"继续.{0,12}(功能|Feature|特性|需求|开发)|续作|接着.{0,12}(功能|Feature|特性)|昨天没完成|上次未完成", request):
+        return "continue-feature", existing
     if explicit:
         return explicit, existing
+    # 历史问题复发应进入 BUG 工作流，以便先发现并复用既有 BUG 记录。
+    if re.search(r"又出现.{0,12}(类似|同样|相同)|再次出现|再次发生|复发|重现|之前.{0,20}(问题|故障|异常|BUG|bug)", request):
+        return "bug-incident", existing
     # 无修改意图 / 调查类（先于修复判定，§3.3）
     if re.search(r"先报告", request):
         return "research-decision", existing

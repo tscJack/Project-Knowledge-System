@@ -88,6 +88,24 @@ API Contract、Integration、Documentation 是条件 Overlay，不是主 Task Ty
    - 任务范围被用户显式修改；
    - 发现必须先处理的前置阻塞（如契约缺失、权限不足）。
 
-## 7. 检索与停止
+## 7. 历史工作记录发现与关联
 
-路由完成后按 `retrieval/RETRIEVAL-POLICY.md` 执行最小检索；满足停止条件后不再扩展范围。
+1. 对 bug-incident、new-feature、continue-feature，以及用户提到“之前 / 上次 / 昨天 / 继续 / 类似 / 再次 / 复发 / 调整既有功能”等历史语义的任务，路由完成前必须先做一次有限的历史记录发现；不要求用户提供精确 ID 或文件名。
+2. Feature：先检查 work/features/*/FEATURE.md 的 Frontmatter（ID、title、keywords、lifecycle_status、verification、api_ids）和必要标题；只有候选相关时再读取该目录的 TASKS.md，确认当前阶段、未完成 Task 和 Workstream。唯一且高相关的候选可作为续作目标；多个合理候选必须向用户确认；无候选时不得编造 ID。
+3. BUG：检查 work/bugs/BUG-*.md 的 ID、title、status、feature_id、api_ids 及现象/根因摘要。复发或相同根因优先复用原 BUG（通过既有 --similar-bug / duplicate 机制关联）；仅主题相似但现象或根因不同，不得强行合并。多个候选必须确认。
+4. API Contract：当任务涉及 API、端点、请求/响应字段、错误码、分页、兼容性或跨端对齐时，检查 work/api-contracts/ 中的 ID、标题、端点、Provider / Consumer 与状态；优先复用唯一 Owner。多个契约候选必须确认；不得创建重复契约。
+5. 唯一候选被确认适用后，将其 ID / 路径带入 Route Result 或工作流命令；Feature 续作使用 --task-type continue-feature --existing-record-id FEAT-...。BUG 使用既有 --similar-bug 关联参数，不把 BUG ID 填入 Feature 字段。
+6. archived / cancelled Feature、closed / wont_fix / duplicate BUG 和 deprecated Contract 只作为历史参考；不得因命中而自动重新激活、重开或改变状态。确需恢复时走现有状态机与确认门禁。
+7. 候选不唯一、证据不足或记录结构不完整时，明确展示候选及状态并询问一个关键问题；不静默选择、不创建重复记录。无匹配时按当前任务真实意图进入新建或局部修改流程。
+
+## 8. 角色不确定性
+
+1. 角色证据优先级仍为用户显式指定、目标路径/模块/符号、任务工程意图、Profile Capability。
+2. Capability 只证明项目具备某种能力，不证明本次任务使用该能力。多仓库同时存在 Frontend 与 Backend Capability 时，禁止把 Frontend 当默认角色，也禁止仅凭项目形态推断 Full-stack。
+3. 请求缺少目标路径、模块、接口、页面或明确工程边界，且多个角色均可能时，Route Result 使用 role.primary: null、source: fallback、confidence: low，并说明需要补充的最小信息；不得伪装为 not_applicable。
+4. 只有 Profile 明确只有一个可用工程角色时，才允许按单一 Capability 做低置信度 fallback。用户显式角色优先；目标路径冲突按既有 partial 规则报告。
+5. 角色未决不抹掉任务类型对应的检索域（例如 bugs-incidents / feature-work）；先做历史记录发现，再询问最关键的工程边界。
+
+## 9. 检索与停止
+
+路由完成后按 retrieval/RETRIEVAL-POLICY.md 执行最小检索；满足停止条件后不再扩展范围。

@@ -110,7 +110,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "Primary may be null only when no Developer Role materially changes task retrieval or verification (for example, PKS product-wide documentation maintenance). If null, source must be not_applicable and secondary must be empty.",
+      "description": "Primary may be null when no Developer Role materially changes task retrieval (source=not_applicable), or when available evidence cannot distinguish an engineering role (source=fallback, confidence=low). If null, secondary must be empty and explicit_override must be false.",
       "allOf": [
         {
           "if": {
@@ -197,14 +197,8 @@
               "secondary": {
                 "maxItems": 0
               },
-              "source": {
-                "const": "not_applicable"
-              },
               "explicit_override": {
                 "const": false
-              },
-              "confidence": {
-                "const": "high"
               }
             }
           }
@@ -227,6 +221,9 @@
               },
               "secondary": {
                 "maxItems": 0
+              },
+              "explicit_override": {
+                "const": false
               }
             }
           }
