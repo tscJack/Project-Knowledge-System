@@ -417,6 +417,189 @@
         "minLength": 1,
         "maxLength": 200
       }
+    },
+    "historical_discovery": {
+      "type": "object",
+      "description": "有限历史记录发现结果；not_checked 表示本次未触发发现。",
+      "required": [
+        "features",
+        "bugs",
+        "api_contracts"
+      ],
+      "properties": {
+        "features": {
+          "type": "object",
+          "required": [
+            "status",
+            "candidates"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "not_checked",
+                "none",
+                "unique",
+                "ambiguous"
+              ]
+            },
+            "candidates": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title",
+                  "status",
+                  "verification",
+                  "path",
+                  "score"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "verification": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "score": {
+                    "type": "integer",
+                    "minimum": 4
+                  }
+                }
+              }
+            }
+          }
+        },
+        "bugs": {
+          "type": "object",
+          "required": [
+            "status",
+            "candidates"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "not_checked",
+                "none",
+                "unique",
+                "ambiguous"
+              ]
+            },
+            "candidates": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title",
+                  "status",
+                  "verification",
+                  "path",
+                  "score"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "verification": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "score": {
+                    "type": "integer",
+                    "minimum": 4
+                  }
+                }
+              }
+            }
+          }
+        },
+        "api_contracts": {
+          "type": "object",
+          "required": [
+            "status",
+            "candidates"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "not_checked",
+                "none",
+                "unique",
+                "ambiguous"
+              ]
+            },
+            "candidates": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title",
+                  "status",
+                  "verification",
+                  "path",
+                  "score"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "verification": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "score": {
+                    "type": "integer",
+                    "minimum": 4
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,

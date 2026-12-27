@@ -65,6 +65,83 @@ RE_UNCERTAIN = re.compile(r"不确定根因|根因不明|先排查|是不是.{0,
 RE_DOC = re.compile(r"文档|README|知识文件|润色")
 
 
+def _historical_terms(value: str) -> set[str]:
+    """提取轻量中英文检索词；中文按相邻双字切分，不引入分词依赖。"""
+    value = str(value or "").lower()
+    terms = set(re.findall(r"[a-z0-9_]{2,}", value))
+    stop = {"之前", "上次", "昨天", "继续", "调整", "处理", "功能", "问题", "一个", "现在", "这个", "相关", "逻辑", "系统"}
+    for run in re.findall(r"[\u4e00-\u9fff]+", value):
+        if len(run) == 1:
+            terms.add(run)
+        else:
+            terms.update(run[i:i + 2] for i in range(len(run) - 1))
+    return {term for term in terms if term not in stop and len(term) >= 2}
+
+def _record_metadata(path: Path) -> tuple[dict, str]:
+    """读取工作记录 Frontmatter 与有限正文；不读取 TASKS 或大段证据。"""
+    raw = path.read_text(encoding="utf-8")
+    match = re.match(r"^---\\s*\\n(.*?)\\n---\\s*\\n", raw, re.S)
+    if not match:
+        return {}, raw[:1200]
+    try:
+        metadata = load_yaml(match.group(1)) or {}
+    except Exception:
+        return {}, raw[:1200]
+    return metadata, raw[match.end():match.end() + 1800]
+
+def discover_historical_records(instance: Path, request: str, task_type: str) -> dict:
+    """在实例 Canonical Path 做有限历史发现，返回候选及其生命周期状态。"""
+    terms = _historical_terms(request)
+    history_intent = bool(re.search(r"之前|上次|昨天|继续|类似|再次|复发|重现|既有|历史|原来", request))
+    want_features = task_type in ("new-feature", "continue-feature") or history_intent
+    want_bugs = task_type == "bug-incident" or history_intent
+    want_apis = bool(RE_API.search(request) or RE_FIELD.search(request) or re.search(r"端点|请求|响应|字段|错误码|分页|兼容|调用方|提供方", request))
+    roots = {
+        "features": (instance / "work" / "features", want_features, "FEATURE.md"),
+        "bugs": (instance / "work" / "bugs", want_bugs, "*.md"),
+        "api_contracts": (instance / "work" / "api-contracts", want_apis, "*.md"),
+    }
+    result = {}
+    for kind, (root, enabled, pattern) in roots.items():
+        candidates = []
+        if enabled and root.exists():
+            if kind == "features":
+                files = sorted(root.glob("FEAT-*/FEATURE.md"))
+            else:
+                files = sorted(root.rglob(pattern))
+            for path in files:
+                try:
+                    metadata, body = _record_metadata(path)
+                except (OSError, UnicodeError):
+                    continue
+                record_id = str(metadata.get("id") or "")
+                title = str(metadata.get("title") or "")
+                if not record_id or not title:
+                    continue
+                keywords = metadata.get("keywords") or []
+                searchable = _historical_terms(title) | _historical_terms(" ".join(map(str, keywords)))
+                body_terms = _historical_terms(body[:1800])
+                score = len(terms & searchable) * 4 + len(terms & body_terms)
+                if score < 4:
+                    continue
+                state = (metadata.get("lifecycle_status") or metadata.get("status") or metadata.get("state") or "unknown")
+                verification = metadata.get("verification") or "unknown"
+                candidates.append({
+                    "id": record_id, "title": title, "status": str(state),
+                    "verification": str(verification), "path": path.relative_to(instance).as_posix(),
+                    "score": score,
+                })
+        candidates.sort(key=lambda item: (-item["score"], item["id"]))
+        candidates = candidates[:5]
+        if not candidates:
+            status = "none"
+        elif len(candidates) == 1 or candidates[0]["score"] - candidates[1]["score"] >= 2:
+            status = "unique"
+        else:
+            status = "ambiguous"
+        result[kind] = {"status": status, "candidates": candidates}
+    return result
+
 def classify_task_type(request: str, identifiers: list,
                        explicit: str | None, explicit_role: str | None) -> tuple[str, str | None]:
     """按 §3.2 优先顺序判定 Task Type；返回 (task_type, existing_record_id)。"""
@@ -411,8 +488,24 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
         explicit_task_type, explicit_role)
     if existing_record_id:
         feat_id = existing_record_id
+    historical_discovery = discover_historical_records(instance, request, task_type) if instance else {
+        "features": {"status": "not_checked", "candidates": []},
+        "bugs": {"status": "not_checked", "candidates": []},
+        "api_contracts": {"status": "not_checked", "candidates": []},
+    }
     if task_type == "continue-feature" and not feat_id:
-        raise ValueError("continue-feature 需要现有 Feature ID（--existing-record-id 或请求中给出 FEAT-...）")
+        feature_result = historical_discovery["features"]
+        if feature_result["status"] == "unique":
+            feat_id = feature_result["candidates"][0]["id"]
+        elif feature_result["status"] == "ambiguous":
+            choices = ", ".join(f"{x['id']} ({x['title']}; {x['status']})" for x in feature_result["candidates"])
+            raise ValueError("发现多个可能的历史 Feature，需用户确认后再续作：" + choices)
+        else:
+            raise ValueError("continue-feature 未发现可唯一确认的历史 Feature；请先确认 Feature ID，或按新需求重新分流。")
+    if historical_discovery["bugs"]["status"] == "unique":
+        identifiers.extend(x["id"] for x in historical_discovery["bugs"]["candidates"][:1])
+    if historical_discovery["api_contracts"]["status"] == "unique":
+        identifiers.extend(x["id"] for x in historical_discovery["api_contracts"]["candidates"][:1])
     # Gold case 可能使用抽象简写（如 FEAT-123）：按 project.code 规范化为
     # FEAT-<PROJECT-CODE>-<seq>，原始引用保留在 exact_identifiers。
     if feat_id and not re.fullmatch(r"FEAT-[A-Z][A-Z0-9]*-[0-9]{3,}", feat_id):
@@ -518,6 +611,7 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
         },
         "reasons": reasons[:3],
         "recheck_triggers": recheck,
+        "historical_discovery": historical_discovery,
     }
     errs = validate_against(result, "route-result.schema.json")
     if errs:

@@ -162,6 +162,41 @@ class TestRouterContract(unittest.TestCase):
         self.assertEqual(r["task"]["type"], "continue-feature")
         self.assertIsNone(r["role"]["primary"])
         self.assertEqual(r["role"]["source"], "fallback")
+    def test_historical_discovery_selects_unique_feature_and_reads_task_state_later(self):
+        """唯一高相关 Feature 自动带入 ID；发现阶段仅返回有限元数据。"""
+        tmp = Path(tempfile.mkdtemp(prefix="pks-history-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        feature = tmp / "work" / "features" / "FEAT-DEMO-007-permission-management"
+        feature.mkdir(parents=True)
+        (feature / "FEATURE.md").write_text("---\\nschema_version: 1\\nid: FEAT-DEMO-007\\ntitle: 用户权限管理\\nlifecycle_status: in_development\\nverification: pending\\nkeywords:\\n  - 权限管理\\n  - 角色分配\\n---\\n# 用户权限管理\\n角色权限分配规则。\\n", encoding="utf-8")
+        (feature / "TASKS.md").write_text("---\\ntasks: []\\n---\\n", encoding="utf-8")
+        r = self.route("继续昨天没完成的权限管理功能。", capabilities=["frontend-ui", "backend-api-provider"], instance=tmp)
+        self.assertEqual(r["task"]["type"], "continue-feature")
+        self.assertEqual(r["task"]["existing_record_id"], "FEAT-DEMO-007")
+        self.assertEqual(r["historical_discovery"]["features"]["status"], "unique")
+        self.assertEqual(r["historical_discovery"]["features"]["candidates"][0]["status"], "in_development")
+
+    def test_historical_discovery_ambiguous_feature_blocks_without_auto_select(self):
+        """多个同等候选必须确认，不得自动挑选。"""
+        tmp = Path(tempfile.mkdtemp(prefix="pks-history-ambiguous-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        for seq in ("007", "008"):
+            feature = tmp / "work" / "features" / f"FEAT-DEMO-{seq}-permission-management"
+            feature.mkdir(parents=True)
+            (feature / "FEATURE.md").write_text(f"---\\nid: FEAT-DEMO-{seq}\\ntitle: 用户权限管理\\nlifecycle_status: in_development\\nverification: pending\\nkeywords: [权限管理, 角色分配]\\n---\\n# 用户权限管理\\n角色权限分配规则。\\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "发现多个可能的历史 Feature"):
+            self.route("继续昨天没完成的权限管理功能。", capabilities=["frontend-ui", "backend-api-provider"], instance=tmp)
+
+    def test_historical_discovery_keeps_archived_feature_as_reference(self):
+        """归档 Feature 可作为候选参考，但不被自动恢复。"""
+        tmp = Path(tempfile.mkdtemp(prefix="pks-history-archived-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        feature = tmp / "work" / "features" / "FEAT-DEMO-009-permission-management"
+        feature.mkdir(parents=True)
+        (feature / "FEATURE.md").write_text("---\\nid: FEAT-DEMO-009\\ntitle: 用户权限管理\\nlifecycle_status: archived\\nverification: verified\\nkeywords: [权限管理]\\n---\\n# 用户权限管理\\n角色权限分配规则。\\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "continue-feature 未发现可唯一确认的历史 Feature"):
+            self.route("继续昨天没完成的权限管理功能。", capabilities=["frontend-ui", "backend-api-provider"], instance=tmp)
+        self.assertTrue((feature / "FEATURE.md").read_text(encoding="utf-8").find("lifecycle_status: archived") >= 0)
     def test_workflow_mapping_fixed(self):
         """验收：8 个 Task Type 与唯一 Workflow 映射一致。"""
         mapping = {
