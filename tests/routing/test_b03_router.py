@@ -169,12 +169,17 @@ class TestRouterContract(unittest.TestCase):
         feature = tmp / "work" / "features" / "FEAT-DEMO-007-permission-management"
         feature.mkdir(parents=True)
         (feature / "FEATURE.md").write_text("---\\nschema_version: 1\\nid: FEAT-DEMO-007\\ntitle: 用户权限管理\\nlifecycle_status: in_development\\nverification: pending\\nkeywords:\\n  - 权限管理\\n  - 角色分配\\n---\\n# 用户权限管理\\n角色权限分配规则。\\n", encoding="utf-8")
-        (feature / "TASKS.md").write_text("---\\ntasks: []\\n---\\n", encoding="utf-8")
+        (feature / "TASKS.md").write_text("---\\ntasks:\\n  - id: T-01\\n    title: 完成权限分配页面\\n    status: in_progress\\n    workstream: Frontend\\n  - id: T-02\\n    title: 补充权限校验测试\\n    status: done\\n    workstream: Backend\\n---\\n", encoding="utf-8")
         r = self.route("继续昨天没完成的权限管理功能。", capabilities=["frontend-ui", "backend-api-provider"], instance=tmp)
         self.assertEqual(r["task"]["type"], "continue-feature")
         self.assertEqual(r["task"]["existing_record_id"], "FEAT-DEMO-007")
         self.assertEqual(r["historical_discovery"]["features"]["status"], "unique")
-        self.assertEqual(r["historical_discovery"]["features"]["candidates"][0]["status"], "in_development")
+        candidate = r["historical_discovery"]["features"]["candidates"][0]
+        self.assertEqual(candidate["status"], "in_development")
+        self.assertTrue(candidate["task_summary"]["available"])
+        self.assertEqual(candidate["task_summary"]["total"], 2)
+        self.assertEqual(candidate["task_summary"]["done"], 1)
+        self.assertEqual(candidate["task_summary"]["open_tasks"][0]["id"], "T-01")
 
     def test_historical_discovery_ambiguous_feature_blocks_without_auto_select(self):
         """多个同等候选必须确认，不得自动挑选。"""

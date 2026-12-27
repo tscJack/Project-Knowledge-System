@@ -142,6 +142,31 @@ def discover_historical_records(instance: Path, request: str, task_type: str) ->
             status = "unique"
         else:
             status = "ambiguous"
+        if kind == "features" and status == "unique":
+            candidate = candidates[0]
+            if candidate["status"] not in ("archived", "cancelled"):
+                tasks_path = instance / candidate["path"]
+                tasks_path = tasks_path.parent / "TASKS.md"
+                if tasks_path.exists():
+                    try:
+                        task_meta, _ = _record_metadata(tasks_path)
+                        tasks = task_meta.get("tasks") or []
+                        open_tasks = [
+                            {"id": str(task.get("id") or ""), "title": str(task.get("title") or ""),
+                             "status": str(task.get("status") or "unknown"),
+                             "workstream": str(task.get("workstream") or "unknown")}
+                            for task in tasks if isinstance(task, dict)
+                            and task.get("status") not in ("done", "not_applicable")
+                        ][:5]
+                        candidate["task_summary"] = {
+                            "available": True, "total": len(tasks),
+                            "done": sum(1 for task in tasks if isinstance(task, dict) and task.get("status") == "done"),
+                            "open_tasks": open_tasks,
+                        }
+                    except Exception:
+                        candidate["task_summary"] = {"available": False, "total": 0, "done": 0, "open_tasks": []}
+                else:
+                    candidate["task_summary"] = {"available": False, "total": 0, "done": 0, "open_tasks": []}
         result[kind] = {"status": status, "candidates": candidates}
     return result
 
@@ -501,7 +526,9 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
     }
     if task_type == "continue-feature" and not feat_id:
         feature_result = historical_discovery["features"]
-        if feature_result["status"] == "unique" and feature_result["candidates"][0]["status"] not in ("archived", "cancelled"):
+        if (feature_result["status"] == "unique"
+                and feature_result["candidates"][0]["status"] not in ("archived", "cancelled")
+                and feature_result["candidates"][0].get("task_summary", {}).get("available") is True):
             feat_id = feature_result["candidates"][0]["id"]
         elif feature_result["status"] == "ambiguous":
             choices = ", ".join(f"{x['id']} ({x['title']}; {x['status']})" for x in feature_result["candidates"])
