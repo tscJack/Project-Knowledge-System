@@ -115,6 +115,14 @@ def discover_historical_records(instance: Path, request: str, task_type: str) ->
                     metadata, body = _record_metadata(path)
                 except (OSError, UnicodeError):
                     continue
+                if kind == "api_contracts" and not metadata:
+                    raw_contract = path.read_text(encoding="utf-8")
+                    id_match = re.search(r"\*\*ID[：:]\*\*\s*[\x60]?(API-[A-Z0-9-]+)", raw_contract)
+                    title_match = re.search(r"^#\s*API Contract[：:]\s*(.+)$", raw_contract, re.M)
+                    status_match = re.search(r"\*\*状态[：:]\*\*\s*[\x60]?([a-z_]+)", raw_contract, re.I)
+                    if id_match and title_match:
+                        metadata = {"id": id_match.group(1), "title": title_match.group(1).strip(),
+                                    "status": status_match.group(1) if status_match else "unknown"}
                 record_id = str(metadata.get("id") or "")
                 title = str(metadata.get("title") or "")
                 if not record_id or not title:

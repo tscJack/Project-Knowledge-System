@@ -223,7 +223,7 @@ class TestRouterContract(unittest.TestCase):
         contracts = tmp / "work" / "api-contracts"
         contracts.mkdir(parents=True)
         contract = contracts / "API-DEMO-001-user-permissions.md"
-        contract.write_text("---\nid: API-DEMO-001\ntitle: 用户权限查询接口\nstatus: active\n---\n# 用户权限查询接口\n响应字段包含角色与权限列表。\n", encoding="utf-8")
+        contract.write_text("# API Contract：用户权限查询接口\\n\\n> **ID：** `API-DEMO-001`  \\n> **状态：** `active`  \\n> **Owner：** Backend\\n\\n## 响应\\n\\n响应字段包含角色与权限列表。\\n", encoding="utf-8")
         r = self.route("调整用户权限接口响应字段。", capabilities=["backend-api-provider"], instance=tmp)
         self.assertEqual(r["historical_discovery"]["api_contracts"]["status"], "unique")
         self.assertIn("API-DEMO-001", r["retrieval"]["exact_identifiers"])
