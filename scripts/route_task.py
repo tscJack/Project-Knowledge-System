@@ -146,7 +146,7 @@ def discover_historical_records(instance: Path, request: str, task_type: str) ->
         candidates = candidates[:5]
         if not candidates:
             status = "none"
-        elif len(candidates) == 1 or candidates[0]["score"] - candidates[1]["score"] >= 2:
+        elif len(candidates) == 1:
             status = "unique"
         else:
             status = "ambiguous"
@@ -532,6 +532,13 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
         "bugs": {"status": "not_checked", "candidates": []},
         "api_contracts": {"status": "not_checked", "candidates": []},
     }
+    if (not feat_id and task_type != "continue-feature"
+            and re.search(r"之前|上次|既有|原来", request)
+            and historical_discovery["features"]["status"] == "unique"
+            and historical_discovery["features"]["candidates"][0]["status"] not in ("archived", "cancelled")
+            and historical_discovery["features"]["candidates"][0].get("task_summary", {}).get("available") is True):
+        # 历史语义明确且只有一个活动候选时，作为既有 Feature 关联，不改变原 Task Type。
+        feat_id = historical_discovery["features"]["candidates"][0]["id"]
     if task_type == "continue-feature" and not feat_id:
         feature_result = historical_discovery["features"]
         if (feature_result["status"] == "unique"

@@ -212,6 +212,29 @@ class TestRouterContract(unittest.TestCase):
         from route_task import discover_historical_records
         result = discover_historical_records(tmp, "继续用户资料页面开发", "new-feature")
         self.assertEqual(result["features"]["status"], "none")
+    def test_historical_feature_is_attached_to_existing_business_change(self):
+        """用户明确提到既有业务时，唯一活动 Feature 作为关联 ID，不创建新 Feature。"""
+        tmp = Path(tempfile.mkdtemp(prefix="pks-history-existing-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        feature = tmp / "work" / "features" / "FEAT-DEMO-011-permission-management"
+        feature.mkdir(parents=True)
+        (feature / "FEATURE.md").write_text("---\nid: FEAT-DEMO-011\ntitle: 用户权限管理\nlifecycle_status: in_development\nverification: pending\nkeywords: [权限管理, 角色分配]\n---\n# 用户权限管理\n权限分配规则。\n", encoding="utf-8")
+        (feature / "TASKS.md").write_text("---\ntasks: []\n---\n", encoding="utf-8")
+        r = self.route("之前做过用户权限管理，现在调整权限分配逻辑。", capabilities=["backend-api-provider"], instance=tmp)
+        self.assertEqual(r["task"]["type"], "quick-change")
+        self.assertEqual(r["task"]["existing_record_id"], "FEAT-DEMO-011")
+
+    def test_multiple_historical_candidates_remain_ambiguous_even_with_score_gap(self):
+        """存在多个相关记录时，即使分数有差距也必须让用户确认。"""
+        tmp = Path(tempfile.mkdtemp(prefix="pks-history-multi-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        for seq, title, keywords in (("012", "用户权限管理", "权限管理, 角色分配"), ("013", "用户角色管理", "角色管理")):
+            feature = tmp / "work" / "features" / f"FEAT-DEMO-{seq}-record"
+            feature.mkdir(parents=True)
+            (feature / "FEATURE.md").write_text(f"---\nid: FEAT-DEMO-{seq}\ntitle: {title}\nlifecycle_status: in_development\nverification: pending\nkeywords: [{keywords}]\n---\n# {title}\n用户角色权限管理规则。\n", encoding="utf-8")
+        from route_task import discover_historical_records
+        result = discover_historical_records(tmp, "之前做过用户权限管理，现在调整权限分配逻辑。", "quick-change")
+        self.assertEqual(result["features"]["status"], "ambiguous")
     def test_historical_discovery_finds_closed_bug_without_reopening(self):
         """历史 BUG 可被发现并关联，但关闭状态不被自动改变。"""
         tmp = Path(tempfile.mkdtemp(prefix="pks-history-bug-"))
