@@ -168,8 +168,8 @@ class TestRouterContract(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         feature = tmp / "work" / "features" / "FEAT-DEMO-007-permission-management"
         feature.mkdir(parents=True)
-        (feature / "FEATURE.md").write_text("---\\nschema_version: 1\\nid: FEAT-DEMO-007\\ntitle: 用户权限管理\\nlifecycle_status: in_development\\nverification: pending\\nkeywords:\\n  - 权限管理\\n  - 角色分配\\n---\\n# 用户权限管理\\n角色权限分配规则。\\n", encoding="utf-8")
-        (feature / "TASKS.md").write_text("---\\ntasks:\\n  - id: T-01\\n    title: 完成权限分配页面\\n    status: in_progress\\n    workstream: Frontend\\n  - id: T-02\\n    title: 补充权限校验测试\\n    status: done\\n    workstream: Backend\\n---\\n", encoding="utf-8")
+        (feature / "FEATURE.md").write_text("---\nschema_version: 1\nid: FEAT-DEMO-007\ntitle: 用户权限管理\nlifecycle_status: in_development\nverification: pending\nkeywords:\n  - 权限管理\n  - 角色分配\n---\n# 用户权限管理\n角色权限分配规则。\n", encoding="utf-8")
+        (feature / "TASKS.md").write_text("---\ntasks:\n  - id: T-01\n    title: 完成权限分配页面\n    status: in_progress\n    workstream: Frontend\n  - id: T-02\n    title: 补充权限校验测试\n    status: done\n    workstream: Backend\n---\n", encoding="utf-8")
         r = self.route("继续昨天没完成的权限管理功能。", capabilities=["frontend-ui", "backend-api-provider"], instance=tmp)
         self.assertEqual(r["task"]["type"], "continue-feature")
         self.assertEqual(r["task"]["existing_record_id"], "FEAT-DEMO-007")
@@ -188,7 +188,7 @@ class TestRouterContract(unittest.TestCase):
         for seq in ("007", "008"):
             feature = tmp / "work" / "features" / f"FEAT-DEMO-{seq}-permission-management"
             feature.mkdir(parents=True)
-            (feature / "FEATURE.md").write_text(f"---\\nid: FEAT-DEMO-{seq}\\ntitle: 用户权限管理\\nlifecycle_status: in_development\\nverification: pending\\nkeywords: [权限管理, 角色分配]\\n---\\n# 用户权限管理\\n角色权限分配规则。\\n", encoding="utf-8")
+            (feature / "FEATURE.md").write_text(f"---\nid: FEAT-DEMO-{seq}\ntitle: 用户权限管理\nlifecycle_status: in_development\nverification: pending\nkeywords: [权限管理, 角色分配]\n---\n# 用户权限管理\n角色权限分配规则。\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "发现多个可能的历史 Feature"):
             self.route("继续昨天没完成的权限管理功能。", capabilities=["frontend-ui", "backend-api-provider"], instance=tmp)
 
@@ -198,7 +198,7 @@ class TestRouterContract(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         feature = tmp / "work" / "features" / "FEAT-DEMO-009-permission-management"
         feature.mkdir(parents=True)
-        (feature / "FEATURE.md").write_text("---\\nid: FEAT-DEMO-009\\ntitle: 用户权限管理\\nlifecycle_status: archived\\nverification: verified\\nkeywords: [权限管理]\\n---\\n# 用户权限管理\\n角色权限分配规则。\\n", encoding="utf-8")
+        (feature / "FEATURE.md").write_text("---\nid: FEAT-DEMO-009\ntitle: 用户权限管理\nlifecycle_status: archived\nverification: verified\nkeywords: [权限管理]\n---\n# 用户权限管理\n角色权限分配规则。\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "continue-feature 未发现可唯一确认的活动历史 Feature"):
             self.route("继续昨天没完成的权限管理功能。", capabilities=["frontend-ui", "backend-api-provider"], instance=tmp)
         self.assertTrue((feature / "FEATURE.md").read_text(encoding="utf-8").find("lifecycle_status: archived") >= 0)
@@ -209,7 +209,7 @@ class TestRouterContract(unittest.TestCase):
         bugs = tmp / "work" / "bugs"
         bugs.mkdir(parents=True)
         bug = bugs / "BUG-DEMO-003-login-timeout.md"
-        bug.write_text("---\\nid: BUG-DEMO-003\\ntitle: 登录超时\\nstatus: closed\\nverification: verified\\n---\\n# 登录超时\\n登录请求超时并返回错误。\\n", encoding="utf-8")
+        bug.write_text("---\nid: BUG-DEMO-003\ntitle: 登录超时\nstatus: closed\nverification: verified\n---\n# 登录超时\n登录请求超时并返回错误。\n", encoding="utf-8")
         r = self.route("之前处理过登录超时，现在又出现类似情况。", capabilities=["backend-api-provider"], instance=tmp)
         self.assertEqual(r["historical_discovery"]["bugs"]["status"], "unique")
         self.assertIn("BUG-DEMO-003", r["retrieval"]["exact_identifiers"])
@@ -223,7 +223,7 @@ class TestRouterContract(unittest.TestCase):
         contracts = tmp / "work" / "api-contracts"
         contracts.mkdir(parents=True)
         contract = contracts / "API-DEMO-001-user-permissions.md"
-        contract.write_text("---\\nid: API-DEMO-001\\ntitle: 用户权限查询接口\\nstatus: active\\n---\\n# 用户权限查询接口\\n响应字段包含角色与权限列表。\\n", encoding="utf-8")
+        contract.write_text("---\nid: API-DEMO-001\ntitle: 用户权限查询接口\nstatus: active\n---\n# 用户权限查询接口\n响应字段包含角色与权限列表。\n", encoding="utf-8")
         r = self.route("调整用户权限接口响应字段。", capabilities=["backend-api-provider"], instance=tmp)
         self.assertEqual(r["historical_discovery"]["api_contracts"]["status"], "unique")
         self.assertIn("API-DEMO-001", r["retrieval"]["exact_identifiers"])
