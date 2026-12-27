@@ -5,13 +5,21 @@
 ## 1. 检索次序
 
 1. **当前请求：** 请求中已给出的精确 ID、路径、错误文本、方法/类、端点、表名——直接使用，不重复检索。
-2. **工作记录：** 按精确 ID 查 `work/`（BUG、Feature、API Contract、ADR、Integration）；先查 Canonical Owner，不查副本。
+2. **工作记录：** 按精确 ID / 路径查 work/（BUG、Feature、API Contract、ADR、Integration）；先查 Canonical Owner，不查副本。没有精确 ID 时，对历史语义和既有行为相关任务执行有限发现：
+   - **Feature**：检查 work/features/*/FEATURE.md Frontmatter 的 ID / title / keywords / lifecycle_status / verification / api_ids；只对高相关候选读取对应 TASKS.md，确认阶段、未完成 Task 与 Workstream。
+   - **BUG**：检查 work/bugs/BUG-*.md 的 ID / title / status / feature_id / api_ids，并按需读取缺陷现象、根因摘要；复发优先核对是否为同一缺陷，不按主题相似度强行合并。
+   - **API Contract**：涉及端点、字段、请求/响应、错误语义、分页或兼容性时，检查 work/api-contracts/ 的 ID / 标题 / Provider / Consumer / 状态及端点内容。
+   - 先读有限元数据，再读少量候选正文；不得全量加载所有工作记录，不创建新索引，不以文件名 slug 作为唯一匹配依据。
+   - 唯一高相关候选才可关联；多个候选需用户确认；无匹配才按当前需求新建或局部修改。归档/关闭/弃用记录只作历史参考，不自动重新激活。
+   - 续作 Feature 时将确认的 ID 传入 route_task.py --task-type continue-feature --existing-record-id FEAT-...；复发 BUG 使用 bug_workflow.py intake --similar-bug BUG-... 既有机制；不得把 BUG ID 当作 Feature ID。
 3. **项目知识：** 按 Route Result `required_domains` 与任务关键词发现 Canonical Knowledge：
-   a. **主路径（PKS 产品仓库可访问时）**：在产品仓库根目录执行 `python scripts/knowledge_check.py search --instance <Project PKS Instance 路径> --keyword <任务关键词>`。`scripts/knowledge_check.py` 属于产品仓库、不在实例内；产品仓库以同时存在 `scripts/knowledge_check.py` 与 `product-manifest.json` 判定，且只能使用当前工作区已打开、已授权挂载或会话中明确提供的位置——不猜测路径、不扫描磁盘或用户 Home 目录、不在实例配置中写入未确认的绝对路径、不要求用户临时复制脚本；无法可靠定位产品仓库时直接进入降级路径。多关键词分别检索后合并去重（同一 Canonical 只读一次）；
+   a. **主路径（PKS 产品仓库可访问时）**：在产品仓库根目录执行 `python scripts/knowledge_check.py search --instance <Project PKS Instance 路径> --keyword <关键词1> --keyword <关键词2>`；`--keyword` 可重复传入，旧的单次调用方式保持兼容。检索对全角/半角、英文大小写和常见标点做规范化；按标题/关键词完整匹配、包含匹配及受阈值约束的中文连续二元组覆盖匹配计算确定性相关性分数，并输出命中原因与稳定排序。中文近似匹配仅表示词面重叠，不代表语义理解；不得据此推断同义词。`scripts/knowledge_check.py` 属于产品仓库、不在实例内；产品仓库以同时存在 `scripts/knowledge_check.py` 与 `product-manifest.json` 判定，且只能使用当前工作区已打开、已授权挂载或会话中明确提供的位置——不猜测路径、不扫描磁盘或用户 Home 目录、不在实例配置中写入未确认的绝对路径、不要求用户临时复制脚本；无法可靠定位产品仓库时直接进入降级路径。多关键词可一次传入并合并排序结果；同一 Canonical 只输出一次；
    b. **降级路径（产品仓库不可访问或无法可靠定位时）**：按 `agent-system/CONTEXT-POLICY.md` §3.4 降级——按任务路由确定 Knowledge Domain，在实例 `knowledge/domains/<domain>/` 下按文件名、KNOW-ID 与 Frontmatter（title / keywords）有限匹配，仅读取命中知识的必要章节，不做全量正文读取；出现跨 Domain 线索时可扩展到必要 Domain；`knowledge/INDEX.md`（若存在）可作补充导航，但不是唯一检索入口。**工具不可用 ≠ 0 hits**：只有主路径正常执行并返回 0 hits 才能判定"无命中"；工具不可用时必须走降级路径继续检索，降级仍无命中或降级也不可用时，显式报告"检索受限"，不伪装为已完成全面知识搜索；
    c. 只读取命中 Canonical 的相关章节（Summary / 适用段 / Caveats）；`knowledge/candidates/` 不在默认检索范围（仅明确 Candidate ID、续接关联记录或审查 Candidate 时读取）。
 4. **项目档案：** `project/PROFILE.yaml` 中与任务相关的仓库、组件、Capability、命令条目。
 5. **源码与配置：** 按 Profile 声明的仓库路径做精确文件/符号定位；引用给出 `repository_id + 相对路径 + 符号/行`。
+
+   d. 搜索结果仅是候选导航，不等于知识可采用。结果应先检查 `status`、`verification`、`review_after` 与 `scope`；`deprecated` / `archived` 只作历史参考，`inferred` / `pending` 只作线索，过期或日期异常的知识必须回源复核。搜索器只输出元数据和匹配原因，不自动读取整篇正文、不修改知识、不提升可信度。单条 Frontmatter 缺失、YAML 损坏或文件不可读时应告警并跳过该记录，继续检索其他记录；告警不等于 0 hits。
 
 ### 1.1 知识检索的触发与豁免
 
