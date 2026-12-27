@@ -80,11 +80,12 @@ def _historical_terms(value: str) -> set[str]:
 def _record_metadata(path: Path) -> tuple[dict, str]:
     """读取工作记录 Frontmatter 与有限正文；不读取 TASKS 或大段证据。"""
     raw = path.read_text(encoding="utf-8")
-    match = re.match(r"^---\\s*\\n(.*?)\\n---\\s*\\n", raw, re.S)
+    match = re.match(r"^---\s*\n(.*?)\n---\s*\n", raw, re.S)
     if not match:
         return {}, raw[:1200]
     try:
-        metadata = load_yaml(match.group(1)) or {}
+        import yaml
+        metadata = yaml.safe_load(match.group(1)) or {}
     except Exception:
         return {}, raw[:1200]
     return metadata, raw[match.end():match.end() + 1800]
@@ -95,7 +96,7 @@ def discover_historical_records(instance: Path, request: str, task_type: str) ->
     history_intent = bool(re.search(r"之前|上次|昨天|继续|类似|再次|复发|重现|既有|历史|原来", request))
     want_features = task_type in ("new-feature", "continue-feature") or history_intent
     want_bugs = task_type == "bug-incident" or history_intent
-    want_apis = bool(RE_API.search(request) or RE_FIELD.search(request) or re.search(r"端点|请求|响应|字段|错误码|分页|兼容|调用方|提供方", request))
+    want_apis = bool(RE_API.search(request) or RE_FIELD.search(request) or re.search(r"API|接口|端点|请求|响应|字段|错误码|分页|兼容|调用方|提供方", request, re.I))
     roots = {
         "features": (instance / "work" / "features", want_features, "FEATURE.md"),
         "bugs": (instance / "work" / "bugs", want_bugs, "*.md"),
@@ -119,6 +120,8 @@ def discover_historical_records(instance: Path, request: str, task_type: str) ->
                 if not record_id or not title:
                     continue
                 keywords = metadata.get("keywords") or []
+                if isinstance(keywords, str):
+                    keywords = [keywords]
                 searchable = _historical_terms(title) | _historical_terms(" ".join(map(str, keywords)))
                 body_terms = _historical_terms(body[:1800])
                 score = len(terms & searchable) * 4 + len(terms & body_terms)
@@ -495,13 +498,13 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
     }
     if task_type == "continue-feature" and not feat_id:
         feature_result = historical_discovery["features"]
-        if feature_result["status"] == "unique":
+        if feature_result["status"] == "unique" and feature_result["candidates"][0]["status"] not in ("archived", "cancelled"):
             feat_id = feature_result["candidates"][0]["id"]
         elif feature_result["status"] == "ambiguous":
             choices = ", ".join(f"{x['id']} ({x['title']}; {x['status']})" for x in feature_result["candidates"])
             raise ValueError("发现多个可能的历史 Feature，需用户确认后再续作：" + choices)
         else:
-            raise ValueError("continue-feature 未发现可唯一确认的历史 Feature；请先确认 Feature ID，或按新需求重新分流。")
+            raise ValueError("continue-feature 未发现可唯一确认的活动历史 Feature；请先确认是否新建或按现有状态机恢复。")
     if historical_discovery["bugs"]["status"] == "unique":
         identifiers.extend(x["id"] for x in historical_discovery["bugs"]["candidates"][:1])
     if historical_discovery["api_contracts"]["status"] == "unique":

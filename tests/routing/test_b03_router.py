@@ -194,7 +194,7 @@ class TestRouterContract(unittest.TestCase):
         feature = tmp / "work" / "features" / "FEAT-DEMO-009-permission-management"
         feature.mkdir(parents=True)
         (feature / "FEATURE.md").write_text("---\\nid: FEAT-DEMO-009\\ntitle: 用户权限管理\\nlifecycle_status: archived\\nverification: verified\\nkeywords: [权限管理]\\n---\\n# 用户权限管理\\n角色权限分配规则。\\n", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "continue-feature 未发现可唯一确认的历史 Feature"):
+        with self.assertRaisesRegex(ValueError, "continue-feature 未发现可唯一确认的活动历史 Feature"):
             self.route("继续昨天没完成的权限管理功能。", capabilities=["frontend-ui", "backend-api-provider"], instance=tmp)
         self.assertTrue((feature / "FEATURE.md").read_text(encoding="utf-8").find("lifecycle_status: archived") >= 0)
     def test_workflow_mapping_fixed(self):
