@@ -127,6 +127,144 @@ class TestRouterContract(unittest.TestCase):
         self.assertEqual(r["workflow"]["primary"], "bug-workflow")
         self.assertIn("bugs-incidents", r["retrieval"]["required_domains"])
 
+
+    def test_bug_recurrence_does_not_attach_similar_feature(self):
+        """BUG 复发同时命中相似 Feature 时，不得把 Feature ID 当作 BUG 关联记录。"""
+        tmp = Path(tempfile.mkdtemp(prefix="pks-history-bug-feature-collision-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+
+        feature = tmp / "work" / "features" / "FEAT-DEMO-021-login-timeout"
+        feature.mkdir(parents=True)
+        (feature / "FEATURE.md").write_text(
+            """---
+schema_version: 1
+id: FEAT-DEMO-021
+title: 登录超时处理
+lifecycle_status: in_development
+verification: pending
+keywords: [登录超时]
+---
+# 登录超时处理
+登录请求超时处理规则。
+""",
+            encoding="utf-8",
+        )
+        (feature / "TASKS.md").write_text(
+            """---
+schema_version: 1
+feature_id: FEAT-DEMO-021
+tasks: []
+---
+""",
+            encoding="utf-8",
+        )
+
+        bugs = tmp / "work" / "bugs"
+        bugs.mkdir(parents=True)
+        (bugs / "BUG-DEMO-021-login-timeout.md").write_text(
+            """---
+schema_version: 1
+id: BUG-DEMO-021
+title: 登录超时
+status: closed
+verification: verified
+---
+# 登录超时
+登录请求超时并返回错误。
+""",
+            encoding="utf-8",
+        )
+
+        request = "之前处理过登录超时，现在又出现类似情况。"
+        r = self.route(request, capabilities=["backend-api-provider"], instance=tmp)
+
+        self.assertEqual(r["task"]["type"], "bug-incident")
+        self.assertNotIn("existing_record_id", r["task"])
+        self.assertIn("BUG-DEMO-021", r["retrieval"]["exact_identifiers"])
+        self.assertNotIn("FEAT-DEMO-021", r["retrieval"]["exact_identifiers"])
+        self.assertEqual(r["historical_discovery"]["features"]["status"], "unique")
+        self.assertTrue(
+            r["historical_discovery"]["features"]["candidates"][0]["task_summary"]["available"]
+        )
+        self.assertEqual(r["historical_discovery"]["bugs"]["status"], "unique")
+
+    def test_continue_feature_rejects_invalid_tasks_metadata(self):
+        """缺少/损坏/不符合 Schema 的 TASKS 元数据不能支持自动续作。"""
+        from route_task import discover_historical_records
+
+        invalid_tasks_files = [
+            ("missing_file", None),
+            ("missing_frontmatter", "# TASKS
+任务清单缺少 Frontmatter。
+"),
+            ("malformed_yaml", """---
+schema_version: 1
+feature_id: FEAT-DEMO-022
+tasks: [
+---
+"""),
+            ("missing_tasks", """---
+schema_version: 1
+feature_id: FEAT-DEMO-022
+---
+"""),
+            ("non_list_tasks", """---
+schema_version: 1
+feature_id: FEAT-DEMO-022
+tasks: {}
+---
+"""),
+            ("invalid_task_item", """---
+schema_version: 1
+feature_id: FEAT-DEMO-022
+tasks: [not-a-task]
+---
+"""),
+            ("wrong_feature_id", """---
+schema_version: 1
+feature_id: FEAT-DEMO-999
+tasks: []
+---
+"""),
+        ]
+        request = "继续昨天没完成的权限管理功能。"
+        for case_name, tasks_content in invalid_tasks_files:
+            with self.subTest(case=case_name):
+                tmp = Path(tempfile.mkdtemp(prefix=f"pks-history-invalid-tasks-{case_name}-"))
+                self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+                feature = tmp / "work" / "features" / "FEAT-DEMO-022-permission-management"
+                feature.mkdir(parents=True)
+                (feature / "FEATURE.md").write_text(
+                    """---
+schema_version: 1
+id: FEAT-DEMO-022
+title: 用户权限管理
+lifecycle_status: in_development
+verification: pending
+keywords: [权限管理, 角色分配]
+---
+# 用户权限管理
+角色权限分配规则。
+""",
+                    encoding="utf-8",
+                )
+                if tasks_content is not None:
+                    (feature / "TASKS.md").write_text(tasks_content, encoding="utf-8")
+
+                discovered = discover_historical_records(tmp, request, "continue-feature")
+                self.assertEqual(discovered["features"]["status"], "unique")
+                task_summary = discovered["features"]["candidates"][0]["task_summary"]
+                self.assertFalse(task_summary["available"], case_name)
+
+                with self.assertRaisesRegex(
+                    ValueError, "continue-feature 未发现可唯一确认的活动历史 Feature"
+                ):
+                    self.route(
+                        request,
+                        capabilities=["frontend-ui", "backend-api-provider"],
+                        instance=tmp,
+                    )
+
     def test_unidentified_feature_continuation_requires_discovered_id(self):
         """描述续作但没有 ID 时，Router 不得编造目标 Feature ID。"""
         with self.assertRaisesRegex(ValueError, "continue-feature 未发现可唯一确认的活动历史 Feature"):
@@ -250,7 +388,7 @@ class TestRouterContract(unittest.TestCase):
         feature = tmp / "work" / "features" / "FEAT-DEMO-011-permission-management"
         feature.mkdir(parents=True)
         (feature / "FEATURE.md").write_text("---\nid: FEAT-DEMO-011\ntitle: 用户权限管理\nlifecycle_status: in_development\nverification: pending\nkeywords: [权限管理, 角色分配]\n---\n# 用户权限管理\n权限分配规则。\n", encoding="utf-8")
-        (feature / "TASKS.md").write_text("---\ntasks: []\n---\n", encoding="utf-8")
+        (feature / "TASKS.md").write_text("---\nschema_version: 1\nfeature_id: FEAT-DEMO-011\ntasks: []\n---\n", encoding="utf-8")
         r = self.route("之前做过用户权限管理，现在调整权限分配逻辑。", capabilities=["backend-api-provider"], instance=tmp)
         self.assertEqual(r["task"]["type"], "quick-change")
         self.assertEqual(r["task"]["existing_record_id"], "FEAT-DEMO-011")
