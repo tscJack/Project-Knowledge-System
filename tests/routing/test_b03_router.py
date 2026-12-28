@@ -197,6 +197,10 @@ verification: verified
             ("missing_frontmatter", """# TASKS
 任务清单缺少 Frontmatter。
 """),
+            ("non_mapping_frontmatter", """---
+- unexpected
+---
+"""),
             ("malformed_yaml", """---
 schema_version: 1
 feature_id: FEAT-DEMO-022
