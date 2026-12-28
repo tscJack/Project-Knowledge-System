@@ -169,7 +169,7 @@ class TestRouterContract(unittest.TestCase):
         feature = tmp / "work" / "features" / "FEAT-DEMO-007-permission-management"
         feature.mkdir(parents=True)
         (feature / "FEATURE.md").write_text("---\nschema_version: 1\nid: FEAT-DEMO-007\ntitle: 用户权限管理\nlifecycle_status: in_development\nverification: pending\nkeywords:\n  - 权限管理\n  - 角色分配\n---\n# 用户权限管理\n角色权限分配规则。\n", encoding="utf-8")
-        (feature / "TASKS.md").write_text("---\ntasks:\n  - id: T-01\n    title: 完成权限分配页面\n    status: in_progress\n    workstream: Frontend\n  - id: T-02\n    title: 补充权限校验测试\n    status: done\n    workstream: Backend\n---\n", encoding="utf-8")
+        (feature / "TASKS.md").write_text("---\nschema_version: 1\nfeature_id: FEAT-DEMO-007\ntasks:\n  - task_id: T-01\n    title: 完成权限分配页面\n    workstream: frontend\n    owner: demo\n    scope: 完成权限分配页面\n    depends_on: []\n    status: in_progress\n    done_when:\n      - 权限分配页面可用\n    verification:\n      method: 执行前端测试\n      result: Not Run\n  - task_id: T-02\n    title: 补充权限校验测试\n    workstream: backend\n    owner: demo\n    scope: 补充权限校验测试\n    depends_on: []\n    status: done\n    done_when:\n      - 权限校验测试通过\n    verification:\n      method: 执行后端测试\n      result: Passed\n---\n", encoding="utf-8")
         r = self.route("继续昨天没完成的权限管理功能。", capabilities=["frontend-ui", "backend-api-provider"], instance=tmp)
         self.assertEqual(r["task"]["type"], "continue-feature")
         self.assertEqual(r["task"]["existing_record_id"], "FEAT-DEMO-007")
@@ -212,6 +212,37 @@ class TestRouterContract(unittest.TestCase):
         from route_task import discover_historical_records
         result = discover_historical_records(tmp, "继续用户资料页面开发", "new-feature")
         self.assertEqual(result["features"]["status"], "none")
+    def test_historical_discovery_ignores_real_template_boilerplate(self):
+        """真实 FEATURE/BUG 模板中的通用样板词不得制造唯一历史候选。"""
+        tmp = Path(tempfile.mkdtemp(prefix="pks-history-template-noise-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+
+        feature = tmp / "work" / "features" / "FEAT-DEMO-020-user-permission"
+        feature.mkdir(parents=True)
+        feature_text = (PRODUCT_ROOT / "templates" / "FEATURE-TEMPLATE.md").read_text(encoding="utf-8")
+        feature_text = feature_text.replace("id: FEAT-MYAPP-001", "id: FEAT-DEMO-020")
+        feature_text = feature_text.replace('title: "功能标题（简体中文）"', 'title: "用户权限管理"')
+        feature_text = feature_text.replace("lifecycle_status: draft", "lifecycle_status: in_development")
+        feature_text = feature_text.replace("# FEAT-MYAPP-001：功能标题", "# FEAT-DEMO-020：用户权限管理")
+        (feature / "FEATURE.md").write_text(feature_text, encoding="utf-8")
+
+        bugs = tmp / "work" / "bugs"
+        bugs.mkdir(parents=True)
+        bug_text = (PRODUCT_ROOT / "templates" / "BUG-TEMPLATE.md").read_text(encoding="utf-8")
+        bug_text = bug_text.replace("id: BUG-MYAPP-001", "id: BUG-DEMO-020")
+        bug_text = bug_text.replace('title: "缺陷现象标题，不写未证实根因"', 'title: "登录超时"')
+        bug_text = bug_text.replace("status: reported", "status: closed")
+        bug_text = bug_text.replace("# BUG-MYAPP-001：缺陷现象标题", "# BUG-DEMO-020：登录超时")
+        (bugs / "BUG-DEMO-020-login-timeout.md").write_text(bug_text, encoding="utf-8")
+
+        from route_task import discover_historical_records
+        feature_result = discover_historical_records(tmp, "继续用户资料页面开发", "new-feature")
+        self.assertEqual(feature_result["features"]["status"], "none")
+        bug_result = discover_historical_records(
+            tmp, "之前处理过用户资料页面问题，现在又出现类似情况。", "bug-incident"
+        )
+        self.assertEqual(bug_result["bugs"]["status"], "none")
+
     def test_historical_feature_is_attached_to_existing_business_change(self):
         """用户明确提到既有业务时，唯一活动 Feature 作为关联 ID，不创建新 Feature。"""
         tmp = Path(tempfile.mkdtemp(prefix="pks-history-existing-"))
