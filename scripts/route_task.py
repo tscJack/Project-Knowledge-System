@@ -69,7 +69,7 @@ def _historical_terms(value: str) -> set[str]:
     """提取轻量中英文检索词；中文按相邻双字切分，不引入分词依赖。"""
     value = str(value or "").lower()
     terms = set(re.findall(r"[a-z0-9_]{2,}", value))
-    stop = {"之前", "上次", "昨天", "继续", "调整", "处理", "功能", "问题", "一个", "现在", "这个", "相关", "逻辑", "系统"}
+    # 通用模板词不参与历史匹配，避免 FEATURE/BUG 模板样板正文制造伪相关。\n    stop = {"之前", "上次", "昨天", "继续", "调整", "处理", "功能", "问题", "一个", "现在", "这个", "相关", "逻辑", "系统", "用户", "页面", "接口", "数据", "状态", "测试", "角色"}
     for run in re.findall(r"[\u4e00-\u9fff]+", value):
         if len(run) == 1:
             terms.add(run)
@@ -160,7 +160,7 @@ def discover_historical_records(instance: Path, request: str, task_type: str) ->
                         task_meta, _ = _record_metadata(tasks_path)
                         tasks = task_meta.get("tasks") or []
                         open_tasks = [
-                            {"id": str(task.get("id") or ""), "title": str(task.get("title") or ""),
+                            {"id": str(task.get("task_id") or task.get("id") or ""), "title": str(task.get("title") or ""),
                              "status": str(task.get("status") or "unknown"),
                              "workstream": str(task.get("workstream") or "unknown")}
                             for task in tasks if isinstance(task, dict)
