@@ -331,6 +331,50 @@ class TestRouterContract(unittest.TestCase):
         errs = validate_against(r, "route-result.schema.json")
         self.assertEqual(errs, [])
 
+    def test_null_role_schema_accepts_only_supported_source_confidence_pairs(self):
+        """null Primary 仅允许 not_applicable/high 或 fallback/low。"""
+        base = self.route("修复用户列表页面空指针。", capabilities=["frontend-ui"])
+
+        valid_pairs = [
+            ("not_applicable", "high"),
+            ("fallback", "low"),
+        ]
+        for source, confidence in valid_pairs:
+            with self.subTest(source=source, confidence=confidence):
+                candidate = dict(base)
+                candidate["role"] = {
+                    **base["role"],
+                    "primary": None,
+                    "secondary": [],
+                    "explicit_override": False,
+                    "source": source,
+                    "confidence": confidence,
+                }
+                self.assertEqual(
+                    validate_against(candidate, "route-result.schema.json"), []
+                )
+
+        invalid_pairs = [
+            ("target_scope", "high"),
+            ("fallback", "high"),
+            ("not_applicable", "low"),
+            ("evidence", "medium"),
+        ]
+        for source, confidence in invalid_pairs:
+            with self.subTest(source=source, confidence=confidence):
+                candidate = dict(base)
+                candidate["role"] = {
+                    **base["role"],
+                    "primary": None,
+                    "secondary": [],
+                    "explicit_override": False,
+                    "source": source,
+                    "confidence": confidence,
+                }
+                self.assertTrue(
+                    validate_against(candidate, "route-result.schema.json")
+                )
+
     def test_route_not_persisted_by_default(self):
         """验收：任务临时 Route 不被持久化为新知识。"""
         tmp = Path(tempfile.mkdtemp(prefix="pks-route-"))
