@@ -86,8 +86,10 @@ def _record_metadata(path: Path) -> tuple[dict, str]:
         return {}, raw[:1200]
     try:
         import yaml
-        metadata = yaml.safe_load(match.group(1)) or {}
+        metadata = yaml.safe_load(match.group(1))
     except Exception:
+        return {}, raw[:1200]
+    if not isinstance(metadata, dict):
         return {}, raw[:1200]
     return metadata, raw[match.end():match.end() + 1800]
 
@@ -159,17 +161,25 @@ def discover_historical_records(instance: Path, request: str, task_type: str) ->
                 if tasks_path.exists():
                     try:
                         task_meta, _ = _record_metadata(tasks_path)
-                        tasks = task_meta.get("tasks") or []
+                        if not isinstance(task_meta, dict):
+                            raise ValueError("TASKS Frontmatter must be a mapping")
+                        if task_meta.get("feature_id") != candidate["id"]:
+                            raise ValueError("TASKS feature_id does not match the Feature record")
+                        if not isinstance(task_meta.get("tasks"), list):
+                            raise ValueError("TASKS must contain a list-valued tasks field")
+                        task_errors = validate_against(task_meta, "tasks.schema.json")
+                        if task_errors:
+                            raise ValueError("TASKS does not satisfy tasks.schema.json: " + "; ".join(task_errors[:3]))
+                        tasks = task_meta["tasks"]
                         open_tasks = [
-                            {"id": str(task.get("task_id") or task.get("id") or ""), "title": str(task.get("title") or ""),
-                             "status": str(task.get("status") or "unknown"),
-                             "workstream": str(task.get("workstream") or "unknown")}
-                            for task in tasks if isinstance(task, dict)
-                            and task.get("status") not in ("done", "not_applicable")
+                            {"id": str(task["task_id"]), "title": str(task["title"]),
+                             "status": str(task["status"]), "workstream": str(task["workstream"])}
+                            for task in tasks
+                            if task["status"] not in ("done", "not_applicable")
                         ][:5]
                         candidate["task_summary"] = {
                             "available": True, "total": len(tasks),
-                            "done": sum(1 for task in tasks if isinstance(task, dict) and task.get("status") == "done"),
+                            "done": sum(1 for task in tasks if task["status"] == "done"),
                             "open_tasks": open_tasks,
                         }
                     except Exception:
@@ -533,8 +543,16 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
         "bugs": {"status": "not_checked", "candidates": []},
         "api_contracts": {"status": "not_checked", "candidates": []},
     }
-    if (not feat_id and task_type != "continue-feature"
-            and re.search(r"之前|上次|既有|原来", request)
+    feature_reference_intent = bool(
+        re.search(
+            r"(?:之前|上次|原来).{0,12}(?:做过|实现过|开发过|完成过|上线过)"
+            r"|(?:既有|原有).{0,12}(?:功能|模块|需求|业务)"
+            r"|(?:调整|修改|扩展).{0,8}(?:既有|原有).{0,12}(?:功能|模块|需求|业务)",
+            request,
+        )
+    )
+    if (not feat_id and task_type not in ("continue-feature", "bug-incident", "test-verification", "build-deploy")
+            and feature_reference_intent
             and historical_discovery["features"]["status"] == "unique"
             and historical_discovery["features"]["candidates"][0]["status"] not in ("archived", "cancelled")
             and historical_discovery["features"]["candidates"][0].get("task_summary", {}).get("available") is True):
