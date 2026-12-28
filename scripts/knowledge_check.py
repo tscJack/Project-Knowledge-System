@@ -217,20 +217,150 @@ def cmd_duplicates(instance: Path) -> int:
     return 0 if conflicts == 0 else 1
 
 
-def cmd_search(instance: Path, keyword: str) -> int:
-    """按关键词检索 Canonical Frontmatter（中英同文档命中，KL-T36）。"""
-    hits = 0
-    kw = keyword.lower()
+def _normalize_search_text(value: str) -> str:
+    """规范化检索文本；保留中日韩文字与字母数字，统一大小写和标点边界。"""
+    import unicodedata
+    value = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    return re.sub(r"[^\w\u3400-\u9fff]+", " ", value, flags=re.UNICODE).strip()
+
+
+def _search_terms(values: list[str]) -> list[str]:
+    terms: list[str] = []
+    for value in values:
+        for term in _normalize_search_text(value).split():
+            if term and term not in terms:
+                terms.append(term)
+    return terms
+
+
+def _cjk_bigrams(value: str) -> set[str]:
+    """提取连续 CJK 字符二元组；不拆单字，降低中文短语检索噪声。"""
+    chars = re.findall(r"[\u3400-\u9fff]", value)
+    return {chars[i] + chars[i + 1] for i in range(len(chars) - 1)}
+
+
+def _search_match(query_terms: list[str], title: str, keywords: list[str]) -> tuple[int, list[str]]:
+    """返回确定性相关性分数与命中原因，不调用外部模型或分词服务。"""
+    title_norm = _normalize_search_text(title)
+    keyword_norms = [_normalize_search_text(k) for k in keywords if _normalize_search_text(k)]
+    fields = [("title", title_norm)] + [("keyword", k) for k in keyword_norms]
+    reasons: list[str] = []
+    score = 0
+    for term in query_terms:
+        term_hits = []
+        for field_name, field_value in fields:
+            if not field_value:
+                continue
+            if term == field_value:
+                term_hits.append((field_name, "exact"))
+            elif term in field_value:
+                term_hits.append((field_name, "contains"))
+            elif field_value in term and len(field_value) >= 3:
+                term_hits.append((field_name, "query_contains"))
+            else:
+                query_bigrams = _cjk_bigrams(term)
+                field_bigrams = _cjk_bigrams(field_value)
+                if len(field_bigrams) >= 2:
+                    overlap = len(query_bigrams & field_bigrams)
+                    if overlap / len(field_bigrams) >= 0.75:
+                        term_hits.append((field_name, f"cjk_overlap:{overlap}/{len(field_bigrams)}"))
+        if term_hits:
+            best = max(term_hits, key=lambda item: (
+                {"exact": 4, "contains": 3, "query_contains": 2}.get(item[1], 1),
+                item[0] == "title",
+            ))
+            weight = {"exact": 40, "contains": 30, "query_contains": 20}.get(best[1], 12)
+            if best[0] == "title":
+                weight += 5
+            score += weight
+            reasons.append(f"{term}({best[0]}:{best[1]})")
+    return score, reasons
+
+
+def _display_search_value(value, fallback: str = "未提供") -> str:
+    if value is None or value == "":
+        return fallback
+    if isinstance(value, (list, tuple)):
+        return "、".join(str(v) for v in value) if value else fallback
+    if isinstance(value, dict):
+        return "、".join(f"{k}={v}" for k, v in sorted(value.items())) if value else fallback
+    return str(value).replace("\n", " ").replace("\r", " ").strip()
+
+
+def cmd_search(instance: Path, keywords: list[str]) -> int:
+    """检索 Canonical Frontmatter；只输出候选元数据，不判定知识适用性。"""
+    terms = _search_terms(keywords)
+    if not terms:
+        print_zh("[Info] 搜索关键词为空或仅包含标点；拒绝执行全量匹配。")
+        print_zh("SEARCH: 0 hits")
+        return 0
+    results = []
+    errors = 0
     for md in iter_canonical(instance):
-        fm, _ = parse_frontmatter(md)
-        if not fm:
+        rel = md.relative_to(instance).as_posix()
+        try:
+            raw = md.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            print_zh(f"[Warning] {rel}: 文件无法读取，已跳过（{type(exc).__name__}）")
+            errors += 1
             continue
-        hay = " ".join(map(str, fm.get("keywords") or [])) + " " + str(fm.get("title", ""))
-        if kw in hay.lower():
-            hits += 1
-            print_zh(f"[Hit] {md.relative_to(instance).as_posix()} "
-                     f"keywords={fm.get('keywords')}（同一权威文档命中中英任一词）")
-    print_zh(f"SEARCH '{keyword}': {hits} hits")
+        match = re.match(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", raw, re.S)
+        if not match:
+            print_zh(f"[Warning] {rel}: Frontmatter 缺失或格式异常，已跳过")
+            errors += 1
+            continue
+        try:
+            import yaml
+            fm = yaml.safe_load(match.group(1))
+        except Exception as exc:
+            print_zh(f"[Warning] {rel}: Frontmatter YAML 无法解析，已跳过（{type(exc).__name__}）")
+            errors += 1
+            continue
+        if not isinstance(fm, dict):
+            print_zh(f"[Warning] {rel}: Frontmatter 不是对象，已跳过")
+            errors += 1
+            continue
+        title = fm.get("title") if isinstance(fm.get("title"), str) else ""
+        raw_keywords = fm.get("keywords")
+        if raw_keywords is None:
+            keyword_values = []
+        elif isinstance(raw_keywords, list):
+            keyword_values = [str(v) for v in raw_keywords if isinstance(v, (str, int, float))]
+        else:
+            print_zh(f"[Warning] {rel}: keywords 类型异常，按空关键词处理")
+            keyword_values = []
+        score, reasons = _search_match(terms, title, keyword_values)
+        if score <= 0:
+            continue
+        review_after = fm.get("review_after")
+        freshness = "未设置"
+        if review_after:
+            try:
+                review_date = datetime.date.fromisoformat(str(review_after))
+                freshness = "需复核（已过期）" if review_date < datetime.date.today() else f"有效至 {review_after}"
+            except ValueError:
+                freshness = "日期格式异常，需复核"
+        results.append({
+            "score": score, "id": _display_search_value(fm.get("id")),
+            "title": _display_search_value(title), "domain": _display_search_value(fm.get("domain")),
+            "path": rel, "reasons": reasons,
+            "status": _display_search_value(fm.get("status"), "未知"),
+            "verification": _display_search_value(fm.get("verification"), "未知"),
+            "freshness": freshness, "scope": fm.get("scope") if isinstance(fm.get("scope"), dict) else {},
+        })
+    results.sort(key=lambda item: (-item["score"], item["path"]))
+    for item in results:
+        scope = item["scope"]
+        scope_text = (
+            f"repositories={_display_search_value(scope.get('repository_ids'), '[]')}; "
+            f"components={_display_search_value(scope.get('component_ids'), '[]')}; "
+            f"modules={_display_search_value(scope.get('modules'), '[]')}"
+        )
+        print_zh(f"[Hit] score={item['score']} {item['id']} | {item['title']} | domain={item['domain']} | path={item['path']}")
+        print_zh(f"      status={item['status']} | verification={item['verification']} | freshness={item['freshness']}")
+        print_zh(f"      scope: {scope_text}")
+        print_zh(f"      matched: {'; '.join(item['reasons'])}")
+    print_zh(f"SEARCH '{' | '.join(terms)}': {len(results)} hits | warnings: {errors}")
     return 0
 
 
@@ -238,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="PKS Knowledge Lifecycle 校验器（只读）")
     ap.add_argument("command", choices=["canonical", "candidates", "duplicates", "search"])
     ap.add_argument("--instance", required=True)
-    ap.add_argument("--keyword", help="search 子命令的关键词")
+    ap.add_argument("--keyword", action="append", help="检索关键词；可重复传入多个关键词")
     ap.add_argument("--check-anchor", action="store_true",
                     help="canonical 校验时复核来源 commit 锚点后的源码变化")
     args = ap.parse_args(argv)
@@ -252,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "duplicates":
             return cmd_duplicates(instance)
         if args.command == "search":
-            return cmd_search(instance, args.keyword or "")
+            return cmd_search(instance, args.keyword or [])
     except Exception as e:  # noqa: BLE001
         print_zh(f"[错误] {e}")
         return 1
