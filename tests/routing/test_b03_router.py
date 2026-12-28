@@ -194,9 +194,9 @@ verification: verified
 
         invalid_tasks_files = [
             ("missing_file", None),
-            ("missing_frontmatter", "# TASKS
+            ("missing_frontmatter", """# TASKS
 任务清单缺少 Frontmatter。
-"),
+"""),
             ("malformed_yaml", """---
 schema_version: 1
 feature_id: FEAT-DEMO-022
