@@ -233,10 +233,17 @@ def _search_terms(values: list[str]) -> list[str]:
     return terms
 
 
+def _cjk_runs(value: str) -> list[str]:
+    """提取原文中连续的 CJK 字符片段（被英文/数字/空格/标点等边界中断）。"""
+    return re.findall(r"[\u3400-\u9fff]+", value)
+
+
 def _cjk_bigrams(value: str) -> set[str]:
-    """提取连续 CJK 字符二元组；不拆单字，降低中文短语检索噪声。"""
-    chars = re.findall(r"[\u3400-\u9fff]", value)
-    return {chars[i] + chars[i + 1] for i in range(len(chars) - 1)}
+    """仅在连续 CJK 片段内部提取二元组；不跨英文/数字/空格/标点边界。"""
+    bigrams: set[str] = set()
+    for run in _cjk_runs(value):
+        bigrams.update(run[i] + run[i + 1] for i in range(len(run) - 1))
+    return bigrams
 
 
 def _search_match(query_terms: list[str], title: str, keywords: list[str]) -> tuple[int, list[str]]:
@@ -258,12 +265,20 @@ def _search_match(query_terms: list[str], title: str, keywords: list[str]) -> tu
             elif field_value in term and len(field_value) >= 3:
                 term_hits.append((field_name, "query_contains"))
             else:
-                query_bigrams = _cjk_bigrams(term)
-                field_bigrams = _cjk_bigrams(field_value)
-                if len(field_bigrams) >= 2:
-                    overlap = len(query_bigrams & field_bigrams)
-                    if overlap / len(field_bigrams) >= 0.75:
-                        term_hits.append((field_name, f"cjk_overlap:{overlap}/{len(field_bigrams)}"))
+                best_overlap = None
+                query_runs = _cjk_runs(term)
+                for field_run in _cjk_runs(field_value):
+                    field_bigrams = _cjk_bigrams(field_run)
+                    if len(field_bigrams) < 2:
+                        continue
+                    for query_run in query_runs:
+                        overlap = len(_cjk_bigrams(query_run) & field_bigrams)
+                        if overlap / len(field_bigrams) >= 0.75:
+                            candidate = (overlap, len(field_bigrams))
+                            if best_overlap is None or candidate > best_overlap:
+                                best_overlap = candidate
+                if best_overlap:
+                    term_hits.append((field_name, f"cjk_overlap:{best_overlap[0]}/{best_overlap[1]}"))
         if term_hits:
             best = max(term_hits, key=lambda item: (
                 {"exact": 4, "contains": 3, "query_contains": 2}.get(item[1], 1),
@@ -322,13 +337,15 @@ def cmd_search(instance: Path, keywords: list[str]) -> int:
             continue
         title = fm.get("title") if isinstance(fm.get("title"), str) else ""
         raw_keywords = fm.get("keywords")
-        if raw_keywords is None:
-            keyword_values = []
-        elif isinstance(raw_keywords, list):
-            keyword_values = [str(v) for v in raw_keywords if isinstance(v, (str, int, float))]
-        else:
-            print_zh(f"[Warning] {rel}: keywords 类型异常，按空关键词处理")
-            keyword_values = []
+        if not isinstance(raw_keywords, list):
+            print_zh(f"[Warning] {rel}: keywords 类型异常（期望 list），已跳过")
+            errors += 1
+            continue
+        if any(not isinstance(v, str) for v in raw_keywords):
+            print_zh(f"[Warning] {rel}: keywords 包含非字符串元素，已跳过")
+            errors += 1
+            continue
+        keyword_values = list(raw_keywords)
         score, reasons = _search_match(terms, title, keyword_values)
         if score <= 0:
             continue
