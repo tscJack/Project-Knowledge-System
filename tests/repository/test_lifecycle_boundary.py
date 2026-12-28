@@ -218,7 +218,9 @@ class TestTaskB_ProfileConsumers(BoundaryBase):
         self.assertEqual(r_active["scope"]["repository_ids"], ["backend", "frontend"])
         self.assertEqual(sorted(r_active["scope"]["component_ids"]),
                          ["backend-api", "frontend-web"])
-        self.assertEqual(r_active["role"]["primary"], "frontend")
+        self.assertIsNone(r_active["role"]["primary"])
+        self.assertEqual(r_active["role"]["confidence"], "low")
+        self.assertEqual(r_active["role"]["source"], "fallback")
         # Pending frontend：不进入当前命令/能力/组件
         self.set_lifecycle("frontend", "pending_revalidation")
         cfg, prof = self.load_cfg(), self.load_prof()
