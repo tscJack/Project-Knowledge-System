@@ -65,6 +65,130 @@ RE_UNCERTAIN = re.compile(r"不确定根因|根因不明|先排查|是不是.{0,
 RE_DOC = re.compile(r"文档|README|知识文件|润色")
 
 
+def _historical_terms(value: str) -> set[str]:
+    """提取轻量中英文检索词；中文按相邻双字切分，不引入分词依赖。"""
+    value = str(value or "").lower()
+    terms = set(re.findall(r"[a-z0-9_]{2,}", value))
+    # 通用模板词不参与历史匹配，避免 FEATURE/BUG 模板样板正文制造伪相关。
+    stop = {"之前", "上次", "昨天", "继续", "调整", "处理", "功能", "问题", "一个", "现在", "这个", "相关", "逻辑", "系统", "用户", "页面", "接口", "数据", "状态", "测试", "角色"}
+    for run in re.findall(r"[\u4e00-\u9fff]+", value):
+        if len(run) == 1:
+            terms.add(run)
+        else:
+            terms.update(run[i:i + 2] for i in range(len(run) - 1))
+    return {term for term in terms if term not in stop and len(term) >= 2}
+
+def _record_metadata(path: Path) -> tuple[dict, str]:
+    """读取工作记录 Frontmatter 与有限正文；不读取 TASKS 或大段证据。"""
+    raw = path.read_text(encoding="utf-8")
+    match = re.match(r"^---\s*\n(.*?)\n---\s*\n", raw, re.S)
+    if not match:
+        return {}, raw[:1200]
+    try:
+        import yaml
+        metadata = yaml.safe_load(match.group(1))
+    except Exception:
+        return {}, raw[:1200]
+    if not isinstance(metadata, dict):
+        return {}, raw[:1200]
+    return metadata, raw[match.end():match.end() + 1800]
+
+def discover_historical_records(instance: Path, request: str, task_type: str) -> dict:
+    """在实例 Canonical Path 做有限历史发现，返回候选及其生命周期状态。"""
+    terms = _historical_terms(request)
+    history_intent = bool(re.search(r"之前|上次|昨天|继续|类似|再次|复发|重现|既有|历史|原来", request))
+    want_features = task_type in ("new-feature", "continue-feature") or history_intent
+    want_bugs = task_type == "bug-incident" or history_intent
+    want_apis = bool(RE_API.search(request) or RE_FIELD.search(request) or re.search(r"API|接口|端点|请求|响应|字段|错误码|分页|兼容|调用方|提供方", request, re.I))
+    roots = {
+        "features": (instance / "work" / "features", want_features, "FEATURE.md"),
+        "bugs": (instance / "work" / "bugs", want_bugs, "*.md"),
+        "api_contracts": (instance / "work" / "api-contracts", want_apis, "*.md"),
+    }
+    result = {}
+    for kind, (root, enabled, pattern) in roots.items():
+        candidates = []
+        if enabled and root.exists():
+            if kind == "features":
+                files = sorted(root.glob("FEAT-*/FEATURE.md"))
+            else:
+                files = sorted(root.rglob(pattern))
+            for path in files:
+                try:
+                    metadata, body = _record_metadata(path)
+                except (OSError, UnicodeError):
+                    continue
+                if kind == "api_contracts" and not metadata:
+                    raw_contract = path.read_text(encoding="utf-8")
+                    id_match = re.search(r"\*\*ID[：:]\*\*\s*[\x60]?(API-[A-Z0-9-]+)", raw_contract)
+                    title_match = re.search(r"^#\s*API Contract[：:]\s*(.+)$", raw_contract, re.M)
+                    status_match = re.search(r"\*\*状态[：:]\*\*\s*[\x60]?([a-z_]+)", raw_contract, re.I)
+                    if id_match and title_match:
+                        metadata = {"id": id_match.group(1), "title": title_match.group(1).strip(),
+                                    "status": status_match.group(1) if status_match else "unknown"}
+                record_id = str(metadata.get("id") or "")
+                title = str(metadata.get("title") or "")
+                if not record_id or not title:
+                    continue
+                keywords = metadata.get("keywords") or []
+                if isinstance(keywords, str):
+                    keywords = [keywords]
+                searchable = _historical_terms(title) | _historical_terms(" ".join(map(str, keywords)))
+                body_terms = _historical_terms(body[:1800])
+                score = len(terms & searchable) * 4 + len(terms & body_terms)
+                if score < 6:
+                    continue
+                state = (metadata.get("lifecycle_status") or metadata.get("status") or metadata.get("state") or "unknown")
+                verification = metadata.get("verification") or "unknown"
+                candidates.append({
+                    "id": record_id, "title": title, "status": str(state),
+                    "verification": str(verification), "path": path.relative_to(instance).as_posix(),
+                    "score": score,
+                })
+        candidates.sort(key=lambda item: (-item["score"], item["id"]))
+        candidates = candidates[:5]
+        if not candidates:
+            status = "none"
+        elif len(candidates) == 1:
+            status = "unique"
+        else:
+            status = "ambiguous"
+        if kind == "features" and status == "unique":
+            candidate = candidates[0]
+            if candidate["status"] not in ("archived", "cancelled"):
+                tasks_path = instance / candidate["path"]
+                tasks_path = tasks_path.parent / "TASKS.md"
+                if tasks_path.exists():
+                    try:
+                        task_meta, _ = _record_metadata(tasks_path)
+                        if not isinstance(task_meta, dict):
+                            raise ValueError("TASKS Frontmatter must be a mapping")
+                        if task_meta.get("feature_id") != candidate["id"]:
+                            raise ValueError("TASKS feature_id does not match the Feature record")
+                        if not isinstance(task_meta.get("tasks"), list):
+                            raise ValueError("TASKS must contain a list-valued tasks field")
+                        task_errors = validate_against(task_meta, "tasks.schema.json")
+                        if task_errors:
+                            raise ValueError("TASKS does not satisfy tasks.schema.json: " + "; ".join(task_errors[:3]))
+                        tasks = task_meta["tasks"]
+                        open_tasks = [
+                            {"id": str(task["task_id"]), "title": str(task["title"]),
+                             "status": str(task["status"]), "workstream": str(task["workstream"])}
+                            for task in tasks
+                            if task["status"] not in ("done", "not_applicable")
+                        ][:5]
+                        candidate["task_summary"] = {
+                            "available": True, "total": len(tasks),
+                            "done": sum(1 for task in tasks if task["status"] == "done"),
+                            "open_tasks": open_tasks,
+                        }
+                    except Exception:
+                        candidate["task_summary"] = {"available": False, "total": 0, "done": 0, "open_tasks": []}
+                else:
+                    candidate["task_summary"] = {"available": False, "total": 0, "done": 0, "open_tasks": []}
+        result[kind] = {"status": status, "candidates": candidates}
+    return result
+
 def classify_task_type(request: str, identifiers: list,
                        explicit: str | None, explicit_role: str | None) -> tuple[str, str | None]:
     """按 §3.2 优先顺序判定 Task Type；返回 (task_type, existing_record_id)。"""
@@ -72,8 +196,13 @@ def classify_task_type(request: str, identifiers: list,
     m = FEAT_RE.search(request)
     if (m or existing) and re.search(r"继续|续作|接着", request):
         return "continue-feature", existing or (m.group(0) if m else None)
+    if re.search(r"继续.{0,12}(功能|Feature|特性|需求|开发)|续作|接着.{0,12}(功能|Feature|特性)|昨天没完成|上次未完成", request):
+        return "continue-feature", existing
     if explicit:
         return explicit, existing
+    # 历史问题复发应进入 BUG 工作流，以便先发现并复用既有 BUG 记录。
+    if re.search(r"又出现.{0,12}(类似|同样|相同)|再次出现|再次发生|复发|重现|之前.{0,20}(问题|故障|异常|BUG|bug)", request):
+        return "bug-incident", existing
     # 无修改意图 / 调查类（先于修复判定，§3.3）
     if re.search(r"先报告", request):
         return "research-decision", existing
@@ -178,7 +307,11 @@ def select_role(request: str, evidence: str, explicit_role: str | None,
         m = re.search(r"(Backend|Frontend)\s*Workstream", request, re.I)
         if m:
             return m.group(1).lower(), [], "target_scope", False
-        return ("frontend" if has_frontend else "backend"), [], "task_intent", False
+        if has_frontend and not has_backend:
+            return "frontend", [], "target_scope", False
+        if has_backend and not has_frontend:
+            return "backend", [], "target_scope", False
+        return None, [], "fallback", False
     if task_type == "research-decision" and both_caps and \
             re.search(r"接口|API|分页|方案|契约", request):
         return "fullstack", [], "task_intent", False
@@ -186,18 +319,22 @@ def select_role(request: str, evidence: str, explicit_role: str | None,
         return "backend", [], "task_intent", False
     if consumer_only and task_type == "new-feature":
         return "frontend", [], "task_intent", False
-    if both_caps and task_type == "new-feature":
-        return "fullstack", ["frontend", "backend"], "task_intent", False
-    if both_caps and task_type == "bug-incident":
-        return "frontend", [], "task_intent", False
-
-    # 5. 兜底：关键词 / 能力存在性（不凭目录名，§4.2）
-    if has_frontend or "frontend-ui" in capability_ids:
-        return "frontend", [], "fallback", False
-    if has_backend or RE_EXTERNAL.search(request) or RE_DATA.search(request) or \
-            "backend-api-provider" in capability_ids:
+    # 5. 兜底：仅当 Profile 只有一个可用工程视角时才用 Capability 兜底。
+    # 多仓库同时具备前后端能力，不代表当前任务同时涉及两端；证据不足时保持未决。
+    frontend_cap = bool({"frontend-ui", "frontend-api-consumer"} & capability_ids)
+    backend_cap = "backend-api-provider" in capability_ids
+    if has_frontend and not has_backend:
+        return "frontend", [], "target_scope", False
+    if has_backend and not has_frontend:
+        return "backend", [], "target_scope", False
+    # 外部集成与数据/事务关键词本身是后端工程边界证据，不是多仓库 Capability 猜测。
+    if RE_EXTERNAL.search(request) or RE_DATA.search(request):
         return "backend", [], "fallback", False
-    return None, [], "not_applicable", False
+    if frontend_cap and not backend_cap:
+        return "frontend", [], "fallback", False
+    if backend_cap and not frontend_cap:
+        return "backend", [], "fallback", False
+    return None, [], "fallback", False
 
 
 def detect_domains(request: str, evidence: str, task_type: str, primary, explicit_role,
@@ -265,8 +402,8 @@ def detect_domains(request: str, evidence: str, task_type: str, primary, explici
             required |= {"frontend", "backend"}
         # 推断 fullstack 的 research：不自动拉两端（RT-011），仅按关键词
     elif primary is None:
-        required = {"project-context"}  # 无工程视角 → 项目上下文域（RT-026）
-        boundary = ["documentation-only"] if "documentation" in detect_overlays(request, task_type) else ["unknown"]
+        # 角色未决不应抹掉任务本身需要的工作域（例如 bugs-incidents / feature-work）。
+        boundary = ["unknown"]
 
     # ---- 条件扩展（只在真实不确定性时）----
     if task_type == "bug-incident" and RE_UNCERTAIN.search(request) and primary == "frontend" \
@@ -401,8 +538,41 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
         explicit_task_type, explicit_role)
     if existing_record_id:
         feat_id = existing_record_id
+    historical_discovery = discover_historical_records(instance, request, task_type) if instance else {
+        "features": {"status": "not_checked", "candidates": []},
+        "bugs": {"status": "not_checked", "candidates": []},
+        "api_contracts": {"status": "not_checked", "candidates": []},
+    }
+    feature_reference_intent = bool(
+        re.search(
+            r"(?:之前|上次|原来).{0,12}(?:做过|实现过|开发过|完成过|上线过)"
+            r"|(?:既有|原有).{0,12}(?:功能|模块|需求|业务)"
+            r"|(?:调整|修改|扩展).{0,8}(?:既有|原有).{0,12}(?:功能|模块|需求|业务)",
+            request,
+        )
+    )
+    if (not feat_id and task_type not in ("continue-feature", "bug-incident", "test-verification", "build-deploy")
+            and feature_reference_intent
+            and historical_discovery["features"]["status"] == "unique"
+            and historical_discovery["features"]["candidates"][0]["status"] not in ("archived", "cancelled")
+            and historical_discovery["features"]["candidates"][0].get("task_summary", {}).get("available") is True):
+        # 历史语义明确且只有一个活动候选时，作为既有 Feature 关联，不改变原 Task Type。
+        feat_id = historical_discovery["features"]["candidates"][0]["id"]
     if task_type == "continue-feature" and not feat_id:
-        raise ValueError("continue-feature 需要现有 Feature ID（--existing-record-id 或请求中给出 FEAT-...）")
+        feature_result = historical_discovery["features"]
+        if (feature_result["status"] == "unique"
+                and feature_result["candidates"][0]["status"] not in ("archived", "cancelled")
+                and feature_result["candidates"][0].get("task_summary", {}).get("available") is True):
+            feat_id = feature_result["candidates"][0]["id"]
+        elif feature_result["status"] == "ambiguous":
+            choices = ", ".join(f"{x['id']} ({x['title']}; {x['status']})" for x in feature_result["candidates"])
+            raise ValueError("发现多个可能的历史 Feature，需用户确认后再续作：" + choices)
+        else:
+            raise ValueError("continue-feature 未发现可唯一确认的活动历史 Feature；请先确认是否新建或按现有状态机恢复。")
+    if historical_discovery["bugs"]["status"] == "unique":
+        identifiers.extend(x["id"] for x in historical_discovery["bugs"]["candidates"][:1])
+    if historical_discovery["api_contracts"]["status"] == "unique":
+        identifiers.extend(x["id"] for x in historical_discovery["api_contracts"]["candidates"][:1])
     # Gold case 可能使用抽象简写（如 FEAT-123）：按 project.code 规范化为
     # FEAT-<PROJECT-CODE>-<seq>，原始引用保留在 exact_identifiers。
     if feat_id and not re.fullmatch(r"FEAT-[A-Z][A-Z0-9]*-[0-9]{3,}", feat_id):
@@ -455,7 +625,7 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
         if doc_only:
             reasons.append("任务无实质工程视角（纯产品文档维护），Developer Role 不适用")
         else:
-            reasons.append("缺少可判定角色边界的证据与能力信息，角色待补充后再路由")
+            reasons.append("当前请求不足以区分前端与后端目标；不按多仓库 Capability 默认选择角色，需补充目标模块、路径或工程边界")
     elif source == "evidence":
         reasons.append("证据显示根因边界，角色按证据定位")
     else:
@@ -483,8 +653,8 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
         "role": {
             "primary": primary,
             "secondary": secondary,
-            "confidence": "high" if (explicit_role or primary is None
-                                     or source in ("target_scope", "evidence")) else "medium",
+            "confidence": ("high" if (explicit_role or source in ("target_scope", "evidence", "not_applicable"))
+                           else ("low" if primary is None else "medium")),
             "source": source,
             "explicit_override": bool(explicit_role),
         },
@@ -508,6 +678,7 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
         },
         "reasons": reasons[:3],
         "recheck_triggers": recheck,
+        "historical_discovery": historical_discovery,
     }
     errs = validate_against(result, "route-result.schema.json")
     if errs:

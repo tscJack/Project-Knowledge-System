@@ -1,6 +1,6 @@
 # TASK-ROUTING（唯一任务与角色路由入口）
 
-> 本文件是实例内任务分类、角色判定和主工作流选择的唯一入口，属于固定启动集。完整路由行为、Route Result 生成和 26+ 路由案例回归由 Batch 03 实现；本文件先行冻结分类表、加载条件和重路由触发，防止并行规则。
+> 本文件是实例内任务分类、角色判定和主工作流选择的唯一入口，属于固定启动集。它同步产品级路由的关键行为边界；Route Result 字段约束以 `schemas/route-result.schema.json` 为准。
 >
 > 正文简体中文；机器标识保持英文。本文件不复制角色调查清单、工作流细节和 L0–L4 完整规则——它们各有独立权威来源。
 
@@ -40,7 +40,9 @@ API Contract、Integration、Documentation 是条件 Overlay，不是主 Task Ty
 - Full-stack 只在任务证据需要跨端视角时激活，不因项目结构自动启用。
 - 一个 Primary Role + 必要 Secondary Role（≤2）；不无限叠加。
 - 角色不能改变风险授权、事实可信度和验收标准。
-- 无工程视角的任务允许 `role.primary: null` + `source: not_applicable`。
+- 无工程视角的任务允许 `role.primary: null` + `source: not_applicable` + `confidence: high`。
+- 多个工程角色均有可能且现有证据无法区分时，允许 `role.primary: null` + `source: fallback` + `confidence: low`；此时不得默认选择 Frontend，也不得仅凭项目 Capability 推断 Full-stack。
+- `primary: null` 时 `secondary` 必须为空且 `explicit_override: false`；其他 `source/confidence` 组合无效。
 
 ## 4. Project Capability 约束
 
@@ -64,6 +66,17 @@ API Contract、Integration、Documentation 是条件 Overlay，不是主 Task Ty
    - 任务范围被用户显式修改；
    - 发现必须先处理的前置阻塞（如契约缺失、权限不足）。
 
-## 7. 检索与停止
+## 7. 历史工作记录发现
+
+对历史语义相关任务执行有限发现，不要求用户先提供记录 ID：
+
+1. **Feature**：检查 `work/features/*/FEATURE.md` 的 ID、标题、关键词和生命周期状态；仅对高相关候选读取对应 `TASKS.md`，确认阶段与未完成任务。
+2. **BUG**：检查 `work/bugs/BUG-*.md` 的 ID、标题、状态、现象和根因摘要；确认是同一缺陷复发时优先关联原 BUG，不因主题相似而强行合并。
+3. **API Contract**：涉及端点、请求/响应字段、错误语义或兼容性时，检查 `work/api-contracts/` 中相关契约及其 Provider / Consumer / 状态。
+4. 只先读有限元数据，再读取少量候选正文；不得全量加载工作记录或建立额外索引。
+5. 唯一高相关候选才可关联；多个候选必须向用户确认；无匹配才按当前任务意图新建。
+6. 归档 Feature、关闭 BUG、弃用 Contract 仅作历史参考，不自动恢复、重开或改变状态。
+
+## 8. 检索与停止
 
 路由完成后按 `retrieval/RETRIEVAL-POLICY.md` 执行最小检索；满足停止条件后不再扩展范围。

@@ -134,7 +134,7 @@ class TestRoutingContract(SyncBase):
         r = run_script("route_task.py", "--request", "继续既有功能。",
                        "--task-type", "continue-feature", "--project-id", "demo")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("Feature ID", r.stderr + r.stdout)
+        self.assertIn("未发现可唯一确认的活动历史 Feature", r.stderr + r.stdout)
 
     def test_l1_disguised_feature_re_routed_at_intake(self):
         """易混淆负向：新需求伪装修复——L1 路由 bug-incident，intake 层按行为

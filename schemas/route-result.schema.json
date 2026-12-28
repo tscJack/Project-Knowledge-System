@@ -110,7 +110,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "Primary may be null only when no Developer Role materially changes task retrieval or verification (for example, PKS product-wide documentation maintenance). If null, source must be not_applicable and secondary must be empty.",
+      "description": "Primary may be null when no Developer Role materially changes task retrieval (source=not_applicable), or when available evidence cannot distinguish an engineering role (source=fallback, confidence=low). If null, secondary must be empty and explicit_override must be false.",
       "allOf": [
         {
           "if": {
@@ -197,16 +197,40 @@
               "secondary": {
                 "maxItems": 0
               },
-              "source": {
-                "const": "not_applicable"
-              },
               "explicit_override": {
                 "const": false
-              },
-              "confidence": {
-                "const": "high"
               }
-            }
+            },
+            "oneOf": [
+              {
+                "properties": {
+                  "source": {
+                    "const": "not_applicable"
+                  },
+                  "confidence": {
+                    "const": "high"
+                  }
+                },
+                "required": [
+                  "source",
+                  "confidence"
+                ]
+              },
+              {
+                "properties": {
+                  "source": {
+                    "const": "fallback"
+                  },
+                  "confidence": {
+                    "const": "low"
+                  }
+                },
+                "required": [
+                  "source",
+                  "confidence"
+                ]
+              }
+            ]
           }
         },
         {
@@ -227,6 +251,12 @@
               },
               "secondary": {
                 "maxItems": 0
+              },
+              "explicit_override": {
+                "const": false
+              },
+              "confidence": {
+                "const": "high"
               }
             }
           }
@@ -420,6 +450,240 @@
         "minLength": 1,
         "maxLength": 200
       }
+    },
+    "historical_discovery": {
+      "type": "object",
+      "description": "有限历史记录发现结果；not_checked 表示本次未触发发现。",
+      "required": [
+        "features",
+        "bugs",
+        "api_contracts"
+      ],
+      "properties": {
+        "features": {
+          "type": "object",
+          "required": [
+            "status",
+            "candidates"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "not_checked",
+                "none",
+                "unique",
+                "ambiguous"
+              ]
+            },
+            "candidates": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title",
+                  "status",
+                  "verification",
+                  "path",
+                  "score"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "verification": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "score": {
+                    "type": "integer",
+                    "minimum": 6
+                  },
+                  "task_summary": {
+                    "type": "object",
+                    "required": [
+                      "available",
+                      "total",
+                      "done",
+                      "open_tasks"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "available": {
+                        "type": "boolean"
+                      },
+                      "total": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "done": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "open_tasks": {
+                        "type": "array",
+                        "maxItems": 5,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "title",
+                            "status",
+                            "workstream"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "workstream": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "bugs": {
+          "type": "object",
+          "required": [
+            "status",
+            "candidates"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "not_checked",
+                "none",
+                "unique",
+                "ambiguous"
+              ]
+            },
+            "candidates": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title",
+                  "status",
+                  "verification",
+                  "path",
+                  "score"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "verification": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "score": {
+                    "type": "integer",
+                    "minimum": 6
+                  }
+                }
+              }
+            }
+          }
+        },
+        "api_contracts": {
+          "type": "object",
+          "required": [
+            "status",
+            "candidates"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "not_checked",
+                "none",
+                "unique",
+                "ambiguous"
+              ]
+            },
+            "candidates": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title",
+                  "status",
+                  "verification",
+                  "path",
+                  "score"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "verification": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "score": {
+                    "type": "integer",
+                    "minimum": 6
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,

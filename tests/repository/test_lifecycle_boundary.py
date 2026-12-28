@@ -218,7 +218,9 @@ class TestTaskB_ProfileConsumers(BoundaryBase):
         self.assertEqual(r_active["scope"]["repository_ids"], ["backend", "frontend"])
         self.assertEqual(sorted(r_active["scope"]["component_ids"]),
                          ["backend-api", "frontend-web"])
-        self.assertEqual(r_active["role"]["primary"], "frontend")
+        self.assertIsNone(r_active["role"]["primary"])
+        self.assertEqual(r_active["role"]["confidence"], "low")
+        self.assertEqual(r_active["role"]["source"], "fallback")
         # Pending frontend：不进入当前命令/能力/组件
         self.set_lifecycle("frontend", "pending_revalidation")
         cfg, prof = self.load_cfg(), self.load_prof()
@@ -331,7 +333,9 @@ class TestTaskC_RestoreStaleFacts(BoundaryBase):
         self.assertIn("backend", available_profile_capabilities(
             self.load_prof(), self.load_cfg()))
         r_active = route("整体分析当前项目", instance=self.inst)
-        self.assertEqual(r_active["role"]["primary"], "frontend")  # 双能力时 fallback 顺序
+        self.assertIsNone(r_active["role"]["primary"])
+        self.assertEqual(r_active["role"]["confidence"], "low")
+        self.assertEqual(r_active["role"]["source"], "fallback")  # 双能力时保持未决
         # 单仓库隔离验证 backend capability 失效后不再驱动角色选择
         self.assertEqual(self.remove("backend").returncode, 0)
         make_repo(self.ws / "backend-v2", {"README.md": "# docs only\n"})
