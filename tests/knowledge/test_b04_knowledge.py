@@ -496,6 +496,64 @@ class TestEvolutionAndFreshness(B04TestBase):
         self.assertLessEqual(len(json.dumps(d)), 500)  # 引用 ID/路径，不复制正文
 
 
+class TestKnowledgeSearchEnhancement(B04TestBase):
+    """H2：检索召回、相关性、元数据展示与单条异常隔离。"""
+
+    def test_search_matches_longer_chinese_business_description(self):
+        self.write_canonical("KNOW-DEMO-101", title="权限分配规则",
+                             keywords="'权限分配', 'permission assignment'")
+        r = run_script("knowledge_check.py", "search", "--instance", self.instance,
+                       "--keyword", "调整权限分配逻辑")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("KNOW-DEMO-101", r.stdout)
+        self.assertIn("query_contains", r.stdout)
+
+    def test_search_does_not_match_unrelated_chinese_phrase(self):
+        self.write_canonical("KNOW-DEMO-102", title="权限分配规则", keywords="'权限分配'")
+        r = run_script("knowledge_check.py", "search", "--instance", self.instance,
+                       "--keyword", "用户权限管理")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("0 hits", r.stdout)
+
+    def test_search_repeated_keywords_and_deterministic_order(self):
+        self.write_canonical("KNOW-DEMO-103", title="缓存失效规则", keywords="'缓存失效', 'cache invalidation'")
+        self.write_canonical("KNOW-DEMO-104", title="分页约定", keywords="'分页', 'pagination'")
+        r = run_script("knowledge_check.py", "search", "--instance", self.instance,
+                       "--keyword", "缓存失效", "--keyword", "pagination")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("KNOW-DEMO-103", r.stdout)
+        self.assertIn("KNOW-DEMO-104", r.stdout)
+        self.assertLess(r.stdout.index("KNOW-DEMO-103"), r.stdout.index("KNOW-DEMO-104"))
+
+    def test_search_displays_status_verification_scope_and_freshness(self):
+        self.write_canonical("KNOW-DEMO-105", title="分页约定", status="active", verification="verified",
+                             verified_at='"2000-01-01"', interval="30", review_after='"2000-01-31"',
+                             keywords="'分页'")
+        r = run_script("knowledge_check.py", "search", "--instance", self.instance, "--keyword", "分页")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for expected in ("status=active", "verification=verified", "需复核（已过期）", "repositories=backend"):
+            self.assertIn(expected, r.stdout)
+
+    def test_search_isolates_malformed_frontmatter(self):
+        self.write_canonical("KNOW-DEMO-106", title="缓存规则", keywords="'缓存'")
+        broken = self.instance / "knowledge" / "domains" / "backend" / "KNOW-DEMO-107-broken.md"
+        broken.write_text("---\nid: [broken\n---\n损坏记录\n", encoding="utf-8")
+        r = run_script("knowledge_check.py", "search", "--instance", self.instance, "--keyword", "缓存")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("KNOW-DEMO-106", r.stdout)
+        self.assertIn("Frontmatter YAML 无法解析", r.stdout)
+        self.assertIn("warnings: 1", r.stdout)
+
+    def test_search_empty_keyword_does_not_match_everything(self):
+        self.write_canonical("KNOW-DEMO-108", title="缓存规则", keywords="'缓存'")
+        r = run_script("knowledge_check.py", "search", "--instance", self.instance,
+                       "--keyword", "   ")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("0 hits", r.stdout)
+        self.assertNotIn("KNOW-DEMO-108", r.stdout)
+
+
+
 class TestLifecycleLightweight(unittest.TestCase):
     """覆盖 KL-T09/T35。"""
 
