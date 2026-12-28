@@ -199,38 +199,38 @@
               },
               "explicit_override": {
                 "const": false
-              },
-              "oneOf": [
-                {
-                  "properties": {
-                    "source": {
-                      "const": "not_applicable"
-                    },
-                    "confidence": {
-                      "const": "high"
-                    }
+              }
+            },
+            "oneOf": [
+              {
+                "properties": {
+                  "source": {
+                    "const": "not_applicable"
                   },
-                  "required": [
-                    "source",
-                    "confidence"
-                  ]
+                  "confidence": {
+                    "const": "high"
+                  }
                 },
-                {
-                  "properties": {
-                    "source": {
-                      "const": "fallback"
-                    },
-                    "confidence": {
-                      "const": "low"
-                    }
+                "required": [
+                  "source",
+                  "confidence"
+                ]
+              },
+              {
+                "properties": {
+                  "source": {
+                    "const": "fallback"
                   },
-                  "required": [
-                    "source",
-                    "confidence"
-                  ]
-                }
-              ]
-            }
+                  "confidence": {
+                    "const": "low"
+                  }
+                },
+                "required": [
+                  "source",
+                  "confidence"
+                ]
+              }
+            ]
           }
         },
         {
