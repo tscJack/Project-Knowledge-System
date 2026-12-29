@@ -527,7 +527,7 @@ $Workspace = "D:\PKSData\MyApp-Workspace"
 python "$PksRoot\pks.py" init --workspace "$Workspace" `
   --local-repo backend="D:\Projects\MyApp\backend" `
   --local-repo frontend="D:\Projects\MyApp\frontend" `
-  --dry-run
+  --non-interactive --yes --dry-run
 
 # 检查无误后执行
 python "$PksRoot\pks.py" init --workspace "$Workspace" `
