@@ -741,9 +741,6 @@ def _apply(plan: dict) -> str:
                 else:
                     _atomic_write(target, original, original_mode)
             raise
-    except Exception:
-        # Keep the backup directory for diagnosis/recovery even if the write rolled back.
-        raise
         report_lines = [
             "# PKS Instance Upgrade 执行报告", "",
             f"- 执行时间（UTC）：{metadata['created_at']}",
@@ -778,6 +775,7 @@ def _apply(plan: dict) -> str:
         ])
         (backup_root / "UPGRADE-REPORT.md").write_text("\n".join(report_lines), encoding="utf-8")
     except Exception:
+        # Keep the backup directory for diagnosis/recovery even if the write rolled back.
         raise
     return str(backup_root)
 
