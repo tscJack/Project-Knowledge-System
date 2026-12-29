@@ -5,17 +5,17 @@
 > 当前版本：`v0.1.0`
 > 文档语言：简体中文（`zh-CN`）
 > 机器标识：英文（字段、路径、ID、状态枚举、命令保持稳定）
-> 适用对象：使用 PKS 的前端、后端和全栈开发者。第一次使用请先阅读[首次使用指南](GETTING-STARTED-zh-CN.md)；参与 PKS 产品开发请阅读[产品开发者指南](DEVELOPER-GUIDE-zh-CN.md)。
+> 适用对象：使用 Evertrail 的前端、后端和全栈开发者。第一次使用请先阅读[首次使用指南](GETTING-STARTED-zh-CN.md)；参与 Evertrail 产品开发请阅读[产品开发者指南](DEVELOPER-GUIDE-zh-CN.md)。
 
 本手册是完整操作手册。第一次接触 Evertrail 时，建议先按[首次使用指南](GETTING-STARTED-zh-CN.md)完成第一次初始化，再按当前任务查阅本手册。内容按任务组织，不需要从头到尾读完：
 
 - 第一次接入项目 → §6（推荐先用 §6.0 的 `python pks.py init`）
-- 理解 PKS 在真实项目中如何工作 → §7
+- 理解 Evertrail 在真实项目中如何工作 → §7
 - 日常开发中与 Agent 配合 → §8
 - 处理 BUG / Feature / 知识 → §8.3 / §8.4 / §9
 - 查询命令参数与退出码 → 本手册只讲"怎么做"，完整接口见 [`CLI-REFERENCE-zh-CN.md`](CLI-REFERENCE-zh-CN.md)
 - 检查、故障排查 → §10 / §14
-- 维护 PKS 产品本身 → 先读[产品开发者指南](DEVELOPER-GUIDE-zh-CN.md)，再查 [`scripts/README.md`](../scripts/README.md)、[`MANAGED-FILES.md`](../MANAGED-FILES.md)
+- 维护 Evertrail 产品本身 → 先读[产品开发者指南](DEVELOPER-GUIDE-zh-CN.md)，再查 [`scripts/README.md`](../scripts/README.md)、[`MANAGED-FILES.md`](../MANAGED-FILES.md)
 
 产品目标与设计原则的权威来源是 [`PRODUCT-VISION.md`](PRODUCT-VISION.md)；§1.3 只是便于使用的简要说明。
 
@@ -27,7 +27,7 @@
 
 Evertrail（原 PKS）是面向 AI Coding Agent 的轻量级项目上下文与工程知识连续性框架。它将项目档案、工程约束、任务路由、BUG、Feature、接口契约、技术决策、验证证据和可复用知识组织在一个独立的 Project PKS Instance 中，让 Agent 在新会话中能够以较低的上下文成本恢复必要的工程信息，并沿用已有的事实和交付记录。
 
-PKS 的核心目标不是让 Agent 记住所有聊天内容，而是：
+Evertrail 的核心目标不是让 Agent 记住所有聊天内容，而是：
 
 1. 让 Agent 快速掌握开始当前任务所需的项目背景。
 2. 让不同会话、不同 Agent 使用同一份项目工程事实。
@@ -35,9 +35,9 @@ PKS 的核心目标不是让 Agent 记住所有聊天内容，而是：
 4. 让重要知识有证据、有适用范围、有 Owner，并能够验证和演进。
 5. 让简单任务保持简单，只在任务真正需要时增加调查、记录和验证。
 
-### 1.2 PKS 不是什么
+### 1.2 Evertrail 不是什么
 
-PKS 不是：
+Evertrail 不是：
 
 - Agent 模型或模型运行平台；
 - 自动替代开发者做架构和业务决策的系统；
@@ -82,7 +82,7 @@ workspace/
 
 ### 2.1 PKS Product Repository
 
-这是上游 PKS 产品本身。普通业务开发者通常不需要修改它，只需要使用其中的初始化脚本、模板和检查工具。
+这是上游 Evertrail 产品本身。仓库与内部工具继续保留 PKS 兼容标识；普通业务开发者通常不需要修改它，只需要使用其中的初始化脚本、模板和检查工具。
 
 产品目录说明见本手册第 3 章。
 
