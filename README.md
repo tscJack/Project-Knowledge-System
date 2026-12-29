@@ -1,4 +1,4 @@
-# PKS
+# Project-Knowledge-System
 
 PKS 是面向 AI Coding Agent 的轻量级项目上下文与工程知识连续性系统。它将项目背景、工程约束、历史任务和可复用知识保存在独立的 Project PKS Instance 中，让不同会话和 Agent 在需要时恢复关键上下文，减少重复调查与无效上下文消耗。
 
