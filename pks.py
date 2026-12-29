@@ -4389,6 +4389,32 @@ def build_parser() -> argparse.ArgumentParser:
                              "（首版仅自动应用新增仓库；路径移动仅展示人工计划）")
     p_init.set_defaults(func=cmd_init)
 
+    p_attach = sub.add_parser(
+        "attach",
+        help="接入已有本地项目：原地关联 Git 仓库，不 Clone、不移动源码",
+        description="在已存在且位于源码 Git Root 之外的 Workspace 中创建独立 Project PKS Instance，"
+                    "原地关联一个或多个本地 Git 仓库，并复用 B0 / B1 与实例检查。",
+    )
+    p_attach.add_argument("--workspace", required=True, metavar="PATH",
+                          help="已有项目 Workspace；必须位于所有源码 Git Root 之外")
+    p_attach.add_argument("--repo", action="append", default=[], metavar="ID=PATH",
+                          help="本地 Git 仓库（可重复）；相对 PATH 以 Workspace 为基准，例如 backend=backend")
+    p_attach.add_argument("--instance-path", metavar="PATH",
+                          help="PKS Instance 目录；相对路径以 Workspace 为基准，默认 <Workspace>/project-pks")
+    p_attach.add_argument("--project-name", help="项目展示名称（默认使用 Workspace 目录名）")
+    p_attach.add_argument("--project-id", metavar="SLUG",
+                          help="稳定 Project ID（默认根据项目名称自动生成）")
+    p_attach.add_argument("--entry", default="AGENTS.md",
+                          choices=["AGENTS.md", "CLAUDE.md", "pks-root", "none"],
+                          help="Agent 入口策略；已有入口文件只检查、不覆盖（默认 AGENTS.md）")
+    p_attach.add_argument("--dry-run", action="store_true",
+                          help="只读检查 Workspace、本地 Git Root 和路径计划，不写入任何文件")
+    p_attach.add_argument("--yes", action="store_true",
+                          help="明确授权执行 B0 / B1 与实例创建；非 dry-run 必须提供")
+    p_attach.add_argument("--verbose", action="store_true",
+                          help="显示 B0 / B1 子脚本的详细技术输出")
+    p_attach.set_defaults(func=cmd_attach)
+
     p_doc = sub.add_parser(
         "doctor", help="检查 Python / Git / PyYAML / jsonschema 与产品必要文件（只读，不安装）",
         description="诊断本机环境与产品仓库完整性；不更改任何用户环境。")
