@@ -2217,7 +2217,7 @@ def collect_local_repository_specs_interactive(args) -> None:
 
     base = Path(os.path.expandvars(str(args.workspace))).expanduser().resolve()
     while True:
-        raw = ask_input("请输入本地仓库 [回车或 n 结束]：").strip()
+        raw = ask_input("请输入本地仓库 [回车或 n/N 结束]：").strip()
         if not raw or raw.lower() == "n":
             break
 
