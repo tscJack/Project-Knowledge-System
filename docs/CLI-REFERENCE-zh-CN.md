@@ -351,7 +351,7 @@ python "$PksRoot/pks.py" safety delete-check --instance "$InstancePath" --scope 
 - `--recursive`：目录删除必须显式提供；预检会扫描目录项（最多 5000 项），但不会跟随 Symbolic Link / Junction；遇到 FIFO、Socket、设备文件等非普通文件系统对象会阻断。
 - `--json`：输出机器可读结果。退出码 `0` 表示预检未发现阻断项，但仍需用户授权；退出码 `4` 表示阻断。
 
-以下情况直接阻断：系统/磁盘根目录、操作系统目录、用户主目录本身、Workspace / Instance / Product Repository、Source Repository 根、Git 元数据、PKS 元数据、入口规则、环境变量文件、私钥/凭据文件、链接越界、目标超出任务范围，以及无法可靠核验的路径。
+以下情况直接阻断：系统/磁盘根目录、操作系统目录、用户主目录本身、Workspace / Instance / Product Repository、Source Repository 根、Git 元数据、PKS 元数据、Agent 入口、环境变量文件、SSH / Cloud 凭据目录、私钥/凭据文件、嵌套 Git 仓库、Symbolic Link / Junction、FIFO / Socket / 设备文件、目标超出任务范围，以及无法可靠核验的路径。
 
 若结果为 `approval_required`，Agent 必须展示精确目标、文件数量、总大小和 Git 未提交状态，并取得用户授权后才可执行删除。结果为 `blocked` 或命令不可用时，不得换用 `rm -rf`、PowerShell `Remove-Item -Recurse -Force`、`rmdir /s /q`、`git clean`、`git reset --hard` 等方式绕过。
 
