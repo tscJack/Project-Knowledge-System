@@ -228,7 +228,8 @@ def classify_task_type(request: str, identifiers: list,
         return "test-verification", existing
     if re.search(r"构建|部署|发布|回滚", request):
         return "build-deploy", existing
-    if re.search(r"修改|只改|调整|更新|润色|补充", request):
+    if (re.search(r"修改|只改|调整|更新|润色|补充", request)
+            or re.search(r"(?:标题|文案|提示语|说明文字|按钮文字|标签|名称).{0,12}(?:改成|改为|替换为|更名为|改名为)", request)):
         return "quick-change", existing
     return "research-decision", existing  # 保守默认：先调查再动手（TASK-ROUTING §1.3）
 
