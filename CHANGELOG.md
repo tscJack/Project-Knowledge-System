@@ -4,7 +4,7 @@
 
 ## Unreleased
 
-- **已有项目接入：** 新增 `pks.py attach`，可将 Workspace 内已有本地 Git 仓库原地关联到独立 Project PKS Instance；复用 B0 / B1，不重复 Clone，不移动或修改源码仓库。
+- **已有项目接入：** 扩展统一入口 `pks.py init`，新增 `--local-repo ID=PATH`，可将 Workspace 内已有本地 Git 仓库原地关联到独立 Project PKS Instance；复用 B0 / B1，不重复 Clone，不移动或修改源码仓库。
 
 ## v0.1.0 — 2026-12-29
 
