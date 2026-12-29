@@ -2549,7 +2549,8 @@ def install_deps_and_relaunch(args, plan: InitPlan, entry: str,
         relaunch_argv += ["--local-repo", spec]
     for spec in getattr(args, "repo_branch", None) or []:
         relaunch_argv += ["--repo-branch", spec]
-    if args.non_interactive:
+    if args.non_interactive or (getattr(args, "local_repo", None) and not args.non_interactive):
+        # 本地模式的确认已在原始 init 计划中完成；依赖安装后使用同一组参数无交互续跑。
         relaunch_argv += ["--non-interactive", "--yes"]
     if args.dry_run:
         relaunch_argv += ["--dry-run"]
@@ -3179,7 +3180,7 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
     out(ui.section("已有项目接入计划（Brownfield Attach）", stream=sys.stdout))
     out(f"  项目名称     ：{plan.project_name}")
     out(f"  Project ID   ：{plan.project_id}")
-    out(f"  Workspace    ：{workspace}（已存在，保留原有内容）")
+    out(f"  Workspace    ：{workspace}（仅新增 PKS 文件；其他内容不覆盖）")
     out(f"  PKS Instance ：{instance}（将独立创建）")
     out("  本地源码仓库：")
     for rid, repo_path, facts in snapshots:
@@ -4492,7 +4493,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--dry-run", action="store_true",
                         help="只做本地输入与路径计划检查；不访问网络、不创建 .venv、不安装依赖、不写入任何文件")
     p_init.add_argument("--non-interactive", action="store_true",
-                        help="非交互模式：必须同时提供 --workspace、至少一个仓库 URL 和 --yes")
+                        help="非交互模式：必须提供 --workspace、一个远端 URL 或 --local-repo，以及 --yes")
     p_init.add_argument("--yes", action="store_true",
                         help="显式授权计划执行（非交互模式必需；交互模式用于跳过确认提问）")
     p_init.add_argument("--resume", action="store_true",
