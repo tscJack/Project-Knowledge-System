@@ -59,6 +59,15 @@
 2. 生产数据变更、生产部署、不可逆操作、外部系统写入必须取得明确用户授权；`risk_overlay: L4` 是风险标记，不构成执行授权。
 3. 不向业务源码仓库写入 PKS 管理文件；Workspace Root 薄入口只在用户明确同意后创建。
 4. ADR `accepted` 不自动授权修改生产数据。
+5. 删除操作采用“先预检、再授权、后执行”：
+   - 任何文件或目录删除前，必须明确精确目标和任务范围，并调用 `pks safety delete-check`；目标必须属于当前 Instance 注册的 Active Source Repository，且严格位于本次任务的 `--scope` 内。
+   - 预检返回 `approval_required` 只代表路径与内容检查通过，不代表用户已授权；除用户已经明确要求删除同一精确路径外，必须先向用户展示目标、递归范围、文件数量、大小和 Git 未提交状态，再取得明确授权。
+   - 目录删除必须显式使用 `--recursive` 进行预检；批量或递归删除必须逐项列出目标和影响，不得用通配符扩大范围。目标目录包含受保护文件、Git 元数据、链接或 Junction 时阻断。
+   - 删除涉及 Git 已修改、未跟踪或尚未提交的文件时，必须提醒用户并取得明确授权；不得用 `git clean`、`git reset --hard`、宽范围 `git restore` 等命令绕过预检。
+6. 永久禁止 Agent 删除磁盘/文件系统根目录、操作系统目录、系统盘根、Program Files / ProgramData、用户主目录本身，以及任何包含这些路径的上级目录；不得通过更换命令、脚本、通配符或符号链接绕过。
+7. 永久保护 PKS Product Repository、Project PKS Instance、Workspace 根目录、Source Repository 根目录、`.git`、`.pks`、`.pks-workspace.yaml`、`.gitignore`、`AGENTS.md`、`CLAUDE.md`、`.env*`、私钥、证书密钥库和凭据文件。预检阻断后不得自行覆盖保护规则。
+8. 不得把“清理”“整理”“修复”理解为删除授权。用户没有明确要求删除时，优先提出候选清单；范围不清楚、产品规则缺失或预检无法完成时，一律停止删除并向用户说明。
+9. `pks safety delete-check` 是只读预检，不执行删除，也不是操作系统级沙箱。Agent 不得绕过它直接执行宽范围删除命令；外部 Harness / Shell 若具备权限限制能力，应继续使用最小权限与沙箱。
 
 ## 6. 范围纪律
 
