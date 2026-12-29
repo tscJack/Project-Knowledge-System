@@ -1051,8 +1051,8 @@ def clone_progress_callback(repository_id: str) -> Callable[[str], None]:
         "Resolving deltas": "解析差异",
     }
     pattern = re.compile(
-        r"(?:remote:\\s*)?(Enumerating objects|Counting objects|Compressing objects|"
-        r"Receiving objects|Resolving deltas):\\s*(\\d+)%"
+        r"(?:remote:\s*)?(Enumerating objects|Counting objects|Compressing objects|"
+        r"Receiving objects|Resolving deltas):\s*(\d+)%"
     )
     last_phase: Optional[str] = None
     last_bucket: Optional[int] = None
