@@ -1,12 +1,13 @@
-# PKS 使用手册（简体中文）
+# Evertrail 使用手册（简体中文）
 
-> 产品：Project Knowledge System（PKS）
+> 产品：Evertrail — Project Knowledge Continuity（续迹）
+> 历史名称：Project Knowledge System（PKS）；代码、路径、命令及兼容标识继续使用 PKS
 > 当前版本：`v0.1.0`
 > 文档语言：简体中文（`zh-CN`）
 > 机器标识：英文（字段、路径、ID、状态枚举、命令保持稳定）
 > 适用对象：使用 PKS 的前端、后端和全栈开发者。第一次使用请先阅读[首次使用指南](GETTING-STARTED-zh-CN.md)；参与 PKS 产品开发请阅读[产品开发者指南](DEVELOPER-GUIDE-zh-CN.md)。
 
-本手册是完整操作手册。第一次接触 PKS 时，建议先按[首次使用指南](GETTING-STARTED-zh-CN.md)完成第一次初始化，再按当前任务查阅本手册。内容按任务组织，不需要从头到尾读完：
+本手册是完整操作手册。第一次接触 Evertrail 时，建议先按[首次使用指南](GETTING-STARTED-zh-CN.md)完成第一次初始化，再按当前任务查阅本手册。内容按任务组织，不需要从头到尾读完：
 
 - 第一次接入项目 → §6（推荐先用 §6.0 的 `python pks.py init`）
 - 理解 PKS 在真实项目中如何工作 → §7
@@ -20,11 +21,11 @@
 
 ---
 
-## 1. 先认识 PKS
+## 1. 先认识 Evertrail
 
-### 1.1 PKS 解决什么问题
+### 1.1 Evertrail 解决什么问题
 
-PKS 是面向 AI Coding Agent 的轻量级项目上下文与工程知识连续性框架。它将项目档案、工程约束、任务路由、BUG、Feature、接口契约、技术决策、验证证据和可复用知识组织在一个独立的 Project PKS Instance 中，让 Agent 在新会话中能够以较低的上下文成本恢复必要的工程信息，并沿用已有的事实和交付记录。
+Evertrail（原 PKS）是面向 AI Coding Agent 的轻量级项目上下文与工程知识连续性框架。它将项目档案、工程约束、任务路由、BUG、Feature、接口契约、技术决策、验证证据和可复用知识组织在一个独立的 Project PKS Instance 中，让 Agent 在新会话中能够以较低的上下文成本恢复必要的工程信息，并沿用已有的事实和交付记录。
 
 PKS 的核心目标不是让 Agent 记住所有聊天内容，而是：
 
