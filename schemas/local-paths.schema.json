@@ -21,7 +21,8 @@
     "product_root": {
       "description": "共享 PKS Product Runtime 的本机绝对路径；旧 Instance 可暂缺，显式绑定后写入。",
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "pattern": "^[A-Za-z]:[\\\\/]|^/|^//"
     },
     "created_at": {
       "type": "string",
