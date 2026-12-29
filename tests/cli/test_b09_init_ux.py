@@ -802,7 +802,7 @@ class TestBrownfieldAttach(BranchExecutionBase):
         repo = self.make_local_repo(ws / "backend", {"pom.xml": POM})
         before = pks._attach_git_snapshot(repo)
         rc, output = self.run_attach(
-            "--workspace", ws, "--repo", "backend=backend", "--dry-run")
+            "--workspace", ws, "--repo", "backend=backend", "--dry-run", "--yes")
         self.assertEqual(rc, pks.EXIT_OK, output)
         self.assertIn("dry-run", output)
         self.assertIn("Git Clone", output)
