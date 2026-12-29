@@ -521,18 +521,18 @@ PowerShell 示例：
 
 ```powershell
 $PksRoot = "D:\tools\Project-Knowledge-System"
-$Workspace = "D:\Projects\MyApp"
+$Workspace = "D:\PKSData\MyApp-Workspace"
 
-# 先做只读计划
+# 先做只读计划；Workspace 与源码 Git Root 分离
 python "$PksRoot\pks.py" init --workspace "$Workspace" `
-  --local-repo backend=backend `
-  --local-repo frontend=frontend `
+  --local-repo backend="D:\Projects\MyApp\backend" `
+  --local-repo frontend="D:\Projects\MyApp\frontend" `
   --dry-run
 
 # 检查无误后执行
 python "$PksRoot\pks.py" init --workspace "$Workspace" `
-  --local-repo backend=backend `
-  --local-repo frontend=frontend `
+  --local-repo backend="D:\Projects\MyApp\backend" `
+  --local-repo frontend="D:\Projects\MyApp\frontend" `
   --non-interactive --yes
 ```
 
