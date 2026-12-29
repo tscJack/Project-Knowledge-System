@@ -95,6 +95,28 @@ class DeleteSafetyCLITest(unittest.TestCase):
         self.assertEqual(payload["status"], "blocked")
         self.assertIn("任务范围", payload["errors"][0])
 
+    def test_nested_git_repository_cannot_be_used_as_scope(self):
+        nested = self.scope / "nested"
+        nested.mkdir()
+        result = run("git", "-C", nested, "init", "-b", "main")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        file = nested / "nested.py"
+        file.write_text("print('nested')\\n", encoding="utf-8")
+        result, payload = self.check(file, scope=nested)
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("嵌套 Git", payload["errors"][0])
+
+    def test_file_inside_nested_git_repository_is_blocked(self):
+        nested = self.scope / "nested"
+        nested.mkdir()
+        result = run("git", "-C", nested, "init", "-b", "main")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        file = nested / "nested.py"
+        file.write_text("print('nested')\\n", encoding="utf-8")
+        result, payload = self.check(file, scope=self.scope)
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("嵌套 Git", payload["errors"][0])
+
     def test_target_outside_active_repository_is_blocked(self):
         target = self.tmp / "outside.txt"
         target.write_text("user data", encoding="utf-8")
