@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -98,12 +99,24 @@ def _within(path: Path, root: Path) -> bool:
         return False
 
 
+def _is_reparse_point(path: Path) -> bool:
+    """兼容 Python 3.11 Windows：识别 Symbolic Link / Junction / Reparse Point。"""
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    attributes = getattr(info, "st_file_attributes", 0)
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    return bool(attributes & reparse_flag)
+
+
 def _assert_no_symlink_components(root: Path, relative: Path, label: str) -> Path:
     cursor = root
     for part in relative.parts:
         cursor = cursor / part
-        is_junction = getattr(cursor, "is_junction", None)
-        if cursor.is_symlink() or (callable(is_junction) and is_junction()):
+        if _is_reparse_point(cursor):
             raise UpgradeBlocked(f"{label} 路径包含 Symbolic Link / Junction，拒绝操作：{cursor}")
     resolved = cursor.resolve()
     if not _within(resolved, root):
