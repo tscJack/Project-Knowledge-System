@@ -2907,6 +2907,309 @@ def cmd_init(args) -> int:
     return execute_plan(plan, entry, state, plan.project_name, verbose=verbose)
 
 
+
+# ---------------------------------------------------------------- Brownfield Attach（已有本地项目接入）
+
+def _attach_git_snapshot(repo_path: Path) -> dict:
+    """读取本地仓库身份与工作区状态；不改变 Git 配置、分支或文件。"""
+    def read(*args: str, allow_empty: bool = False) -> str:
+        r = subprocess.run(
+            ["git", "-C", str(repo_path), *args],
+            capture_output=True, shell=False, encoding="utf-8", errors="replace",
+            timeout=30)
+        if r.returncode != 0 and not allow_empty:
+            raise SystemExitWithCode(
+                EXIT_BLOCKED,
+                f"[阻断] 无法读取本地仓库状态：{repo_path}（git {' '.join(args)}）")
+        return (r.stdout or "").strip()
+
+    return {
+        "root": read("rev-parse", "--show-toplevel"),
+        "head": read("rev-parse", "--verify", "HEAD", allow_empty=True),
+        "branch": read("branch", "--show-current", allow_empty=True),
+        "status": read("status", "--porcelain=v1", "--untracked-files=all"),
+        "remotes": read("remote", "-v", allow_empty=True),
+    }
+
+
+def _resolve_attach_plan(args) -> tuple[InitPlan, list[tuple[str, Path, dict]]]:
+    """校验已有 Workspace / 本地 Git 仓库并构造 B0/B1 复用计划。"""
+    if not getattr(args, "workspace", None):
+        raise SystemExitWithCode(EXIT_USAGE, "[参数错误] attach 必须提供 --workspace。")
+    workspace = Path(os.path.expandvars(str(args.workspace))).expanduser().resolve()
+    if not workspace.is_dir():
+        raise SystemExitWithCode(EXIT_BLOCKED, f"[阻断] 已有项目 Workspace 不存在：{workspace}")
+    if workspace == Path(workspace.anchor) or workspace == Path.home().resolve():
+        raise SystemExitWithCode(EXIT_BLOCKED, "[阻断] Workspace 不能是磁盘根目录或用户主目录本身。")
+    product_root = PRODUCT_ROOT.resolve()
+    if is_within(workspace, product_root):
+        raise SystemExitWithCode(
+            EXIT_BLOCKED, "[阻断] Workspace 位于 PKS 产品仓库内部；请在产品仓库之外选择项目工作区。")
+    workspace_git = nearest_existing_git_root(workspace)
+    if workspace_git is not None:
+        raise SystemExitWithCode(
+            EXIT_BLOCKED,
+            f"[阻断] Workspace 位于现有 Git 仓库内部：{workspace_git}；"
+            "为避免向业务源码仓库写入 PKS 文件，请选择源码仓库之外的共同父目录作为 Workspace。")
+
+    pointer = workspace / ".pks-workspace.yaml"
+    if pointer.exists():
+        raise SystemExitWithCode(
+            EXIT_BLOCKED,
+            f"[阻断] Workspace 已存在定位文件：{pointer}；请先确认是否已经接入 PKS，"
+            "不要通过 attach 覆盖或替换现有实例。")
+    if state_file(workspace).exists():
+        raise SystemExitWithCode(
+            EXIT_BLOCKED,
+            f"[阻断] Workspace 存在初始化恢复状态：{state_file(workspace)}；"
+            "请先检查原 init 任务，不要与 attach 混用。")
+
+    instance_raw = getattr(args, "instance_path", None)
+    if instance_raw:
+        inst_input = Path(os.path.expandvars(str(instance_raw))).expanduser()
+        instance = (inst_input if inst_input.is_absolute() else workspace / inst_input).resolve()
+    else:
+        instance = (workspace / INSTANCE_NAME).resolve()
+    if same_path(instance, workspace):
+        raise SystemExitWithCode(EXIT_BLOCKED, "[阻断] PKS Instance 不能与 Workspace 相同。")
+    if is_within(workspace, instance) and not is_within(instance, workspace):
+        raise SystemExitWithCode(EXIT_BLOCKED, "[阻断] PKS Instance 不能是 Workspace 的祖先目录。")
+    if instance.exists():
+        raise SystemExitWithCode(
+            EXIT_BLOCKED, f"[阻断] PKS Instance 目标已存在，不覆盖已有目录：{instance}")
+    if is_within(instance, product_root):
+        raise SystemExitWithCode(EXIT_BLOCKED, "[阻断] PKS Instance 不能位于 PKS 产品仓库内部。")
+    instance_git = nearest_existing_git_root(instance)
+    if instance_git is not None:
+        raise SystemExitWithCode(
+            EXIT_BLOCKED,
+            f"[阻断] PKS Instance 位于现有 Git 仓库内部：{instance_git}；"
+            "请将实例放在所有源码 Git Root 之外。")
+
+    raw_specs = list(getattr(args, "repo", None) or [])
+    if not raw_specs:
+        raise SystemExitWithCode(
+            EXIT_USAGE,
+            "[参数错误] 至少提供一个本地仓库：--repo <ID>=<路径>（可重复）。")
+    seen_ids: set[str] = set()
+    seen_paths: list[Path] = []
+    repositories: list[RepositorySpec] = []
+    snapshots: list[tuple[str, Path, dict]] = []
+    for raw in raw_specs:
+        rid, sep, raw_path = str(raw).partition("=")
+        rid, raw_path = rid.strip(), raw_path.strip()
+        if not sep or not rid or not raw_path:
+            raise SystemExitWithCode(
+                EXIT_USAGE, f"[参数错误] 本地仓库格式必须为 ID=PATH：{raw}")
+        if not REPO_ID_RE.fullmatch(rid):
+            raise SystemExitWithCode(
+                EXIT_USAGE, f"[参数错误] Repository ID 必须是小写字母/数字/连字符 slug：{rid}")
+        if rid in seen_ids:
+            raise SystemExitWithCode(EXIT_USAGE, f"[参数错误] Repository ID 重复：{rid}")
+        seen_ids.add(rid)
+
+        raw_repo_path = Path(os.path.expandvars(raw_path)).expanduser()
+        repo_path = (raw_repo_path if raw_repo_path.is_absolute()
+                     else workspace / raw_repo_path).resolve()
+        if not repo_path.is_dir():
+            raise SystemExitWithCode(
+                EXIT_BLOCKED, f"[阻断] 本地仓库目录不存在：{rid}={repo_path}")
+        if same_path(repo_path, workspace) or not is_within(repo_path, workspace):
+            raise SystemExitWithCode(
+                EXIT_BLOCKED,
+                f"[阻断] 本地仓库必须是 Workspace 内部的独立子目录：{rid}={repo_path}；"
+                "若多个仓库分散存放，请先选择它们共同的非 Git 父目录作为 Workspace。")
+        root = git_root_of(repo_path)
+        if root is None or not same_path(Path(root), repo_path):
+            raise SystemExitWithCode(
+                EXIT_BLOCKED,
+                f"[阻断] 路径不是独立 Git Root：{rid}={repo_path}（检测到 Git Root：{root or '无'}）。"
+                "Monorepo 请关联仓库根目录，不要关联普通子目录。")
+        if is_within(repo_path, instance) or is_within(instance, repo_path):
+            raise SystemExitWithCode(
+                EXIT_BLOCKED, f"[阻断] 本地仓库与 PKS Instance 路径重叠：{rid}={repo_path}")
+        for previous in seen_paths:
+            if is_within(repo_path, previous) or is_within(previous, repo_path):
+                raise SystemExitWithCode(
+                    EXIT_BLOCKED, f"[阻断] 本地仓库目录彼此嵌套：{previous} / {repo_path}")
+        facts = _attach_git_snapshot(repo_path)
+        if not same_path(Path(facts["root"]), repo_path):
+            raise SystemExitWithCode(
+                EXIT_BLOCKED, f"[阻断] Git Root 与指定本地目录不一致：{rid}={repo_path}")
+        relative_path = repo_path.relative_to(workspace).as_posix()
+        repositories.append(RepositorySpec(
+            id=rid, clone_url=str(repo_path), target_name=relative_path))
+        snapshots.append((rid, repo_path, facts))
+        seen_paths.append(repo_path)
+
+    project_name = (getattr(args, "project_name", None) or workspace.name).strip()
+    if not project_name:
+        project_name = workspace.name or "project"
+    project_id = getattr(args, "project_id", None) or make_project_id(project_name)[0]
+    if not REPO_ID_RE.fullmatch(project_id):
+        raise SystemExitWithCode(
+            EXIT_USAGE,
+            f"[参数错误] Project ID 必须匹配小写字母/数字/连字符 slug：{project_id}")
+
+    plan = InitPlan(
+        project_name=project_name,
+        project_id=project_id,
+        workspace=str(workspace),
+        instance_name=INSTANCE_NAME,
+        repositories=repositories,
+        instance_path=str(instance),
+    )
+    return plan, snapshots
+
+
+def cmd_attach(args) -> int:
+    """在已有 Workspace 中原地关联本地 Git 仓库；不 Clone、不移动、不改业务仓库。"""
+    missing = check_product_files()
+    if missing:
+        _status("blocked", "产品仓库缺少必要文件：" + ", ".join(missing))
+        return EXIT_BLOCKED
+    if not git_executable():
+        err(git_missing_message())
+        return EXIT_BLOCKED
+
+    plan, snapshots = _resolve_attach_plan(args)
+    workspace = Path(plan.workspace).resolve()
+    instance = plan.instance_dir().resolve()
+    entry = getattr(args, "entry", "AGENTS.md")
+    if entry not in ("AGENTS.md", "CLAUDE.md", "pks-root", "none"):
+        raise SystemExitWithCode(EXIT_USAGE, "[参数错误] --entry 值无效。")
+
+    out(ui.section("已有项目接入计划（Brownfield Attach）", stream=sys.stdout))
+    out(f"  项目名称     ：{plan.project_name}")
+    out(f"  Project ID   ：{plan.project_id}")
+    out(f"  Workspace    ：{workspace}（已存在，保留原有内容）")
+    out(f"  PKS Instance ：{instance}（将独立创建）")
+    out("  本地源码仓库：")
+    for rid, repo_path, facts in snapshots:
+        branch = facts["branch"] or "（未检出分支）"
+        dirty = "有未提交变化（保留）" if facts["status"] else "工作区 clean"
+        out(f"    - {rid:<12} {repo_path}  branch={branch}  {dirty}")
+    out(f"  Agent 入口   ：{entry}（已有文件只检查、不覆盖）")
+    out("")
+    out("  将执行：创建独立 Project PKS Instance → 原地关联本地仓库 → B1 最小画像 → 实例检查")
+    out("  不执行：Git Clone / 源码移动 / 源码 Git init / 源码分支切换 / 源码文件写入")
+    out("")
+
+    if getattr(args, "dry_run", False):
+        _status("info", "dry-run", "仅完成本地路径与 Git 身份检查；未写入任何文件")
+        return EXIT_OK
+    if not getattr(args, "yes", False):
+        _status("warning", "尚未执行", "执行前请检查上方计划；确认后添加 --yes")
+        return EXIT_USAGE
+
+    ensure_runtime_imports()
+    before = {rid: facts for rid, _path, facts in snapshots}
+
+    _section("执行已有项目接入")
+    _status("running", "创建独立 Project PKS Instance（B0）")
+    b0_rc, b0_status = run_b0(plan, entry, verbose=bool(getattr(args, "verbose", False)))
+    if b0_rc != EXIT_OK:
+        _status("blocked" if b0_rc == EXIT_BLOCKED else "failed",
+                f"B0 未完成（{b0_status}）",
+                "已保留 B0 实际创建的文件；请按上方错误修复，不要删除源码仓库或实例现场")
+        return b0_rc
+
+    _status("running", "生成项目最小画像（B1）")
+    b1_rc = run_b1(plan, plan.project_name, verbose=bool(getattr(args, "verbose", False)))
+    if b1_rc != EXIT_OK:
+        _status("failed", f"B1 未完成（退出码 {b1_rc}）",
+                f"可检查并重跑：python scripts/b1_profile.py --instance \"{instance}\"")
+        return b1_rc
+
+    validate = subprocess.run(
+        [sys.executable, str(PRODUCT_ROOT / "scripts" / "validate_instance.py"),
+         "--instance", str(instance)],
+        capture_output=True, shell=False, encoding="utf-8", errors="replace")
+    check = subprocess.run(
+        [sys.executable, str(PRODUCT_ROOT / "scripts" / "pks_check.py"),
+         "all", "--instance", str(instance)],
+        capture_output=True, shell=False, encoding="utf-8", errors="replace")
+    check_text = sanitize_git_output((check.stdout or "") + (check.stderr or ""))
+    summary = next((line.strip() for line in check_text.splitlines()
+                    if line.startswith("SUMMARY:") or line.startswith("汇总：")), "")
+    if not summary:
+        summary = f"pks_check.py all 退出码 {check.returncode}（无汇总输出）"
+
+    verify_errors: list[str] = []
+    import yaml
+    from pks_paths import resolve_repo_path
+    try:
+        cfg = yaml.safe_load((instance / ".pks" / "config.yaml").read_text(encoding="utf-8")) or {}
+        profile = yaml.safe_load((instance / "project" / "PROFILE.yaml").read_text(encoding="utf-8")) or {}
+        configured = set((cfg.get("repositories") or {}).keys())
+        profiled = {item.get("id") for item in
+                    (profile.get("topology", {}).get("repositories") or [])
+                    if isinstance(item, dict)}
+        expected = {rid for rid, _path, _facts in snapshots}
+        if configured != expected:
+            verify_errors.append(f"Config 仓库集合不一致：{sorted(configured)} != {sorted(expected)}")
+        if profiled != expected:
+            verify_errors.append(f"Profile 仓库集合不一致：{sorted(profiled)} != {sorted(expected)}")
+        if profile.get("project", {}).get("id") != plan.project_id:
+            verify_errors.append("Profile Project ID 与接入计划不一致")
+        for rid, repo_path, _facts in snapshots:
+            entry_data = (cfg.get("repositories") or {}).get(rid) or {}
+            resolved = resolve_repo_path(instance, rid, entry_data, cfg)
+            root = git_root_of(resolved) if resolved.is_dir() else None
+            if not same_path(resolved, repo_path) or root is None or not same_path(Path(root), repo_path):
+                verify_errors.append(f"仓库路径 / Git Root 校验失败：{rid} -> {resolved}（Git Root={root}）")
+    except Exception as e:  # noqa: BLE001
+        verify_errors.append(f"Config / Profile 读取或路径校验异常：{e.__class__.__name__}: {e}")
+
+    pointer_path = workspace / ".pks-workspace.yaml"
+    try:
+        pointer = yaml.safe_load(pointer_path.read_text(encoding="utf-8")) or {}
+        if not same_path(Path(str(pointer.get("pks_instance_path") or "")), instance):
+            verify_errors.append("Workspace 指针未指向本次创建的 PKS Instance")
+    except Exception as e:  # noqa: BLE001
+        verify_errors.append(f"Workspace 指针校验失败：{e.__class__.__name__}: {e}")
+
+    unchanged = True
+    for rid, repo_path, facts in snapshots:
+        try:
+            after = _attach_git_snapshot(repo_path)
+            if after != facts:
+                unchanged = False
+                verify_errors.append(
+                    f"源码仓库状态在接入前后发生变化，请人工核对（不自动回滚）：{rid}")
+        except Exception as e:  # noqa: BLE001
+            unchanged = False
+            verify_errors.append(f"无法复核源码仓库状态：{rid}（{e.__class__.__name__}）")
+
+    out("")
+    out(ui.section("已有项目接入结果", stream=sys.stdout))
+    out(f"  B0：{'通过' if b0_rc == 0 else '失败'}")
+    out(f"  B1：{'通过' if b1_rc == 0 else '失败'}")
+    out(f"  实例校验：{'通过' if validate.returncode == 0 else '失败'}")
+    out(f"  完整检查：{'通过' if check.returncode == 0 else '失败'}；{summary}")
+    out(f"  源码仓库未改变：{'是' if unchanged else '否 / 需人工核对'}")
+    for issue in verify_errors:
+        _status("failed", issue)
+    if validate.returncode != 0 or check.returncode != 0 or verify_errors:
+        _status("failed", "已有项目接入未通过最终验收",
+                f"实例现场保留：{instance}；请先修复检查项，不要重新创建第二个实例")
+        return EXIT_ERROR
+
+    try:
+        boot = read_bootstrap_status(instance) or {}
+        overall = (boot.get("bootstrap", {}).get("overall_status") or "unknown")
+    except Exception:
+        overall = "unknown"
+    _status("done", "已有项目接入完成", f"初始化状态：{overall}")
+    if entry == "AGENTS.md" and (workspace / "AGENTS.md").exists():
+        current = (workspace / "AGENTS.md").read_text(encoding="utf-8", errors="replace")
+        if ".pks-workspace.yaml" not in current and "project-pks" not in current:
+            _status("warning", "Workspace 已有 AGENTS.md，PKS 未覆盖原文件",
+                    "请按提示人工合并 PKS 定位引用后，Agent 才能从 Workspace 根自动发现实例")
+    out("  后续：在 Workspace 中打开 Agent，直接描述第一个真实开发任务。")
+    return EXIT_OK
+
+
 # ---------------------------------------------------------------- doctor
 
 def cmd_doctor(args) -> int:
