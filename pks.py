@@ -623,8 +623,10 @@ def precheck_paths(plan: InitPlan) -> list[str]:
     return errors
 
 
-def workspace_quick_check(ws: Path, *, require_parent: bool = False) -> list[str]:
-    """向导中 Workspace 输入后的即时只读安全检查；不接管现有目录。"""
+def workspace_quick_check(
+    ws: Path, *, require_parent: bool = False, allow_existing_contents: bool = False
+) -> list[str]:
+    """向导中 Workspace 输入后的即时只读安全检查；不接管受保护的 PKS 状态。"""
     errors: list[str] = []
     ws_abs = ws.resolve() if ws.exists() else Path(ws.absolute())
     if ws_abs == ws_abs.anchor or ws_abs == Path(ws_abs.anchor):
@@ -633,8 +635,8 @@ def workspace_quick_check(ws: Path, *, require_parent: bool = False) -> list[str
         return ["Workspace 不能是用户主目录本身"]
     if ws.exists() and not ws.is_dir():
         errors.append("Workspace 路径已存在但不是目录")
-    if require_parent and not ws.parent.exists():
-        errors.append(f"Workspace 的父目录不存在：{ws.parent}")
+    if require_parent and (not ws.parent.exists() or not ws.parent.is_dir()):
+        errors.append(f"Workspace 的父目录不存在或不是目录：{ws.parent}")
     git_root = nearest_existing_git_root(ws)
     prod_root = product_git_root()
     if git_root is not None:
@@ -643,11 +645,13 @@ def workspace_quick_check(ws: Path, *, require_parent: bool = False) -> list[str
         else:
             errors.append("该目录位于现有 Git 仓库内部，不得嵌套在任何源码 Git Root 内")
     if ws.exists() and ws.is_dir():
-        children = [p.name for p in ws.iterdir()]
-        if children:
-            if state_file(ws).exists():
-                errors.append("检测到本工具的初始化状态，请使用 --resume 恢复或确认后手动删除 .pks-init")
-            else:
+        if (ws / ".pks-workspace.yaml").exists():
+            errors.append("该目录已存在 .pks-workspace.yaml，可能已经接入 PKS；请先检查现有实例")
+        if state_file(ws).exists():
+            errors.append("检测到本工具的初始化状态，请使用 --resume 恢复或先检查原初始化任务")
+        if not allow_existing_contents:
+            children = [p.name for p in ws.iterdir()]
+            if children:
                 errors.append(
                     f"该目录已存在且包含其他内容（{len(children)} 项，如 "
                     f"{', '.join(sorted(children)[:3])}）；PKS 不会自动接管或覆盖非空工作区")
@@ -2362,7 +2366,10 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
                      if ws_raw else ws_default.absolute())
 
     while True:
-        ws_errors = workspace_quick_check(chosen_ws, require_parent=args.local_mode)
+        ws_errors = workspace_quick_check(
+            chosen_ws, require_parent=args.local_mode,
+            allow_existing_contents=args.local_mode
+        )
         if not ws_errors:
             break
         out("")
@@ -2586,7 +2593,9 @@ def edit_project_settings_interactive(args, plan: InitPlan, *, local_mode: bool)
     raw = ask_input(f"Workspace 路径 [回车保持：{plan.workspace}]：").strip()
     while raw:
         candidate = Path(os.path.expandvars(raw)).expanduser().absolute()
-        errors = workspace_quick_check(candidate, require_parent=local_mode)
+        errors = workspace_quick_check(
+            candidate, require_parent=local_mode, allow_existing_contents=local_mode
+        )
         if not errors:
             args.workspace = str(candidate)
             break
