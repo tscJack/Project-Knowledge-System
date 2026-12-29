@@ -654,6 +654,8 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
             quick_risks.add("跨端 / 跨组件")
         if scope_status != "resolved":
             quick_risks.add("目标范围未完全解析")
+        if primary is None and not doc_only:
+            quick_risks.add("目标角色未确定")
         if quick_risks:
             recheck.append(
                 "初判 quick-change，但检测到 " + "、".join(sorted(quick_risks))
