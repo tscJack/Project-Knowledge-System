@@ -419,7 +419,9 @@ class TestWizardHTTPAndName(unittest.TestCase):
         ])
         with mock.patch.object(pks, "ask_input",
                                side_effect=lambda *a, **k: next(inputs)), \
-             mock.patch.object(pks, "ask_confirm", side_effect=[True]):
+             mock.patch.object(pks, "ask_confirm", side_effect=[True]), \
+             mock.patch.object(pks, "workspace_quick_check", return_value=[]), \
+             mock.patch.object(pks, "instance_quick_check", return_value=[]):
             plan, entry = pks.build_init_plan(self._args(), interactive=True)
         self.assertEqual(plan.repositories[0].clone_url,
                          "http://192.168.1.100/group/repo.git")
@@ -437,7 +439,9 @@ class TestWizardHTTPAndName(unittest.TestCase):
         ])
         with mock.patch.object(pks, "ask_input",
                                side_effect=lambda *a, **k: next(inputs)), \
-             mock.patch.object(pks, "ask_confirm", side_effect=[False]):
+             mock.patch.object(pks, "ask_confirm", side_effect=[False]), \
+             mock.patch.object(pks, "workspace_quick_check", return_value=[]), \
+             mock.patch.object(pks, "instance_quick_check", return_value=[]):
             plan, _ = pks.build_init_plan(self._args(), interactive=True)
         self.assertEqual(plan.repositories[0].clone_url,
                          "https://github.com/company/api.git")
@@ -454,7 +458,9 @@ class TestWizardHTTPAndName(unittest.TestCase):
             "", "", "",
         ])
         with mock.patch.object(pks, "ask_input",
-                               side_effect=lambda *a, **k: next(inputs)):
+                               side_effect=lambda *a, **k: next(inputs)), \
+                mock.patch.object(pks, "workspace_quick_check", return_value=[]), \
+                mock.patch.object(pks, "instance_quick_check", return_value=[]):
             plan, _ = pks.build_init_plan(self._args(), interactive=True)
         self.assertEqual(plan.project_name, "智慧业务系统")
         # 中文名称 → 稳定哈希 ID；Workspace 是自动路径，而非把中文名称当作路径

@@ -623,17 +623,20 @@ def precheck_paths(plan: InitPlan) -> list[str]:
     return errors
 
 
-def workspace_quick_check(ws: Path) -> list[str]:
-    """向导中 Workspace 输入后的即时只读安全检查（复用 precheck_paths 规则）。
-
-    不写任何文件；返回中文错误列表（空 = 可用）。
-    """
+def workspace_quick_check(
+    ws: Path, *, require_parent: bool = False, allow_existing_contents: bool = False
+) -> list[str]:
+    """向导中 Workspace 输入后的即时只读安全检查；不接管受保护的 PKS 状态。"""
     errors: list[str] = []
     ws_abs = ws.resolve() if ws.exists() else Path(ws.absolute())
     if ws_abs == ws_abs.anchor or ws_abs == Path(ws_abs.anchor):
         return ["Workspace 不能是磁盘根目录"]
     if ws_abs == Path.home().resolve():
         return ["Workspace 不能是用户主目录本身"]
+    if ws.exists() and not ws.is_dir():
+        errors.append("Workspace 路径已存在但不是目录")
+    if require_parent and (not ws.parent.exists() or not ws.parent.is_dir()):
+        errors.append(f"Workspace 的父目录不存在或不是目录：{ws.parent}")
     git_root = nearest_existing_git_root(ws)
     prod_root = product_git_root()
     if git_root is not None:
@@ -641,20 +644,30 @@ def workspace_quick_check(ws: Path) -> list[str]:
             errors.append("该目录位于 PKS 产品仓库内部，必须在产品仓库之外独立存放")
         else:
             errors.append("该目录位于现有 Git 仓库内部，不得嵌套在任何源码 Git Root 内")
-    if ws.exists():
-        children = [p.name for p in ws.iterdir()]
-        if children:
-            if state_file(ws).exists():
-                errors.append("检测到本工具的初始化状态，请使用 --resume 恢复或确认后手动删除 .pks-init")
-            else:
+    if ws.exists() and ws.is_dir():
+        if (ws / ".pks-workspace.yaml").exists():
+            errors.append("该目录已存在 .pks-workspace.yaml，可能已经接入 PKS；请先检查现有实例")
+        if state_file(ws).exists():
+            errors.append("检测到本工具的初始化状态，请使用 --resume 恢复或先检查原初始化任务")
+        if not allow_existing_contents:
+            children = [p.name for p in ws.iterdir()]
+            if children:
                 errors.append(
                     f"该目录已存在且包含其他内容（{len(children)} 项，如 "
                     f"{', '.join(sorted(children)[:3])}）；PKS 不会自动接管或覆盖非空工作区")
     return errors
 
 
+def interactive_instance_path(raw: str, workspace: Path, *, local_mode: bool) -> Path:
+    """统一交互式 Instance 相对路径基准：本地接入相对 Workspace，远端模式相对当前目录。"""
+    candidate = Path(os.path.expandvars(str(raw))).expanduser()
+    if not candidate.is_absolute() and local_mode:
+        candidate = workspace / candidate
+    return candidate.absolute()
+
+
 def instance_quick_check(ws: Path, inst: Path) -> list[str]:
-    """向导中 PKS 实例目录输入后的即时只读校验（复用 precheck_paths 规则）。"""
+    """向导中 PKS 实例目录输入后的即时只读校验；与最终路径安全边界保持一致。"""
     errors: list[str] = []
     ws_abs = ws.resolve() if ws.exists() else Path(ws.absolute())
     inst_abs = inst.resolve() if inst.exists() else Path(inst.absolute())
@@ -663,7 +676,14 @@ def instance_quick_check(ws: Path, inst: Path) -> list[str]:
     if is_within(ws_abs, inst_abs) and not is_within(inst_abs, ws_abs):
         errors.append("PKS 实例目录不能是工作区的祖先目录")
     if inst.exists():
-        errors.append("该实例目录已存在，PKS 不会覆盖已有实例")
+        errors.append("PKS 实例目录目标已存在，不覆盖已有目录")
+    inst_git_root = nearest_existing_git_root(inst)
+    prod_root = product_git_root()
+    if inst_git_root is not None:
+        if prod_root and is_within(inst_git_root, Path(prod_root)):
+            errors.append("PKS 实例目录位于 PKS 产品仓库内部")
+        elif not (is_within(inst_abs, ws_abs) and same_path(inst_git_root, ws_abs)):
+            errors.append("PKS 实例目录位于现有 Git 仓库内部，不得嵌套在源码 Git Root 内")
     return errors
 
 
@@ -2335,11 +2355,14 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
                 break
             _status("warning", "请输入 1 或 2")
 
-    # 2) 工作区路径：回车接受当前终端目录；输入自定义路径后立即做路径安全检查
-    if not args.workspace:
+    # 2) Workspace：默认路径也必须通过与显式输入相同的安全检查。
+    ws_default = (local_init_workspace_default() if args.local_mode
+                  else Path(wizard_default_paths(args)[0]))
+    workspace_was_default = False
+    if args.workspace:
+        chosen_ws = Path(os.path.expandvars(str(args.workspace))).expanduser().absolute()
+    else:
         out("")
-        ws_default = (local_init_workspace_default() if args.local_mode
-                      else wizard_default_paths(args)[0])
         ws_description = ("PKS 独立工作区；必须位于所有源码 Git Root 之外。"
                           if args.local_mode else "用于存放新 Clone 的项目代码仓库。")
         ws_prompt = ("请输入 PKS 工作区路径 [回车使用建议路径]："
@@ -2348,67 +2371,59 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
                            default=str(ws_default), mark="有默认值",
                            stream=sys.stdout))
         ws_raw = ask_input(ws_prompt).strip()
-        if ws_raw:
-            args.workspace = ws_raw
-        elif args.local_mode:
-            args.workspace = str(ws_default)
-        if not args.local_mode:
-            # 远端 Clone 模式仍沿用原有空 Workspace 安全规则。
-            chosen_ws = Path(os.path.expandvars(str(args.workspace))).expanduser() \
-                if args.workspace else init_cwd()
-            ws_errors = workspace_quick_check(chosen_ws)
-            user_typed_ws = bool(ws_raw)
-            while ws_errors and user_typed_ws:
-                out("")
-                out(ui.format_status("warning", "路径不可用", sys.stdout))
-                for e in ws_errors:
-                    out(f"  {e}")
-                out("PKS 不会自动接管或覆盖非空工作区；请重新选择一个安全的工作区路径。")
-                ws_raw2 = ask_input("请输入其他工作区路径 [回车取消]：").strip()
-                if not ws_raw2:
-                    raise SystemExitWithCode(EXIT_USAGE, "[取消] 工作区路径未通过安全检查。")
-                args.workspace = ws_raw2
-                chosen_ws = Path(os.path.expandvars(str(ws_raw2))).expanduser()
-                ws_errors = workspace_quick_check(chosen_ws)
-            if ws_errors and not user_typed_ws:
-                out("")
-                out(ui.format_status("warning", "当前终端目录安全检查提示", sys.stdout))
-                for e in ws_errors:
-                    out(f"  {e}")
-                out("按回车选择该目录可能无法通过最终检查；如需继续请输入另一个安全路径。")
+        workspace_was_default = not bool(ws_raw)
+        chosen_ws = (Path(os.path.expandvars(ws_raw)).expanduser().absolute()
+                     if ws_raw else ws_default.absolute())
 
-    # 3) PKS 实例目录：默认 <最终工作区>/project-pks；输入后立即校验
-    if not getattr(args, "instance_path", None):
+    while True:
+        ws_errors = workspace_quick_check(
+            chosen_ws, require_parent=args.local_mode,
+            allow_existing_contents=args.local_mode
+        )
+        if not ws_errors:
+            break
         out("")
-        ws_default, inst_default = wizard_default_paths(args)
+        out(ui.format_status("warning", "Workspace 路径不可用", sys.stdout))
+        for e in ws_errors:
+            out(f"  {e}")
+        out("PKS 不会自动接管或覆盖非空工作区；请提供其他安全路径。")
+        ws_raw = ask_input("请输入其他 Workspace 路径 [回车取消]：").strip()
+        if not ws_raw:
+            raise SystemExitWithCode(EXIT_USAGE, "[取消] Workspace 路径未通过安全检查。")
+        workspace_was_default = False
+        chosen_ws = Path(os.path.expandvars(ws_raw)).expanduser().absolute()
+    args.workspace = str(chosen_ws)
+    args._workspace_was_default = workspace_was_default
+
+    # 3) PKS Instance：默认路径同样必须通过完整的只读安全检查。
+    _, inst_default = wizard_default_paths(args)
+    if getattr(args, "instance_path", None):
+        chosen_inst = interactive_instance_path(
+            str(args.instance_path), Path(args.workspace), local_mode=args.local_mode
+        )
+    else:
+        out("")
         out(ui.field_block("PKS 实例目录", "用于保存当前项目的 PKS 数据与项目知识。",
                            default=inst_default, mark="有默认值", stream=sys.stdout))
         inst_raw = ask_input("请输入 PKS 实例目录 [回车使用默认路径]：").strip()
-        if inst_raw:
-            args.instance_path = inst_raw
-        # 立即校验：Instance 不得与最终 Workspace 相等 / 落入非法嵌套
-        final_ws = Path(os.path.expandvars(str(args.workspace))).expanduser() \
-            if args.workspace else init_cwd()
-        final_ws = Path(os.path.abspath(str(final_ws)))
-        chosen_inst = Path(os.path.expandvars(str(args.instance_path))).expanduser() \
-            if getattr(args, "instance_path", None) else Path(final_ws) / INSTANCE_NAME
-        chosen_inst = Path(os.path.abspath(str(chosen_inst)))
-        while True:
-            inst_errors = instance_quick_check(final_ws, chosen_inst)
-            if not inst_errors:
-                break
-            out("")
-            out(ui.format_status("warning", "路径冲突", sys.stdout))
-            for e in inst_errors:
-                out(f"  {e}")
-            out(f"  默认建议：{final_ws / INSTANCE_NAME}")
-            inst_raw2 = ask_input("请重新输入 PKS 实例目录 [回车使用默认路径]：").strip()
-            if not inst_raw2:
-                args.instance_path = str(final_ws / INSTANCE_NAME)
-                chosen_inst = Path(final_ws) / INSTANCE_NAME
-                break
-            args.instance_path = inst_raw2
-            chosen_inst = Path(os.path.abspath(str(Path(os.path.expandvars(inst_raw2)).expanduser())))
+        chosen_inst = (interactive_instance_path(
+            inst_raw, Path(args.workspace), local_mode=args.local_mode
+        ) if inst_raw else Path(inst_default).absolute())
+
+    while True:
+        inst_errors = instance_quick_check(Path(args.workspace), chosen_inst)
+        if not inst_errors:
+            break
+        out("")
+        out(ui.format_status("warning", "PKS Instance 路径不可用", sys.stdout))
+        for e in inst_errors:
+            out(f"  {e}")
+        out(f"  默认建议：{Path(args.workspace) / INSTANCE_NAME}")
+        inst_raw = ask_input("请输入其他 PKS Instance 路径 [回车取消]：").strip()
+        if not inst_raw:
+            raise SystemExitWithCode(EXIT_USAGE, "[取消] PKS Instance 路径未通过安全检查。")
+        chosen_inst = Path(os.path.expandvars(inst_raw)).expanduser().absolute()
+    args.instance_path = str(chosen_inst)
 
     # 4) 按已选来源收集仓库：本地路径 / 远端 Git URL，互斥。
     _step(2)
@@ -2422,7 +2437,7 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
             out("[后端仓库]")
             out(ui.field_block("Git 地址", "后端仓库地址（HTTPS / SSH / 内网 HTTP）。",
                                stream=sys.stdout))
-            args.backend = ask_url("请输入 Git 地址 [回车跳过]：")
+            args.backend = ask_url("请输入 Git 地址 [回车跳过]：", repo_id="backend", args=args)
             if args.backend:
                 args.backend_branch = ask_branch(
                     "代码分支 [回车使用远端默认分支]：", rid="backend")
@@ -2431,7 +2446,7 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
             out("[前端仓库]")
             out(ui.field_block("Git 地址", "前端仓库地址（HTTPS / SSH / 内网 HTTP）。",
                                stream=sys.stdout))
-            args.frontend = ask_url("请输入 Git 地址 [回车跳过]：")
+            args.frontend = ask_url("请输入 Git 地址 [回车跳过]：", repo_id="frontend", args=args)
             if args.frontend:
                 args.frontend_branch = ask_branch(
                     "代码分支 [回车使用远端默认分支]：", rid="frontend")
@@ -2441,7 +2456,7 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
             out(ui.field_block("Git 地址", "前后端均为空时必填。",
                                required=True, stream=sys.stdout))
             while True:
-                v = ask_url("请输入 Git 地址：")
+                v = ask_url("请输入 Git 地址：", repo_id="app", args=args)
                 if v:
                     args.app = v
                     break
@@ -2459,34 +2474,72 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
             if not raw:
                 break
             rid, sep, url = raw.partition("=")
-            if not sep or not rid.strip() or not url.strip():
-                _status("warning", "格式错误：需要 id=url 形式")
+            rid, url = rid.strip(), url.strip()
+            if not sep or not rid or not url:
+                _status("warning", "格式错误：需要 id=url 形式", "示例：docs=https://git.example.com/org/docs.git")
                 continue
-            ok, msg, _ = validate_git_url(url.strip())
+            if not REPO_ID_RE.fullmatch(rid):
+                _status("warning", f"仓库 ID 不符合命名规则：{rid}",
+                        "只能使用小写字母、数字和连字符，例如 docs、api-service。")
+                continue
+            ok, msg, clean, _info = validate_git_url_detailed(url)
             if not ok:
                 _status("warning", f"URL 无效：{msg}")
                 continue
-            if not REPO_ID_RE.match(rid.strip()):
-                _status("warning", "仓库 ID 必须是小写字母 / 数字 / 连字符 slug")
+            conflict = remote_repository_conflict(rid, clean, args)
+            if conflict:
+                _status("warning", conflict, "请修正当前输入；无需重新填写已通过校验的仓库。")
                 continue
-            br = ask_branch("代码分支 [回车使用远端默认分支]：", rid=rid.strip())
-            args.repo.append(f"{rid.strip()}={url.strip()}")
+            br = ask_branch("代码分支 [回车使用远端默认分支]：", rid=rid)
+            args.repo.append(f"{rid}={clean}")
             if br:
-                args.repo_branch.append(f"{rid.strip()}={br}")
+                args.repo_branch.append(f"{rid}={br}")
 
     # 项目标识（Project ID）：默认推导依赖仓库名，故保留在仓库配置之后询问；
     # 仅优化中文标题与说明，不改变输入顺序与生成逻辑。
+    if getattr(args, "project_id", None) and not REPO_ID_RE.fullmatch(str(args.project_id)):
+        _status("warning", f"Project ID 不符合命名规则：{args.project_id}",
+                "只能使用小写字母、数字和连字符；请输入合法值或留空自动生成。")
+        args.project_id = None
     if not getattr(args, "project_id", None):
         out("")
         out(ui.field_block("项目标识", "用于唯一识别当前项目；留空时由 PKS 自动生成。",
                            auto="技术字段名：Project ID。", stream=sys.stdout))
-        id_raw = ask_input("请输入项目标识 [回车自动生成]：").strip()
-        if id_raw:
+        while True:
+            id_raw = ask_input("请输入项目标识 [回车自动生成]：").strip()
+            if not id_raw:
+                break
+            if not REPO_ID_RE.fullmatch(id_raw):
+                _status("warning", f"Project ID 不符合命名规则：{id_raw}",
+                        "只能使用小写字母、数字和连字符，例如 my-project。")
+                continue
             args.project_id = id_raw
+            break
 
 
-def ask_url(prompt: str) -> str:
-    """向导收集 Git URL：语法无效时按分类重问；HTTP 需用户确认传输未加密风险。"""
+def remote_repository_conflict(rid: str, clean_url: str, args) -> str:
+    """在录入当前仓库时检查 ID / Git URL 是否与已登记仓库重复。"""
+    existing: list[tuple[str, str]] = []
+    for key, fixed_id in (("backend", "backend"), ("frontend", "frontend"), ("app", "app")):
+        value = getattr(args, key, None)
+        if value:
+            existing.append((fixed_id, str(value)))
+    for item in getattr(args, "repo", None) or []:
+        existing_id, sep, existing_url = str(item).partition("=")
+        if sep and existing_id.strip() and existing_url.strip():
+            existing.append((existing_id.strip(), existing_url.strip()))
+    clean_identity = sanitize_url(clean_url)
+    for existing_id, existing_url in existing:
+        if existing_id == rid:
+            return f"Repository ID 重复：{rid}"
+        ok, _msg, existing_clean = validate_git_url(existing_url)
+        if ok and sanitize_url(existing_clean) == clean_identity:
+            return f"该 Git URL 已登记为 {existing_id}，不能重复添加（当前 ID：{rid}）"
+    return ""
+
+
+def ask_url(prompt: str, *, repo_id: str = "", args=None) -> str:
+    """向导收集 Git URL：语法、重复身份与 HTTP 风险均在当前输入框内处理。"""
     while True:
         raw = ask_input(prompt).strip()
         if not raw:
@@ -2495,6 +2548,11 @@ def ask_url(prompt: str) -> str:
         if not ok:
             _status("warning", f"URL 无效：{msg}")
             continue
+        if repo_id and args is not None:
+            conflict = remote_repository_conflict(repo_id, clean, args)
+            if conflict:
+                _status("warning", conflict, "请重新输入当前仓库地址。")
+                continue
         if info.get("insecure_http"):
             _status("warning", "检测到 HTTP Git 地址",
                     "该地址可以用于内网 Git 服务，但传输未加密；建议优先使用 SSH 或 HTTPS")
@@ -2502,6 +2560,122 @@ def ask_url(prompt: str) -> str:
                 continue
         return clean
 
+
+
+def ask_plan_review_action() -> str:
+    """初始化计划确认菜单：先确认，再开始执行；编辑不会触发任何写入。"""
+    while True:
+        choice = ask_input(
+            "请选择 [1=确认并开始初始化 / 2=修改项目配置 / 3=修改仓库配置 / 0=取消]："
+        ).strip().lower()
+        if choice in ("1", "y", "yes", "是"):
+            return "confirm"
+        if choice == "2":
+            return "edit_project"
+        if choice == "3":
+            return "edit_repositories"
+        if choice in ("", "0", "n", "no", "取消"):
+            return "cancel"
+        _status("warning", "选项无效", "请输入 1、2、3 或 0。")
+
+
+def pin_plan_values(args, plan: InitPlan) -> None:
+    """编辑后重新生成计划时，保留当前计划中已经推导出的稳定值。"""
+    args.project_name = plan.project_name
+    args.project_id = plan.project_id
+    args.workspace = str(Path(plan.workspace).resolve())
+    args.instance_path = str(plan.instance_dir().resolve())
+
+
+def edit_project_settings_interactive(args, plan: InitPlan, *, local_mode: bool) -> None:
+    """在计划确认阶段编辑项目名称、Project ID、Workspace 与 Instance 路径。"""
+    pin_plan_values(args, plan)
+
+    raw = ask_input(f"项目名称 [回车保持：{plan.project_name}]：").strip()
+    if raw:
+        args.project_name = raw
+
+    while True:
+        raw = ask_input(f"Project ID [回车保持：{plan.project_id}]：").strip()
+        if not raw:
+            break
+        if REPO_ID_RE.fullmatch(raw):
+            args.project_id = raw
+            break
+        _status("warning", f"Project ID 不符合命名规则：{raw}",
+                "只能使用小写字母、数字和连字符，例如 my-project。")
+
+    raw = ask_input(f"Workspace 路径 [回车保持：{plan.workspace}]：").strip()
+    while raw:
+        candidate = Path(os.path.expandvars(raw)).expanduser().absolute()
+        errors = workspace_quick_check(
+            candidate, require_parent=local_mode, allow_existing_contents=local_mode
+        )
+        if not errors:
+            args.workspace = str(candidate)
+            break
+        _status("warning", "Workspace 路径不可用")
+        for error in errors:
+            out(f"  {error}")
+        raw = ask_input("请重新输入 Workspace 路径 [回车保持原值]：").strip()
+
+    original_workspace = Path(plan.workspace).resolve()
+    current_instance = Path(plan.instance_dir()).resolve()
+    instance_was_default = same_path(
+        current_instance, original_workspace / INSTANCE_NAME
+    )
+    workspace_changed = not same_path(Path(args.workspace), original_workspace)
+    suggested_instance = (Path(args.workspace) / INSTANCE_NAME
+                          if workspace_changed and instance_was_default
+                          else current_instance)
+    raw = ask_input(f"PKS Instance 路径 [回车使用建议值：{suggested_instance}]：").strip()
+    candidate = (interactive_instance_path(
+        raw, Path(args.workspace), local_mode=local_mode
+    ) if raw else suggested_instance)
+    while True:
+        errors = instance_quick_check(Path(args.workspace), candidate)
+        if not errors:
+            args.instance_path = str(candidate)
+            break
+        _status("warning", "PKS Instance 路径不可用")
+        for error in errors:
+            out(f"  {error}")
+        raw = ask_input("请重新输入 PKS Instance 路径 [回车恢复原 Workspace 与 Instance 路径]：").strip()
+        if not raw:
+            # 原计划在进入编辑前已通过完整预检；恢复原路径是安全且可预期的退出方式。
+            args.workspace = str(original_workspace)
+            args.instance_path = str(current_instance)
+            candidate = current_instance
+            break
+        candidate = interactive_instance_path(
+            raw, Path(args.workspace), local_mode=local_mode
+        )
+
+
+def edit_remote_repositories_interactive(args, plan: InitPlan) -> None:
+    """重新录入当前远端模式的仓库；项目与路径设置保持不变。"""
+    pin_plan_values(args, plan)
+    args.backend = None
+    args.frontend = None
+    args.app = None
+    args.backend_branch = None
+    args.frontend_branch = None
+    args.app_branch = None
+    args.repo = []
+    args.repo_branch = []
+    args.local_repo = []
+    args.local_mode = False
+    wizard_collect(args, prompt_source_mode=False)
+
+
+def edit_local_repositories_interactive(args, plan: InitPlan) -> None:
+    """重新录入当前本地接入模式的仓库；项目与路径设置保持不变。"""
+    pin_plan_values(args, plan)
+    args.local_repo = []
+    args.local_mode = True
+    _step(2)
+    _section("代码仓库配置")
+    collect_local_repository_specs_interactive(args)
 
 def build_init_plan(args, interactive: bool) -> tuple[InitPlan, str]:
     """构建唯一 InitPlan（设计 §5.1 / §7）。返回 (plan, entry)。"""
@@ -2513,7 +2687,9 @@ def build_init_plan(args, interactive: bool) -> tuple[InitPlan, str]:
         raise SystemExitWithCode(
             EXIT_USAGE, "[参数错误] 至少提供一个仓库（--backend/--frontend/--app/--repo）。")
 
-    explicit_ws = args.workspace
+    workspace_value = getattr(args, "workspace", None)
+    workspace_was_default = bool(getattr(args, "_workspace_was_default", False))
+    explicit_ws = None if workspace_was_default else workspace_value
     explicit_id = getattr(args, "project_id", None)
     explicit_name = getattr(args, "project_name", None)
 
@@ -2540,8 +2716,11 @@ def build_init_plan(args, interactive: bool) -> tuple[InitPlan, str]:
     if explicit_ws:
         ws = Path(os.path.expandvars(str(explicit_ws))).expanduser()
         ws_abs = str(Path(os.path.abspath(str(ws))))
+    elif workspace_value:
+        # 用户接受了安全默认目录：实际路径用于执行，但不改变 Project ID 的仓库名推导规则。
+        ws_abs = str(Path(os.path.expandvars(str(workspace_value))).expanduser().absolute())
     else:
-        # 新规则：默认 Workspace = 本次初始化启动时的当前终端目录（非 Home/Projects）
+        # 非向导调用的默认 Workspace = 本次初始化启动时的当前终端目录。
         ws_abs = str(init_cwd().absolute())
 
     project_name = explicit_name or seed_source
@@ -3023,28 +3202,39 @@ def cmd_init(args) -> int:
             return EXIT_USAGE
         return _run_local_repository_init(args, interactive, deps_missing)
 
-    plan, entry = build_init_plan(args, interactive=False)
-    entry_status = decide_agent_entry(Path(plan.workspace))[1]
+    # ---- 计划预检、展示与确认；允许在任何写入前返回修改 ----
+    while True:
+        plan, entry = build_init_plan(args, interactive=False)
+        entry_status = decide_agent_entry(Path(plan.workspace))[1]
+        errors = precheck_paths(plan)
+        if errors:
+            for e in errors:
+                _status("blocked", "本地路径预检未通过", e)
+            return EXIT_BLOCKED
 
-    # ---- Phase 1：本地预检（无网络、无写入）----
-    errors = precheck_paths(plan)
-    if errors:
-        for e in errors:
-            _status("blocked", "本地路径预检未通过", e)
-        return EXIT_BLOCKED
+        out(render_plan(plan, entry, entry_status, deps_missing, resume=False))
+        out("")
+        if args.dry_run:
+            _status("info", "dry-run",
+                    "仅完成本地输入与路径计划检查；未访问网络、未创建 .venv、"
+                    "未安装依赖、未写入任何文件")
+            return EXIT_OK
 
-    # ---- Phase 2：计划展示与确认（网络 / 写入之前）----
-    out(render_plan(plan, entry, entry_status, deps_missing, resume=False))
-    out("")
-    if args.dry_run:
-        _status("info", "dry-run",
-                "仅完成本地输入与路径计划检查；未访问网络、未创建 .venv、"
-                "未安装依赖、未写入任何文件")
-        return EXIT_OK
-    if interactive and not args.yes and os.environ.get(CONFIRMED_MARK) != "1":
-        if not ask_confirm("确认开始初始化？[y/N]："):
+        needs_review = (interactive and not args.yes
+                        and os.environ.get(CONFIRMED_MARK) != "1")
+        if not needs_review:
+            break
+        action = ask_plan_review_action()
+        if action == "confirm":
+            break
+        if action == "cancel":
             out("已取消；本次未执行任何安装、网络访问、Clone 或写入。")
             return EXIT_USAGE
+        if action == "edit_project":
+            edit_project_settings_interactive(args, plan, local_mode=False)
+            continue
+        edit_remote_repositories_interactive(args, plan)
+
     if os.environ.get(CONFIRMED_MARK) == "1":
         _status("info", "本次计划已在上次确认中授权（依赖安装后自动继续）")
 
@@ -3250,43 +3440,52 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
         err(git_missing_message())
         return EXIT_BLOCKED
 
-    plan, snapshots = _resolve_attach_plan(args)
-    workspace = Path(plan.workspace).resolve()
-    instance = plan.instance_dir().resolve()
     entry = getattr(args, "entry", "AGENTS.md")
     if entry not in ("AGENTS.md", "CLAUDE.md", "pks-root", "none"):
         raise SystemExitWithCode(EXIT_USAGE, "[参数错误] --entry 值无效。")
 
-    if interactive:
-        # 与远端初始化共用三阶段导航；本地接入计划属于第 3 阶段。
-        _step(3)
-    out(ui.section("已有项目接入计划（Brownfield Attach）", stream=sys.stdout))
-    out(f"  项目名称     ：{plan.project_name}")
-    out(f"  Project ID   ：{plan.project_id}")
-    out(f"  Workspace    ：{workspace}（仅新增 PKS 文件；其他内容不覆盖）")
-    out(f"  PKS Instance ：{instance}（将独立创建）")
-    out("  本地源码仓库：")
-    for rid, repo_path, facts in snapshots:
-        branch = facts["branch"] or "（未检出分支）"
-        dirty = "有未提交变化（保留）" if facts["status"] else "工作区 clean"
-        out(f"    - {rid:<12} {repo_path}  branch={branch}  {dirty}")
-    out(f"  Agent 入口   ：{entry}（已有文件只检查、不覆盖）")
-    out("")
-    out("  将执行：创建独立 Project PKS Instance → 原地关联本地仓库 → B1 最小画像 → 实例检查")
-    out("  不执行：Git Clone / 源码移动 / 源码 Git init / 源码分支切换 / 源码文件写入")
-    out("")
+    while True:
+        plan, snapshots = _resolve_attach_plan(args)
+        workspace = Path(plan.workspace).resolve()
+        instance = plan.instance_dir().resolve()
 
-    if getattr(args, "dry_run", False):
-        _status("info", "dry-run", "仅完成本地路径与 Git 身份检查；未写入任何文件")
-        return EXIT_OK
-    if interactive and not getattr(args, "yes", False) \
-            and os.environ.get(CONFIRMED_MARK) != "1":
-        if not ask_confirm("确认开始初始化？[y/N]："):
-            out("已取消；本次未执行任何写入。")
+        if interactive:
+            _step(3)
+        out(ui.section("已有项目接入计划（Brownfield Attach）", stream=sys.stdout))
+        out(f"  项目名称     ：{plan.project_name}")
+        out(f"  Project ID   ：{plan.project_id}")
+        out(f"  Workspace    ：{workspace}（仅新增 PKS 文件；其他内容不覆盖）")
+        out(f"  PKS Instance ：{instance}（将独立创建）")
+        out("  本地源码仓库：")
+        for rid, repo_path, facts in snapshots:
+            branch = facts["branch"] or "（未检出分支）"
+            dirty = "有未提交变化（保留）" if facts["status"] else "工作区 clean"
+            out(f"    - {rid:<12} {repo_path}  branch={branch}  {dirty}")
+        out(f"  Agent 入口   ：{entry}（已有文件只检查、不覆盖）")
+        out("")
+        out("  将执行：创建独立 Project PKS Instance → 原地关联本地仓库 → B1 最小画像 → 实例检查")
+        out("  不执行：Git Clone / 源码移动 / 源码 Git init / 源码分支切换 / 源码文件写入")
+        out("")
+
+        if getattr(args, "dry_run", False):
+            _status("info", "dry-run", "仅完成本地路径与 Git 身份检查；未写入任何文件")
+            return EXIT_OK
+        if interactive and not getattr(args, "yes", False) \
+                and os.environ.get(CONFIRMED_MARK) != "1":
+            action = ask_plan_review_action()
+            if action == "cancel":
+                out("已取消；本次未执行任何写入。")
+                return EXIT_USAGE
+            if action == "edit_project":
+                edit_project_settings_interactive(args, plan, local_mode=True)
+                continue
+            if action == "edit_repositories":
+                edit_local_repositories_interactive(args, plan)
+                continue
+        elif not interactive and not getattr(args, "yes", False):
+            _status("warning", "非交互模式必须显式提供 --yes；本次未写入。")
             return EXIT_USAGE
-    elif not interactive and not getattr(args, "yes", False):
-        _status("warning", "非交互模式必须显式提供 --yes；本次未写入。")
-        return EXIT_USAGE
+        break
 
     if deps_missing:
         if os.environ.get(VENV_RELAUNCH_MARK) == "1":

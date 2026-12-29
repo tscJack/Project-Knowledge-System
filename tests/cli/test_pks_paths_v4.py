@@ -211,7 +211,9 @@ class TestUIExamples(unittest.TestCase):
         # 单仓库(填一个合法 URL)、分支(回车)、附加(回车)、ID(回车)
         answers = iter(["", "", "", "", "", "https://git.example.com/o/r.git", "", "", ""])
         prompts = []
-        with mock.patch.object(pks, "ask_input", side_effect=lambda p, *a, **k: (prompts.append(p), next(answers))[1]):
+        with mock.patch.object(pks, "ask_input", side_effect=lambda p, *a, **k: (prompts.append(p), next(answers))[1]), \
+                mock.patch.object(pks, "workspace_quick_check", return_value=[]), \
+                mock.patch.object(pks, "instance_quick_check", return_value=[]):
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 pks.wizard_collect(args)
