@@ -640,6 +640,25 @@ def route(request: str, project_shape: str = "unknown", capabilities: list | Non
         recheck.append("发现错误由后端响应或数据层产生")
     if task_type == "new-feature" and RE_FIELD.search(request):
         recheck.append("发现契约影响未确认的调用方")
+    if task_type == "quick-change":
+        quick_risks = set()
+        if "api-contracts" in required or "api-contract" in overlays:
+            quick_risks.add("API / Contract")
+        if "data" in required:
+            quick_risks.add("数据 / 持久化")
+        if "security" in required:
+            quick_risks.add("安全 / 权限")
+        if "external-integration" in required or "integration" in overlays:
+            quick_risks.add("外部 / 集成")
+        if {"frontend", "backend"}.issubset(required) or primary == "fullstack":
+            quick_risks.add("跨端 / 跨组件")
+        if scope_status != "resolved":
+            quick_risks.add("目标范围未完全解析")
+        if quick_risks:
+            recheck.append(
+                "初判 quick-change，但检测到 " + "、".join(sorted(quick_risks))
+                + " 信号；先复核实际影响并升级到适用的完整工作流，不得直接按轻量路径收尾"
+            )
     if risk_overlay == "L4":
         recheck.append("L4 仅为风险标记，不构成执行授权；生产数据/权限操作必须先取得用户明确授权")
 
