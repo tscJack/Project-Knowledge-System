@@ -32,9 +32,9 @@ python /path/to/Project-Knowledge-System/pks.py agent check --workspace "D:\work
 python /path/to/Project-Knowledge-System/pks.py workflow --help
 python /path/to/Project-Knowledge-System/pks.py workflow bug --help
 python /path/to/Project-Knowledge-System/pks.py workflow feature --help
-python /path/to/Project-Knowledge-System/pks.py workflow route --instance "D:\work\my-app\\project-pks" --request "任务描述"
+python /path/to/Project-Knowledge-System/pks.py workflow route --instance "D:\work\my-app\project-pks" --request "任务描述"
 python /path/to/Project-Knowledge-System/pks.py workflow knowledge --help
-python /path/to/Project-Knowledge-System/pks.py workflow check all --instance "D:\work\my-app\\project-pks"
+python /path/to/Project-Knowledge-System/pks.py workflow check all --instance "D:\work\my-app\project-pks"
 ```
 
 `agent check` 只读检查 Workspace 指针、Instance Config Schema、Instance 固定入口文件和 Workspace Agent 入口引用；不执行修复，不覆盖 `AGENTS.md` / `CLAUDE.md`。它不能验证某个 Agent / Harness 是否在运行时实际读取了文件，报告会明确标记“未验证”。

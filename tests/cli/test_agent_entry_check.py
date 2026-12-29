@@ -167,6 +167,15 @@ class AgentEntryCheckTests(unittest.TestCase):
         self.assertEqual(report["harness_runtime_status"], "not_verifiable")
         self.assertIn("无法证明", report["note"])
 
+    def test_claude_reference_is_not_enough_when_workspace_agents_are_unlinked(self):
+        (self.workspace / "AGENTS.md").write_text(
+            "# Existing project rules\nNo PKS pointer reference.\n", encoding="utf-8"
+        )
+        (self.workspace / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+        code, output = self.run_check()
+        self.assertEqual(code, pks.EXIT_BLOCKED)
+        self.assertIn("未检测到有效的 PKS Workspace 入口引用", output)
+
     def test_existing_unlinked_claude_entry_is_reported_as_warning(self):
         (self.workspace / "CLAUDE.md").write_text(
             "# local instructions\nNo PKS link here.\n", encoding="utf-8"

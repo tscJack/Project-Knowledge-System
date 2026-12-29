@@ -4355,6 +4355,7 @@ def cmd_agent_check(args) -> int:
     expects_workspace_entry = entry_mode == "workspace-root"
     workspace_agents = workspace / "AGENTS.md"
     workspace_agent_text = ""
+    workspace_entry_linked = False
     if workspace_agents.is_symlink() or not workspace_agents.is_file():
         if expects_workspace_entry:
             add("Workspace AGENTS.md", "blocked",
@@ -4386,6 +4387,7 @@ def cmd_agent_check(args) -> int:
             )
         )
         if linked:
+            workspace_entry_linked = True
             add("Workspace AGENTS.md → Instance 定位", "passed",
                 "检测到指针或 Instance 路径引用")
         elif expects_workspace_entry:
@@ -4407,14 +4409,14 @@ def cmd_agent_check(args) -> int:
             claude_text = claude_path.read_text(
                 encoding="utf-8").replace("\\", "/").casefold()
             claude_linked = (
-                "@agents.md" in claude_text
+                ("@agents.md" in claude_text and workspace_entry_linked)
                 or ".pks-workspace.yaml" in claude_text
                 or str(instance).replace("\\", "/").casefold() in claude_text
             )
             add("Workspace CLAUDE.md",
                 "passed" if claude_linked else "warning",
                 "已引用 AGENTS.md / Instance" if claude_linked
-                else "未检测到 AGENTS.md 或 Instance 引用；Claude Code 可能无法进入 PKS")
+                else "未检测到有效的 PKS Workspace 入口引用；Claude Code 可能无法进入 PKS")
         except Exception as exc:  # noqa: BLE001
             add("Workspace CLAUDE.md", "warning",
                 f"无法读取：{exc.__class__.__name__}: {exc}")
