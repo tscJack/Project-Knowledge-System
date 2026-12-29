@@ -25,7 +25,7 @@
 
 ## 2. 按需加载上下文（Progressive Context）
 
-涉及文件或目录删除的任务仍使用既有固定规则上下文，不增加固定启动文件数量。执行删除前必须遵守 `CORE-RULES.md` §5.5–§5.9，并按需调用产品 CLI 的 `safety delete-check`；不得因为任务被路由为 Quick Change 就跳过删除安全检查。
+涉及文件或目录删除的任务仍使用既有固定规则上下文，不增加固定启动文件数量。执行删除前必须遵守 `CORE-RULES.md` §5 中的删除操作约束，并按需调用产品 CLI 的 `safety delete-check`；不得因为任务被路由为 Quick Change 就跳过删除安全检查。
 
 1. 每个非平凡任务先按 `retrieval/TASK-ROUTING.md` 路由，再按 `retrieval/RETRIEVAL-POLICY.md` 的次序加载必要内容。
 2. Role Profile 只加载本次选中的角色；Full-stack 任务仅在端内深查需要时补充对应单端文件。
