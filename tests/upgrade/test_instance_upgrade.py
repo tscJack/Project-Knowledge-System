@@ -281,11 +281,11 @@ class InstanceUpgradeTest(unittest.TestCase):
         original_atomic_write = upgrade._atomic_write
         calls = {"count": 0}
 
-        def fail_second_write(path, data):
+        def fail_second_write(path, data, mode=None):
             calls["count"] += 1
             if calls["count"] == 2:
                 raise OSError("injected write failure")
-            return original_atomic_write(path, data)
+            return original_atomic_write(path, data, mode)
 
         with mock.patch.object(upgrade, "_atomic_write", side_effect=fail_second_write):
             result, output = self._capture(apply=True)
