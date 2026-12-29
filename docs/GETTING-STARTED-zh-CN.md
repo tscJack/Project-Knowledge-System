@@ -20,9 +20,9 @@ PKS 不替代 Agent、Git 或开发者的决策，也不会自动扫描并理解
 
 | 名称 | 用途 | 示例 |
 |---|---|---|
-| PKS Product Repository | PKS 产品本身，保存通用规则、脚本、模板和测试 | `D:\\tools\\Project-Knowledge-System` |
-| Workspace | 当前项目的工作区，容纳实例和源码仓库 | `D:\\work\\my-app` |
-| Project PKS Instance | 当前项目专属知识与工作记录 | `D:\\work\\my-app\\project-pks` |
+| PKS Product Repository | PKS 产品本身，保存通用规则、脚本、模板和测试 | `D:\tools\Project-Knowledge-System` |
+| Workspace | 当前项目的工作区，容纳实例和源码仓库 | `D:\work\my-app` |
+| Project PKS Instance | 当前项目专属知识与工作记录 | `D:\work\my-app\project-pks` |
 
 Workspace 内的业务源码仓库（例如 `backend/`、`frontend/`）与 `project-pks/` 是平级目录。不要把 Project PKS Instance 放进业务源码 Git 仓库，也不要在 PKS 产品仓库内部创建 Workspace。
 
@@ -73,7 +73,7 @@ python "$PksRoot\pks.py" doctor
 python "$PksRoot\pks.py" init
 ```
 
-### 5.3 Linux / macOS Shell
+### 5.3 Linux Shell
 
 将 PKS 产品仓库路径和 Workspace 路径改成实际值：
 
