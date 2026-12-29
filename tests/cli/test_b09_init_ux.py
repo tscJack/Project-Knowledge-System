@@ -888,7 +888,7 @@ class TestBrownfieldAttach(BranchExecutionBase):
         self.assertIn("输入完成后，直接回车或输入 n/N 结束", output)
         self.assertIn("当前已登记：1 个仓库", output)
         self.assertIn("当前已登记：2 个仓库", output)
-        self.assertEqual(prompts.count("请输入本地仓库 [回车或 n 结束]："), 3)
+        self.assertEqual(prompts.count("请输入本地仓库 [回车或 n/N 结束]："), 3)
         self.assertEqual(pks._attach_git_snapshot(backend), before["backend"])
         self.assertEqual(pks._attach_git_snapshot(frontend), before["frontend"])
 
