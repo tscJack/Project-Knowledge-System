@@ -497,6 +497,26 @@ class ProductRuntimeLocatorTest(B09cBase):
                          result.stdout + result.stderr)
         self.assertFalse((instance / ".pks" / "local-paths.yaml").exists())
 
+
+    def test_product_root_schema_rejects_relative_paths(self):
+        import json
+        import jsonschema
+        schema = json.loads(
+            (PRODUCT_ROOT / "schemas" / "local-paths.schema.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        valid = {
+            "schema_version": 1,
+            "workspace_root": str(self.tmp.resolve()),
+            "product_root": str(PRODUCT_ROOT.resolve()),
+            "created_at": "2026-12-29",
+        }
+        jsonschema.validate(valid, schema)
+        invalid = dict(valid, product_root="tools/Project-Knowledge-System")
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(invalid, schema)
+
     def test_product_root_resolution_fails_closed_when_unbound_or_invalid(self):
         with self.assertRaises(PathResolveError):
             resolve_product_root(self.tmp / "not-used",
@@ -510,6 +530,5 @@ class ProductRuntimeLocatorTest(B09cBase):
 
 
 
-if __name__ == "__main__":
 if __name__ == "__main__":
     unittest.main()
