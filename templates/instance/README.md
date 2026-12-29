@@ -21,6 +21,7 @@
 以下内容不在模板中预创建，由初始化或真实任务按需生成（渐进初始化，不预建空目录）：
 
 - `.pks/config.yaml`、`.pks/bootstrap-state.yaml`、`.pks/local-paths.yaml` — 由 B0（Install / Attach）创建；其中 local-paths 保存本机 Workspace 与共享 Product Runtime 的绝对路径，并由实例 `.gitignore` 排除，不提交到 Instance Git；
+- `.pks/managed-files.lock.yaml` — B0 自动生成并纳入 Instance Git，记录受管文件安装基线，不包含本机绝对路径；
 - `project/PROFILE.yaml` — 由 B1（Minimal Project Profile）创建；
 - `knowledge/`、`work/`、`state/`、`memory/`、`scripts/` — 有真实内容时创建。
 
@@ -38,7 +39,19 @@ Agent 删除文件前必须先执行产品 CLI 的 `safety delete-check`，并�
 
 每个开发环境可以维护一份 PKS Product Repository，供多个 Project PKS Instance 共用。新实例在 B0 阶段自动记录当前产品目录；旧实例可从产品仓库运行 python pks.py runtime bind --instance <Instance Path> --dry-run 预览，再加 --yes 完成绑定。Instance 不复制产品脚本。
 
-## 受管文件升级
+## Instance Upgrade（受控升级）
 
-`agent-system/`、`retrieval/`、`roles/` 下的文件是产品仓库受管内容的副本；升级时按产品仓库 `MANAGED-FILES.md` 的源→目的地映射处理，不覆盖用户自有内容。
+从当前 PKS 产品源码库执行以下命令。默认只读预检，展示兼容性、受管文件差异和本地修改状态：
+
+```powershell
+python pks.py instance upgrade --instance <Instance Path>
+```
+
+检查预览后，明确授权才执行：
+
+```powershell
+python pks.py instance upgrade --instance <Instance Path> --yes
+```
+
+缺少安装基线或被人工修改的受管文件默认保留；仅在确认差异后，才对指定相对路径重复使用 `--accept-managed`。升级前自动备份，失败回滚；不会删除旧受管文件，也不会覆盖 PROFILE、Repository、BUG、Feature、Task、Knowledge、Skill 等项目自有数据。详见产品仓库 `MANAGED-FILES.md`。
 

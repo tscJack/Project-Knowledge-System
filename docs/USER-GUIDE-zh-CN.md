@@ -1171,32 +1171,64 @@ PKS Core 规则不按模型复制多套。更换模型或 Harness 时，应先�
 
 ## 13. 产品升级与项目实例维护
 
-当前版本提供 `MANAGED-FILES.md` 作为升级依据，尚不提供自动升级 CLI。
+PKS 使用共享 Product Runtime 提供产品脚本，并通过 **Instance Upgrade（受控升级）** 更新已有 Instance 中的 PKS 受管规则和模板。升级不重新初始化 Instance，也不覆盖整个实例。
 
-升级一个 Project PKS Instance 时：
+### 13.1 升级前先预检
 
-1. 备份实例 Git 状态并确认工作区干净；
-2. 读取新版产品的 `MANAGED-FILES.md`；
-3. 只比较 Managed 文件；
-4. 审阅实例副本与上游源文件的 diff；
-5. 由用户决定接受哪些上游变更；
-6. 仅替换已确认的 Managed 文件；
-7. 不覆盖 User-owned 文件；
-8. 不手工编辑 Generated 区域；
-9. 运行新版本 Checker；
-10. 在实例 Git 中提交升级记录。
+从当前 PKS 产品源码库执行：
 
-不要将整个新版 `templates/instance/` 直接复制覆盖已有实例。这会破坏用户的业务知识与工作记录。
+```powershell
+python pks.py instance upgrade --instance <Instance Path>
+```
 
-### 13.1 三类文件升级规则
+该命令默认只读，不修改 Instance。它会检查：
+
+1. 当前 Instance 的产品版本、Config Schema 与升级协议是否处于兼容范围；
+2. 上次安装基线和当前产品受管文件的 SHA-256 是否一致；
+3. 哪些受管文件可安全更新、需要新增、已被人工修改或缺少历史基线；
+4. 当前产品是否已移除旧受管文件（只报告，不自动删除）；
+5. 本机 Product Runtime 路径是否需要更新。
+
+先查看预检摘要和文件差异。不要跳过兼容性阻断，也不要把“文件存在”误认为“文件可以安全覆盖”。
+
+### 13.2 确认后执行升级
+
+检查预检结果后，明确授权才执行：
+
+```powershell
+python pks.py instance upgrade --instance <Instance Path> --yes
+```
+
+有可信安装基线且 Instance 文件未被人工修改的受管文件，才会自动更新。缺少基线或文件内容偏离安装基线时，默认保留 Instance 现有文件，并将其记录为本地保留状态。
+
+确认要用产品版本替换某个本地文件时，必须逐文件明确接受，路径相对于 Instance 根目录：
+
+```powershell
+python pks.py instance upgrade --instance <Instance Path> --yes --accept-managed "agent-system/CORE-RULES.md"
+```
+
+可重复提供 `--accept-managed`，但只应接受已经检查过差异的文件。旧 Instance 没有安装基线时，第一次升级不会猜测历史文件是否被修改：现有文件默认全部保留，缺失的受管文件可以安全新增。
+
+### 13.3 备份、回滚与数据保护
+
+- B0 初始化新 Instance 时会创建 `.pks/managed-files.lock.yaml`，记录受管文件的安装哈希、产品版本、内容修订号和升级协议；它不保存绝对路径或项目知识，并应随 Instance Git 管理。
+- 升级前会在系统临时目录创建备份，并在结果中显示备份位置。
+- 升级后会复核受管文件哈希、Config 产品版本和安装锁；写入或复核失败时自动回滚本次修改。
+- 只更新产品 Manifest 声明的 Instance Managed 文件，并仅更新 `.pks/config.yaml` 中的 `pks.product_version`。Repository 配置、Workspace 路径和其他 Config 字段不会被重建。
+- 不覆盖 `project/PROFILE.yaml`、BUG、Feature、Task、Knowledge、Skill、业务源码或其他项目自有内容。
+- 新版本移除的旧 Managed 文件只报告，不自动删除；Generated 数据不通过文件覆盖升级。
+
+如果产品版本低于当前版本声明的最低支持版本、升级协议不兼容、Config Schema 校验失败或 Instance Git/路径边界不安全，升级会阻断。此时应先处理报告的问题或使用专门的迁移版本，不得手动绕过保护继续覆盖。
+
+### 13.4 三类文件升级规则
 
 | 类型 | 示例 | 升级动作 |
 |---|---|---|
-| Managed | `agent-system/`、`retrieval/`、`roles/` | diff → 用户确认 → 替换 |
-| User-owned | `PROFILE.yaml`、BUG、Feature、Knowledge、`.pks/config.yaml` | 永不自动覆盖或删除 |
-| Generated | `state/ACTIVE-*.md` 的生成区域 | 用生成器重建，保留用户维护区域 |
+| Managed | `agent-system/`、`retrieval/`、`roles/`、实例入口 | 根据安装基线判断；无冲突自动更新，有本地差异先保留并由用户逐文件确认 |
+| User-owned | `PROFILE.yaml`、BUG、Feature、Knowledge、`.pks/config.yaml` 中的项目配置 | 永不整体覆盖或删除；只更新受控的产品版本字段 |
+| Generated | `state/ACTIVE-*.md` 的生成区域 | 不复制覆盖；由对应生成器重建，保留用户维护区域 |
 
----
+不要将整个新版 `templates/instance/` 直接复制覆盖已有实例。升级应始终从当前 Product Runtime 执行 `instance upgrade`，而不是重新运行初始化来替代升级。
 
 ## 14. 常见问题与故障处理
 

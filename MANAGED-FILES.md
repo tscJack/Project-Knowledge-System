@@ -48,13 +48,13 @@
 
 | Product Source | 用途 |
 |---|---|
-| `schemas/*.schema.json`（当前 11 个，以目录实际文件为准） | 结构校验的唯一权威；实例和检查器按版本引用，不在实例内复制副本 |
+| `schemas/*.schema.json`（当前 12 个，以目录实际文件为准） | 结构校验的唯一权威；实例和检查器按版本引用，不在实例内复制副本 |
 
 ### 2.4 User-owned 文件（实例创建，产品永不覆盖）
 
 | Instance Path | 创建时机 | 内容 |
 |---|---|---|
-| `.pks/config.yaml` | B0 | 本地仓库路径映射与 Repository 生命周期注册（`repositories` active/pending；`retired_repositories` 历史身份） |
+| `.pks/config.yaml` | B0 | 用户维护的 Workspace / Repository 配置与生命周期注册；升级器只允许单独更新 `pks.product_version`，其他字段保持不变 |
 | `.pks/bootstrap-state.yaml` | B0 | 初始化里程碑 |
 | `project/PROFILE.yaml` | B1 | 唯一项目档案（`topology.repositories[].lifecycle_status` 为 Config 生命周期投影） |
 | `work/`、`knowledge/`、`memory/` 下全部记录 | 真实任务 | BUG / Feature / Knowledge / Candidate 等 |
@@ -75,6 +75,12 @@
 |---|---|---|
 | .pks/local-paths.yaml | 本机运行时配置（Generated / Local-only） | 由 B0 创建，记录 workspace_root 与共享 Product Runtime 的 product_root；加入实例 .gitignore，不提交到 Project PKS Git。旧 Instance 可通过 pks.py runtime bind --instance <path> 显式补绑；命令仅更新此文件，不修改项目数据。 |
 
+### 2.7 Instance Upgrade 元数据
+
+| Instance Path | 归属 | 规则 |
+|---|---|---|
+| `.pks/managed-files.lock.yaml` | PKS 生成的版本化升级元数据 | B0 首次安装时创建，Instance Upgrade 按需更新；记录产品版本、内容修订号、升级协议及受管文件安装哈希，不保存绝对路径或业务数据；应随 Instance Git 管理 |
+
 ### 2.7 CLI 与运行状态（B09 起不进入实例安装映射）
 
 | 位置 | 归属 | 规则 |
@@ -85,7 +91,11 @@
 
 ## 3. 升级安全规则
 
-1. 升级前列出所有受影响的 Managed 文件及 diff，不静默覆盖。
-2. 实例内 Managed 副本与上游源不一致时，先报告差异，由用户决定接受升级或保留本地说明。
-3. User-owned 与 Generated 文件不参与 Managed 升级。
-4. 当前版本不提供自动升级 CLI；人工流程即可完成上述步骤。Product Runtime 绑定（runtime bind）只建立本机路径，不执行 Managed 文件升级或版本迁移。
+1. 升级前列出所有受影响的 Managed 文件及 unified diff，不静默覆盖。
+2. 有可信安装基线且 Instance 文件哈希与上次产品基线一致时，允许自动更新；缺少基线或本地哈希偏离时默认保留，只有用户逐文件明确接受才覆盖。
+3. User-owned 与业务 Generated 文件不参与 Managed 升级；`.pks/managed-files.lock.yaml` 是升级所需的受管基线元数据，包含产品版本、内容修订号、升级协议和相对路径哈希，不保存绝对路径或项目数据，应随 Instance Git 管理。
+4. 新版本移除的旧受管文件只报告，不自动删除；重命名按“新增 + 旧文件保留”处理。
+5. 升级前创建备份；更新后校验受管文件哈希、Config 产品版本和锁文件。写入或校验失败时回滚所有已修改文件。
+6. 产品版本或升级协议超出兼容范围、Config Schema 失败、Instance Git 边界不正确或路径不安全时直接阻断，不提供强制绕过选项。
+7. `pks.py instance upgrade --instance <PATH>` 默认只读预检；只有显式提供 `--yes` 才执行。`--accept-managed <相对路径>` 可重复使用，逐文件授权覆盖本地修改。
+8. Product Runtime 绑定（`runtime bind`）只建立本机路径，不执行 Managed 文件升级；Instance Upgrade 不重新初始化 Instance、不更新 Agent Harness，也不升级业务源码依赖。

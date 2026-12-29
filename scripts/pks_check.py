@@ -807,6 +807,29 @@ def check_product(col: Collector):
     except Exception as e:  # noqa: BLE001
         col.emit("Failed", "product-manifest.json 可解析", str(e))
         return
+    upgrade = manifest.get("instance_upgrade")
+    upgrade_valid = isinstance(upgrade, dict)
+    upgrade_message = "instance_upgrade 兼容性契约格式有效"
+    if upgrade_valid:
+        protocol = upgrade.get("protocol_version")
+        minimum_protocol = upgrade.get("minimum_protocol_version", protocol)
+        minimum_version = upgrade.get("minimum_instance_version")
+        maximum_version = upgrade.get("maximum_instance_version_exclusive")
+        semver = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
+        upgrade_valid = (
+            isinstance(protocol, int) and not isinstance(protocol, bool) and protocol >= 1
+            and isinstance(minimum_protocol, int) and not isinstance(minimum_protocol, bool)
+            and 1 <= minimum_protocol <= protocol
+            and isinstance(minimum_version, str) and bool(semver.fullmatch(minimum_version))
+            and (maximum_version is None or
+                 (isinstance(maximum_version, str) and bool(semver.fullmatch(maximum_version))))
+        )
+        if not upgrade_valid:
+            upgrade_message = "protocol_version / minimum_protocol_version / 版本兼容范围配置无效"
+    else:
+        upgrade_message = "product-manifest.json 缺少 instance_upgrade 兼容性契约"
+    col.emit("Passed" if upgrade_valid else "Failed",
+             "Instance Upgrade 兼容性契约", upgrade_message)
     missing = []
     for key in ("core_sources", "adapters", "role_profiles", "schemas",
                 "record_templates", "instance_template", "runtime_scripts", "tests",

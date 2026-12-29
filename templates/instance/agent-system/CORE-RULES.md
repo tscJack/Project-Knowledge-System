@@ -108,3 +108,11 @@ Feature / BUG 收尾（Knowledge Closeout 之后）执行一次轻量检查：�
 4. product_root 缺失或无效时停止 PKS 工具调用，不扫描磁盘、不猜测其他安装目录；提示用户使用当前 PKS 产品源码库执行 pks.py runtime bind --instance <Instance Path>。
 5. 不把 Product Runtime 脚本复制到 Instance 或业务源码仓库；产品工具更新由共享产品源码库统一提供。
 
+## 10. Instance Upgrade（受控升级）
+
+1. 用户明确要求升级 PKS Instance 时，才运行产品 CLI 的 `instance upgrade`；不在普通开发任务或每次会话启动时自动检查、下载或升级。
+2. 从本 Instance 的 `.pks/local-paths.yaml` 读取 `product_root`，并使用该 Product Runtime 执行只读预检：`python <product_root>/pks.py instance upgrade --instance <Instance Path>`。
+3. 预检会检查产品版本、升级协议、Config Schema、受管文件基线和文件差异。只有明确授权后才添加 `--yes` 执行。
+4. 受管文件缺少可信基线或已被本地修改时，默认保留；只有用户逐文件明确接受后，才可通过重复传入 `--accept-managed <相对路径>` 覆盖对应文件。
+5. 升级器不得删除旧受管文件，不得覆盖 PROFILE、Repository 配置、BUG、Feature、Task、Knowledge、Skill 或其他项目自有数据。升级前备份；写入或校验失败必须回滚。
+6. 版本或升级协议超出当前兼容范围、Config Schema 校验失败、Instance Git 边界不合法或路径不安全时，停止升级并报告原因；不得绕过阻断继续复制文件。
