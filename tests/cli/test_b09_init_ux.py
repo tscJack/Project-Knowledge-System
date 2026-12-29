@@ -839,15 +839,12 @@ class TestBrownfieldAttach(BranchExecutionBase):
         )
         before = pks._attach_git_snapshot(source)
 
-        def reject_confirmation(prompt: str) -> bool:
-            # input(prompt) 会先把提示文本写到 stdout；Mock 也要保留这一行为，
-            # 才能验证真实用户看到的导航、计划和确认提示顺序。
+        def cancel_plan(prompt: str) -> str:
+            # input(prompt) 会先输出菜单提示；Mock 保留这一行为以验证真实交互顺序。
             print(prompt, end="")
-            return False
+            return "0"
 
-        with mock.patch.object(
-            pks, "ask_confirm", side_effect=reject_confirmation
-        ) as confirm:
+        with mock.patch.object(pks, "ask_input", side_effect=cancel_plan):
             rc, output = capture(
                 lambda: pks._run_local_repository_init(
                     args, interactive=True, deps_missing=[]
@@ -862,9 +859,8 @@ class TestBrownfieldAttach(BranchExecutionBase):
         )
         self.assertLess(
             output.index("已有项目接入计划（Brownfield Attach）"),
-            output.index("确认开始初始化？[y/N]："),
+            output.index("1=确认并开始初始化"),
         )
-        confirm.assert_called_once_with("确认开始初始化？[y/N]：")
         self.assertFalse(instance.exists())
         self.assertFalse((ws / ".pks-workspace.yaml").exists())
         self.assertEqual(pks._attach_git_snapshot(source), before)
