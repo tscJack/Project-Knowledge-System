@@ -13,9 +13,9 @@
 
 | 命令 | 用途 |
 |---|---|
-| `python pks.py init` | 交互式初始化：Git URL 验证 → Clone → Project PKS Instance（B0）→ 最小 Profile（B1）→ 校验 |
+| `python /path/to/Project-Knowledge-System/pks.py init` | 交互式初始化：Git URL 验证 → Clone → Project PKS Instance（B0）→ 最小 Profile（B1）→ 校验 |
 | `python /path/to/Project-Knowledge-System/pks.py repo ...` | Repository 生命周期管理：list / inspect / remove / move / restore / reconcile |
-| `python pks.py doctor` | 检查 Python 3.11+、Git、PyYAML / jsonschema 与产品必要文件（只读，不安装） |
+| `python /path/to/Project-Knowledge-System/pks.py doctor` | 检查 Python 3.11+、Git、PyYAML / jsonschema 与产品必要文件（只读，不安装） |
 
 `pks.py init` 是编排层：内部复用 `scripts/b0_install.py`、`scripts/b1_profile.py`、`scripts/validate_instance.py`、`scripts/pks_check.py`，不复制其核心业务逻辑。底层脚本继续保留给维护者（见 [`../scripts/README.md`](../scripts/README.md)）。
 
@@ -110,7 +110,7 @@ python /path/to/Project-Knowledge-System/pks.py init
 ### 4.2 前后端分离（交互）
 
 ```bash
-python pks.py init
+python /path/to/Project-Knowledge-System/pks.py init
 # 项目名称 [回车自动生成]: 回车
 # 请输入工作区路径 [回车使用当前目录]: D:\Projects\MyWorkspace
 # 请输入 PKS 实例目录 [回车使用默认路径]: 回车
@@ -153,7 +153,7 @@ python /path/to/Project-Knowledge-System/pks.py init --workspace "D:\Projects\de
 
 ```bash
 # Clone 中断或远端临时不可达后（退出码 3）：
-python pks.py init --resume
+python /path/to/Project-Knowledge-System/pks.py init --resume
 # 交互模式会重新收集与原计划一致的输入并校验计划 hash；
 # 非交互模式需提供 --workspace（及未完成仓库的 --repo id=url）
 ```
