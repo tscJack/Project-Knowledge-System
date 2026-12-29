@@ -22,6 +22,8 @@ from pks_paths import (
 MAX_SCAN_ENTRIES = 5000
 PROTECTED_DIR_NAMES = {
     ".git", ".pks", ".pks-init", "__pycache__",
+    "$recycle.bin", "system volume information", "$windows.~bt",
+    "$winreagent", "recovery",
 }
 PROTECTED_FILE_NAMES = {
     ".pks-workspace.yaml",
@@ -127,6 +129,7 @@ def _system_roots() -> list[Path]:
         values.extend(Path(p) for p in (
             "/etc", "/usr", "/var", "/bin", "/sbin", "/boot",
             "/dev", "/proc", "/sys", "/root", "/lib", "/lib64", "/run",
+            "/System", "/Library", "/Applications", "/private", "/Volumes", "/opt",
         ))
     unique = {}
     for value in values:
@@ -224,9 +227,10 @@ def _scan_directory(target: Path) -> dict:
                 info = child.stat()
             except OSError as exc:
                 raise ValueError(f"无法读取目录项元数据：{child}（{exc}）") from exc
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError(f"目录包含非普通文件系统对象，拒绝递归删除：{child}")
             files += 1
-            if stat.S_ISREG(info.st_mode):
-                total_bytes += info.st_size
+            total_bytes += info.st_size
     return {
         "file_count": files,
         "directory_count": directories,
@@ -326,10 +330,7 @@ def inspect_delete_plan(
             raise ValueError(
                 "任务 scope 不能等于整个 Source Repository 根目录；请缩小到本次任务涉及的具体目录"
             )
-        if _same_path(scope, repo_root):
-            scope_label = f"{repo_id}（整个活动仓库；删除目标仍不能等于仓库根）"
-        else:
-            scope_label = f"{repo_id}：{scope.relative_to(repo_root).as_posix()}"
+        scope_label = f"{repo_id}：{scope.relative_to(repo_root).as_posix()}"
 
         if len(target_raws) == 0:
             raise ValueError("至少需要一个 --target")
@@ -376,6 +377,8 @@ def inspect_delete_plan(
             for part in relative_parts:
                 if _protected_name(part):
                     raise ValueError(f"删除目标包含受保护的关键路径：{part}")
+            if not target.is_dir() and not target.is_file():
+                raise ValueError(f"目标不是普通文件或目录，拒绝删除：{target}")
             if target.is_dir() and not recursive:
                 raise ValueError(f"目标是目录，必须显式提供 --recursive：{target}")
 
