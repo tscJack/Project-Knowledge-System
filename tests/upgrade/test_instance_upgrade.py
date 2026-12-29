@@ -68,7 +68,7 @@ class InstanceUpgradeTest(unittest.TestCase):
             "product_version": "0.1.0",
             "instance_upgrade": {
                 "protocol_version": 1,
-                "minimum_instance_version": "0.1.0",
+                "minimum_instance_version": "0.1.0-0",
                 "maximum_instance_version_exclusive": None,
                 "minimum_protocol_version": 1,
             },
