@@ -57,6 +57,16 @@ class TestRouterContract(unittest.TestCase):
     def route(self, request, **kw):
         return route(request, **kw)
 
+    def test_simple_label_edit_uses_quick_change_without_feature_or_bug_workflow(self):
+        """简单标题文案调整走轻量路径，不误判为 Feature / BUG。"""
+        r = self.route("将用户详情页标题改成账户详情，不改变接口和业务行为。",
+                       capabilities=["frontend-ui"], project_id="demo")
+        self.assertEqual(r["task"]["type"], "quick-change")
+        self.assertEqual(r["workflow"]["primary"], "quick-change")
+        self.assertEqual(r["role"]["primary"], "frontend")
+        self.assertNotIn("bugs-incidents", r["retrieval"]["required_domains"])
+        self.assertNotIn("feature-work", r["retrieval"]["required_domains"])
+
     def test_continue_feature_maps_feature_workflow(self):
         """验收：continue-feature 不产生独立工作流状态机。"""
         r = self.route("继续 FEAT-DEMO-001 的 Backend Workstream",
