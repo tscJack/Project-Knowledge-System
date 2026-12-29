@@ -658,6 +658,14 @@ def workspace_quick_check(
     return errors
 
 
+def interactive_instance_path(raw: str, workspace: Path, *, local_mode: bool) -> Path:
+    """统一交互式 Instance 相对路径基准：本地接入相对 Workspace，远端模式相对当前目录。"""
+    candidate = Path(os.path.expandvars(str(raw))).expanduser()
+    if not candidate.is_absolute() and local_mode:
+        candidate = workspace / candidate
+    return candidate.absolute()
+
+
 def instance_quick_check(ws: Path, inst: Path) -> list[str]:
     """向导中 PKS 实例目录输入后的即时只读校验；与最终路径安全边界保持一致。"""
     errors: list[str] = []
@@ -2386,14 +2394,17 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
     # 3) PKS Instance：默认路径同样必须通过完整的只读安全检查。
     _, inst_default = wizard_default_paths(args)
     if getattr(args, "instance_path", None):
-        chosen_inst = Path(os.path.expandvars(str(args.instance_path))).expanduser().absolute()
+        chosen_inst = interactive_instance_path(
+            str(args.instance_path), Path(args.workspace), local_mode=args.local_mode
+        )
     else:
         out("")
         out(ui.field_block("PKS 实例目录", "用于保存当前项目的 PKS 数据与项目知识。",
                            default=inst_default, mark="有默认值", stream=sys.stdout))
         inst_raw = ask_input("请输入 PKS 实例目录 [回车使用默认路径]：").strip()
-        chosen_inst = (Path(os.path.expandvars(inst_raw)).expanduser().absolute()
-                       if inst_raw else Path(inst_default).absolute())
+        chosen_inst = (interactive_instance_path(
+            inst_raw, Path(args.workspace), local_mode=args.local_mode
+        ) if inst_raw else Path(inst_default).absolute())
 
     while True:
         inst_errors = instance_quick_check(Path(args.workspace), chosen_inst)
@@ -2606,8 +2617,9 @@ def edit_project_settings_interactive(args, plan: InitPlan, *, local_mode: bool)
 
     current_instance = Path(args.instance_path).resolve()
     raw = ask_input(f"PKS Instance 路径 [回车保持：{current_instance}]：").strip()
-    candidate = (Path(os.path.expandvars(raw)).expanduser().absolute()
-                 if raw else current_instance)
+    candidate = (interactive_instance_path(
+        raw, Path(args.workspace), local_mode=local_mode
+    ) if raw else current_instance)
     while True:
         errors = instance_quick_check(Path(args.workspace), candidate)
         if not errors:
@@ -2624,7 +2636,9 @@ def edit_project_settings_interactive(args, plan: InitPlan, *, local_mode: bool)
                 _status("warning", "当前 Instance 路径仍不可用", "请提供其他路径或取消本次编辑。")
                 continue
         else:
-            candidate = Path(os.path.expandvars(raw)).expanduser().absolute()
+            candidate = interactive_instance_path(
+                raw, Path(args.workspace), local_mode=local_mode
+            )
 
 
 def edit_remote_repositories_interactive(args, plan: InitPlan) -> None:
