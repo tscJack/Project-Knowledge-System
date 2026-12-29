@@ -341,6 +341,10 @@ def inspect_delete_plan(
             )
         matches.sort(key=lambda item: len(item[1].parts), reverse=True)
         repo_id, repo_root = matches[0]
+        scope_parts = scope.relative_to(repo_root).parts
+        for part in scope_parts:
+            if _protected_name(part):
+                raise ValueError(f"任务 scope 包含受保护的关键路径：{part}")
         scope_git_root = _git_root(scope)
         if scope_git_root is None or not _same_path(scope_git_root, repo_root):
             raise ValueError(
@@ -350,10 +354,6 @@ def inspect_delete_plan(
             raise ValueError(
                 "任务 scope 不能等于整个 Source Repository 根目录；请缩小到本次任务涉及的具体目录"
             )
-        scope_parts = scope.relative_to(repo_root).parts
-        for part in scope_parts:
-            if _protected_name(part):
-                raise ValueError(f"任务 scope 包含受保护的关键路径：{part}")
         scope_label = f"{repo_id}：{scope.relative_to(repo_root).as_posix()}"
 
         if len(target_raws) == 0:
