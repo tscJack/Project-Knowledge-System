@@ -21,7 +21,7 @@ from pks_paths import (
 
 MAX_SCAN_ENTRIES = 5000
 PROTECTED_DIR_NAMES = {
-    ".git", ".pks", ".pks-init", "__pycache__",
+    ".git", ".pks", ".pks-init",
     "$recycle.bin", "system volume information", "$windows.~bt",
     "$winreagent", "recovery",
 }
@@ -308,6 +308,26 @@ def inspect_delete_plan(
             root = _git_root(repo_path)
             if root is None or not _same_path(root, repo_path):
                 continue
+            root_system_reason = _system_block_reason(root, home_path)
+            if root_system_reason:
+                raise ValueError(
+                    f"Active Source Repository 根目录位于系统保护路径，禁止删除预检："
+                    f"{repo_id}（{root_system_reason}：{root}）"
+                )
+            for label, protected in (
+                ("Project PKS Instance", instance),
+                ("PKS Product Repository", product_root),
+            ):
+                if _is_within(root, protected) or _is_within(protected, root):
+                    raise ValueError(
+                        f"Active Source Repository 与 {label} 路径交叠，拒绝删除预检："
+                        f"{repo_id}（{root}）"
+                    )
+            if _is_within(workspace, root):
+                raise ValueError(
+                    f"Active Source Repository 根目录包含 Workspace 根目录，拒绝删除预检："
+                    f"{repo_id}（{root}）"
+                )
             active_repositories.append((repo_id, root))
 
         matches = [
