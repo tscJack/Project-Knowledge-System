@@ -323,6 +323,10 @@ def inspect_delete_plan(
                 f"任务 scope 落在嵌套 Git 仓库或无法确定 Git Root：{scope}"
             )
         if _same_path(scope, repo_root):
+            raise ValueError(
+                "任务 scope 不能等于整个 Source Repository 根目录；请缩小到本次任务涉及的具体目录"
+            )
+        if _same_path(scope, repo_root):
             scope_label = f"{repo_id}（整个活动仓库；删除目标仍不能等于仓库根）"
         else:
             scope_label = f"{repo_id}：{scope.relative_to(repo_root).as_posix()}"
