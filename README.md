@@ -64,7 +64,7 @@ python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend="D:\
 python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend="D:\Projects\MyApp\backend" --local-repo frontend="D:\Projects\MyApp\frontend" --non-interactive --yes
 ```
 
-先检查 dry-run 计划，再去掉 `--dry-run` 并添加 `--non-interactive --yes` 执行。该模式不 Clone、不移动源码、不改源码 Git 分支或配置；已有 `AGENTS.md` 不会被覆盖。
+先检查 dry-run 计划；确认后只需移除 `--dry-run`，保留 `--non-interactive --yes` 执行。该模式不 Clone、不移动源码、不改源码 Git 分支或配置；已有 `AGENTS.md` 不会被覆盖。
 
 依赖缺失时，初始化会提示在产品仓库隔离 `.venv` 中安装所需包。第一次使用请按[首次使用指南](docs/GETTING-STARTED-zh-CN.md)操作。
 
