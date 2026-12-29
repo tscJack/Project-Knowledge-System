@@ -129,7 +129,7 @@ class TestAgentEntryReliability(unittest.TestCase):
         self.assertTrue(pks.agent_entry_is_linked(adapter))
 
     def test_plain_project_directory_mention_is_not_a_link(self):
-        text = "# Existing instructions\\nThe project-pks directory stores PKS data.\\n"
+        text = "# Existing instructions\nThe project-pks directory stores PKS data.\n"
         self.assertFalse(pks.agent_entry_is_linked(text))
 
     def test_pointer_filename_alone_is_not_a_link(self):
@@ -139,10 +139,10 @@ class TestAgentEntryReliability(unittest.TestCase):
 
     def test_code_example_is_not_treated_as_active_locator(self):
         text = (
-            "```md\\n"
-            "- 读取 .pks-workspace.yaml 并解析 pks_instance_path；\\n"
-            "- 进入实例根后读取 <pks_instance_path>/AGENTS.md；\\n"
-            "```\\n"
+            "```md\n"
+            "- 读取 .pks-workspace.yaml 并解析 pks_instance_path；\n"
+            "- 进入实例根后读取 <pks_instance_path>/AGENTS.md；\n"
+            "```\n"
         )
         self.assertFalse(pks.agent_entry_is_linked(text))
 
@@ -155,7 +155,7 @@ class TestAgentEntryReliability(unittest.TestCase):
         workspace = self.tmp / "workspace"
         workspace.mkdir()
         (workspace / "AGENTS.md").write_text(
-            "# User rules\\nThe project-pks folder contains project notes.\\n",
+            "# User rules\nThe project-pks folder contains project notes.\n",
             encoding="utf-8",
         )
         self.assertEqual(
@@ -167,7 +167,7 @@ class TestAgentEntryReliability(unittest.TestCase):
         import b0_install
         workspace = self.tmp / "workspace"
         workspace.mkdir()
-        content = "# User rules\\nThe project-pks folder is reserved for PKS data.\\n"
+        content = "# User rules\nThe project-pks folder is reserved for PKS data.\n"
         entry = workspace / "AGENTS.md"
         entry.write_text(content, encoding="utf-8")
         before = entry.read_bytes()
@@ -187,7 +187,7 @@ class TestAgentEntryReliability(unittest.TestCase):
         if linked:
             adapter = (PRODUCT_ROOT / "adapters" / "AGENTS.md").read_text(encoding="utf-8")
         else:
-            adapter = "# User rules\\nThe project-pks directory is mentioned only as data.\\n"
+            adapter = "# User rules\nThe project-pks directory is mentioned only as data.\n"
         (workspace / "AGENTS.md").write_text(adapter, encoding="utf-8")
         (workspace / ".pks-workspace.yaml").write_text(
             yaml.safe_dump({
@@ -200,7 +200,7 @@ class TestAgentEntryReliability(unittest.TestCase):
             encoding="utf-8",
         )
         (instance / ".pks").mkdir()
-        (instance / ".pks" / "config.yaml").write_text("schema_version: 1\\n", encoding="utf-8")
+        (instance / ".pks" / "config.yaml").write_text("schema_version: 1\n", encoding="utf-8")
         files = (
             "AGENTS.md",
             "agent-system/CORE-RULES.md",
@@ -212,12 +212,12 @@ class TestAgentEntryReliability(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             if rel == "AGENTS.md":
                 content = (
-                    "- agent-system/CORE-RULES.md\\n"
-                    "- agent-system/CONTEXT-POLICY.md\\n"
-                    "- retrieval/TASK-ROUTING.md\\n"
+                    "- agent-system/CORE-RULES.md\n"
+                    "- agent-system/CONTEXT-POLICY.md\n"
+                    "- retrieval/TASK-ROUTING.md\n"
                 )
             else:
-                content = "# fixture\\n"
+                content = "# fixture\n"
             target.write_text(content, encoding="utf-8")
         return workspace, instance
 

@@ -25,7 +25,7 @@
 ### `doctor --workspace PATH`
 
 ```powershell
-python "D:\\tools\\Project-Knowledge-System\\pks.py" doctor --workspace "D:\\work\\my-app"
+python "D:\tools\Project-Knowledge-System\pks.py" doctor --workspace "D:\work\my-app"
 ```
 
 在原有本机环境检查外，增加只读链路检查：Workspace `AGENTS.md` 是否明确定位 `.pks-workspace.yaml` 和 `pks_instance_path`、指针是否通过 Schema、Instance 是否存在，以及 `.pks/config.yaml`、Instance `AGENTS.md` 和三个固定规则文件是否存在并被入口引用。该命令不会修改文件。

@@ -178,12 +178,12 @@ PKS 会按照现有规则进行任务路由和必要的历史 / 知识发现。�
 先检查 Workspace 到 Project PKS Instance 的本地入口链：
 
 ```powershell
-python "$PksRoot\\pks.py" doctor --workspace "$Workspace"
+python "$PksRoot\pks.py" doctor --workspace "$Workspace"
 ```
 
 该命令只读检查 Workspace 的 `AGENTS.md`、`.pks-workspace.yaml`、指针目标及 Instance 固定启动文件；不会修改现有入口。它只能证明本地文件和定位链完整，**不能证明当前 Agent / Harness 会话已经实际读取规则文件**。
 
-首次启动或更换 Agent / Harness 后，建议在一个全新会话中要求 Agent 报告实际读取的 Workspace 路径、PKS Instance 绝对路径，以及 `CORE-RULES.md`、`CONTEXT-POLICY.md)、`TASK-ROUTING.md` 三个固定规则文件，再与 doctor 输出核对。若入口尚未接入，先按提示人工合并，不要覆盖已有的 `AGENTS.md` / `CLAUDE.md`。
+首次启动或更换 Agent / Harness 后，建议在一个全新会话中要求 Agent 报告实际读取的 Workspace 路径、PKS Instance 绝对路径，以及 `CORE-RULES.md`、`CONTEXT-POLICY.md`、`TASK-ROUTING.md` 三个固定规则文件，再与 doctor 输出核对。若入口尚未接入，先按提示人工合并，不要覆盖已有的 `AGENTS.md` / `CLAUDE.md`。
 
 产品本身的检查从 PKS 产品仓库运行：
 
