@@ -347,13 +347,6 @@ def inspect_delete_plan(
             if not target.exists():
                 raise ValueError(f"删除目标不存在：{target}")
 
-            target_git_probe = target if target.is_dir() else target.parent
-            target_git_root = _git_root(target_git_probe)
-            if target_git_root is None or not _same_path(target_git_root, repo_root):
-                raise ValueError(
-                    f"删除目标位于嵌套 Git 仓库或无法确定 Git Root：{target}"
-                )
-
             # 先判定绝对禁止路径；即使目标不在任务 scope 内，也给出清晰的安全原因。
             system_reason = _system_block_reason(target, home_path)
             if system_reason:
@@ -367,6 +360,13 @@ def inspect_delete_plan(
                     raise ValueError(f"禁止删除或覆盖 {label} 及其上级/内部路径：{target}")
             if _same_path(target, workspace) or _is_within(workspace, target):
                 raise ValueError(f"禁止删除 Workspace 根目录或包含 Workspace 的上级目录：{target}")
+
+            target_git_probe = target if target.is_dir() else target.parent
+            target_git_root = _git_root(target_git_probe)
+            if target_git_root is None or not _same_path(target_git_root, repo_root):
+                raise ValueError(
+                    f"删除目标位于嵌套 Git 仓库或无法确定 Git Root：{target}"
+                )
 
             if not _is_within(target, repo_root) or _same_path(target, repo_root):
                 raise ValueError(f"禁止删除 Source Repository 根目录或仓库外路径：{target}")
