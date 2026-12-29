@@ -654,8 +654,12 @@ def _apply(plan: dict) -> str:
     changes: list[tuple[Path, bytes, int | None]] = []
     for item in plan["actions"]:
         if item["action"] in ("update", "add", "accept"):
-            source_mode = stat.S_IMODE(item["source_path"].stat().st_mode)
-            changes.append((instance / item["destination"], item["data"], source_mode))
+            target = instance / item["destination"]
+            target_mode = (
+                stat.S_IMODE(target.stat().st_mode) if target.exists()
+                else stat.S_IMODE(item["source_path"].stat().st_mode)
+            )
+            changes.append((target, item["data"], target_mode))
     changes.append((instance / CONFIG_REL, plan["config_update"], None))
     changes.append((instance / LOCK_REL, plan["lock_update"], None))
     if plan["local_paths_update"] is not None:
