@@ -550,16 +550,16 @@ $PksRoot = "D:\tools\Project-Knowledge-System"
 $Workspace = "D:\Projects\MyApp"
 
 # 先做只读计划
-python "$PksRoot\pks.py" attach --workspace "$Workspace" `
+python "$PksRoot\pks.py" init --workspace "$Workspace" `
   --local-repo backend=backend `
   --local-repo frontend=frontend `
   --dry-run
 
 # 检查无误后执行
 python "$PksRoot\pks.py" attach --workspace "$Workspace" `
-  --repo backend=backend `
-  --repo frontend=frontend `
-  --yes
+  --local-repo backend=backend `
+  --local-repo frontend=frontend `
+  --non-interactive --yes
 ```
 
 使用约束：
