@@ -72,11 +72,21 @@ python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend="D:\
 
 如果你要从远端 Clone 新项目，请继续使用下方 `pks.py init` 流程。
 
-### 5.1 先确定 Workspace
+### 5.1 先确定仓库结构与 Workspace
+
+首次交互式远端初始化会先让你选择仓库结构：
+
+- **单仓库 / Monorepo：** 一个 Git 仓库包含完整项目代码。
+- **前后端分离：** 分别提供 Backend 与 Frontend 两个 Git 仓库。
+- **自定义多仓库：** 按 `仓库ID=Git URL` 输入一个或多个仓库。
+
+选择结构后，向导只询问该结构所需的仓库信息。已有本地仓库接入仍使用本地仓库列表，不显示远端结构选择。若通过命令行已经提供远端 URL，则直接沿用参数，不重复询问结构。
 
 Workspace 是项目代码仓库和 Project PKS Instance 的共同工作区。首次初始化建议选择一个**尚不存在或为空的目录**。
 
 PKS 默认使用启动命令时的当前终端目录作为 Workspace。因此，必须在目标 Workspace 中运行命令，或显式传入 `--workspace`。不要在 PKS 产品仓库根目录运行不带 `--workspace` 的初始化命令。
+
+在 IDE、Agent、CI 或计划任务中，如果标准输入不是交互终端，PKS 会自动切换到非交互模式并说明必填参数。此模式不会读取缺失信息、不会自动添加 `--yes`；建议先使用 `--non-interactive --yes --dry-run` 预览完整计划，再移除 `--dry-run` 执行。完整命令模板见 [CLI Reference](CLI-REFERENCE-zh-CN.md)。
 
 ### 5.2 Windows PowerShell
 
