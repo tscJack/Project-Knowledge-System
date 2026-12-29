@@ -5,7 +5,9 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -170,6 +172,17 @@ class InstanceUpgradeTest(unittest.TestCase):
         self.assertIn("[只读预检] 检测到 Instance 需要同步", output)
         self.assertNotIn("已与当前 Product Runtime 一致", output)
         self.assertTrue(lock_path.is_file() is False)
+
+    def test_upgrade_preserves_existing_managed_file_permissions(self):
+        if os.name == "nt":
+            self.skipTest("Windows ACL/mode semantics are not equivalent to POSIX mode bits")
+        target = self.instance / "agent-system" / "CORE-RULES.md"
+        target.chmod(0o640)
+        source = self.product / "templates" / "instance" / "agent-system" / "CORE-RULES.md"
+        source.write_text("permission-preserving new rules\n", encoding="utf-8")
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o640)
 
     def test_local_modification_is_preserved_then_can_be_explicitly_accepted(self):
         target = self.instance / "agent-system" / "CORE-RULES.md"

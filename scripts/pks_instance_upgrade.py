@@ -627,8 +627,11 @@ def _print_plan(plan: dict) -> None:
     print("  用户数据            ：不修改 PROFILE、Repository、BUG、Feature、Task、Knowledge、Skill 等项目自有内容")
 
 
-def _atomic_write(path: Path, data: bytes) -> None:
+def _atomic_write(path: Path, data: bytes, mode: int | None = None) -> None:
+    """同目录原子替换；保留现有权限，新受管文件沿用产品模板权限。"""
     path.parent.mkdir(parents=True, exist_ok=True)
+    if mode is None:
+        mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
     fd, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".pks-tmp", dir=str(path.parent))
     temp_path = Path(name)
     try:
@@ -639,6 +642,7 @@ def _atomic_write(path: Path, data: bytes) -> None:
                 os.fsync(stream.fileno())
             except OSError:
                 pass
+        os.chmod(temp_path, mode)
         os.replace(temp_path, path)
     finally:
         if temp_path.exists():
@@ -647,22 +651,24 @@ def _atomic_write(path: Path, data: bytes) -> None:
 
 def _apply(plan: dict) -> str:
     instance: Path = plan["instance"]
-    changes: list[tuple[Path, bytes]] = []
+    changes: list[tuple[Path, bytes, int | None]] = []
     for item in plan["actions"]:
         if item["action"] in ("update", "add", "accept"):
-            changes.append((instance / item["destination"], item["data"]))
-    changes.append((instance / CONFIG_REL, plan["config_update"]))
-    changes.append((instance / LOCK_REL, plan["lock_update"]))
+            source_mode = stat.S_IMODE(item["source_path"].stat().st_mode)
+            changes.append((instance / item["destination"], item["data"], source_mode))
+    changes.append((instance / CONFIG_REL, plan["config_update"], None))
+    changes.append((instance / LOCK_REL, plan["lock_update"], None))
     if plan["local_paths_update"] is not None:
-        changes.append((instance / LOCAL_PATHS_REL, plan["local_paths_update"]))
+        changes.append((instance / LOCAL_PATHS_REL, plan["local_paths_update"], None))
 
     backup_root = Path(tempfile.mkdtemp(prefix="pks-instance-upgrade-backup-"))
     backup_index: list[dict] = []
-    snapshots: list[tuple[Path, bytes | None]] = []
+    snapshots: list[tuple[Path, bytes | None, int | None]] = []
     try:
-        for target, _payload in changes:
+        for target, _payload, _mode in changes:
             original = target.read_bytes() if target.is_file() else None
-            snapshots.append((target, original))
+            original_mode = stat.S_IMODE(target.stat().st_mode) if original is not None else None
+            snapshots.append((target, original, original_mode))
             if original is not None:
                 backup = backup_root / target.relative_to(instance)
                 backup.parent.mkdir(parents=True, exist_ok=True)
@@ -685,8 +691,8 @@ def _apply(plan: dict) -> str:
         )
         written: list[Path] = []
         try:
-            for target, payload in changes:
-                _atomic_write(target, payload)
+            for target, payload, mode in changes:
+                _atomic_write(target, payload, mode)
                 written.append(target)
             # Post-write integrity check; on any mismatch restore every touched path.
             for item in plan["actions"]:
@@ -701,11 +707,11 @@ def _apply(plan: dict) -> str:
             if lock.get("product_revision") != plan["revision"]:
                 raise OSError("升级后 managed-files.lock.yaml 复核失败")
         except Exception:
-            for target, original in reversed(snapshots):
+            for target, original, original_mode in reversed(snapshots):
                 if original is None:
                     target.unlink(missing_ok=True)
                 else:
-                    _atomic_write(target, original)
+                    _atomic_write(target, original, original_mode)
             raise
     except Exception:
         # Keep the backup directory for diagnosis/recovery even if the write rolled back.
