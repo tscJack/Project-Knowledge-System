@@ -167,6 +167,12 @@ class AgentEntryCheckTests(unittest.TestCase):
         self.assertEqual(report["harness_runtime_status"], "not_verifiable")
         self.assertIn("无法证明", report["note"])
 
+    def test_cross_drive_relative_path_failure_uses_workspace_pointer(self):
+        with mock.patch("pks.os.path.relpath", side_effect=ValueError("different drives")):
+            code, output = self.run_check()
+        self.assertEqual(code, pks.EXIT_OK, output)
+        self.assertIn("Workspace AGENTS.md → Instance 定位", output)
+
     def test_claude_reference_is_not_enough_when_workspace_agents_are_unlinked(self):
         (self.workspace / "AGENTS.md").write_text(
             "# Existing project rules\nNo PKS pointer reference.\n", encoding="utf-8"

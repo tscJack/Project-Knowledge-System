@@ -4374,13 +4374,17 @@ def cmd_agent_check(args) -> int:
 
     if workspace_agent_text:
         normalized_workspace_agent = workspace_agent_text.casefold()
-        relative_instance = os.path.relpath(
-            str(instance), str(workspace)).replace("\\", "/").casefold()
+        try:
+            relative_instance = os.path.relpath(
+                str(instance), str(workspace)).replace("\\", "/").casefold()
+        except ValueError:
+            # Windows 不支持跨盘符计算相对路径；此场景使用 pointer / absolute path 判断。
+            relative_instance = ""
         absolute_instance = str(instance).replace("\\", "/").casefold()
         linked = (
             ".pks-workspace.yaml" in normalized_workspace_agent
             or absolute_instance in normalized_workspace_agent
-            or relative_instance in normalized_workspace_agent
+            or (relative_instance and relative_instance in normalized_workspace_agent)
             or (
                 instance.name.casefold() == "project-pks"
                 and "project-pks" in normalized_workspace_agent
