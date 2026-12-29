@@ -135,7 +135,8 @@ python /path/to/Project-Knowledge-System/pks.py init --workspace "D:\Projects\my
 ### 4.4 多仓库（含附加仓库）
 
 ```powershell
-python pks.py init `
+$PksRoot = "C:\tools\Project-Knowledge-System"
+python "$PksRoot\pks.py" init `
   --workspace "C:\work\platform" `
   --backend "git@github.com:company/platform-api.git" `
   --frontend "https://github.com/company/platform-web.git" `
@@ -170,7 +171,7 @@ python /path/to/Project-Knowledge-System/pks.py init --resume
 ## 6. 环境自检（doctor）
 
 ```bash
-python pks.py doctor
+python /path/to/Project-Knowledge-System/pks.py doctor
 ```
 
 检查项：Python 3.11+；`git` 可用；`PyYAML` / `jsonschema` 可导入；`product-manifest.json`、`requirements.txt`、B0/B1/校验器脚本、三个核心 Schema、实例模板与 Agent 适配入口是否齐全。doctor 只读报告，不安装任何依赖。
