@@ -87,10 +87,10 @@ python /path/to/Project-Knowledge-System/pks.py init `
 
 | 参数 | 说明 |
 |---|---|
-| `--workspace PATH` | 已有 Workspace，必须存在且位于所有源码 Git Root 之外 |
+| `--workspace PATH` | PKS Workspace 目录；可已存在或在执行时创建，但必须位于所有源码 Git Root 之外 |
 | `--local-repo ID=PATH` | 本地 Git 仓库，可重复；相对路径以 Workspace 为基准，也可传绝对路径；必须指向独立 Git Root |
 | `--instance-path PATH` | 独立 PKS Instance 目录；相对路径以 Workspace 为基准，默认 `<Workspace>/project-pks` |
-| `--project-name NAME` | 项目展示名称（缺省使用 Workspace 目录名） |
+| `--project-name NAME` | 项目展示名称（缺省从本地仓库名称推导） |
 | `--project-id SLUG` | 稳定 Project ID（缺省自动生成） |
 | `--dry-run` | 只读验证路径和 Git Root，不创建文件、不运行 B0/B1 |
 | `--non-interactive --yes` | 非交互执行时明确授权创建独立 Instance 并执行 B0/B1 |
