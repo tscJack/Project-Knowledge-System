@@ -1,4 +1,6 @@
-# PKS CLI 参考（pks.py — 简体中文）
+# Evertrail CLI 参考（pks.py — 简体中文）
+
+Evertrail 是产品对外品牌名；CLI 命令、脚本路径和既有兼容标识继续使用 PKS / `pks.py`。
 
 面向普通开发者的命令参考。正文简体中文；参数、状态枚举、路径与命令保持英文。
 
