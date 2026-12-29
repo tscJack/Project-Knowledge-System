@@ -379,13 +379,14 @@ class TestWizard(B09TestBase):
             "",                                            # 附加仓库结束
             "",                                            # Project ID（自动）
         ])
-        with mock.patch.object(pks, "ask_input",
-                               side_effect=lambda *a, **k: next(answers)):
+        with mock.patch.object(pks, "init_cwd", return_value=self.tmp), \
+                mock.patch.object(pks, "ask_input",
+                                  side_effect=lambda *a, **k: next(answers)):
             plan, entry = pks.build_init_plan(self._args(), interactive=True)
         self.assertEqual([r.id for r in plan.repositories], ["backend", "frontend"])
         self.assertEqual(plan.project_id, "api")
-        # 第四轮新规则：默认 Workspace = 当前终端目录（不再按仓库名派生）
-        self.assertEqual(Path(plan.workspace).resolve(), Path.cwd().resolve())
+        # Workspace 默认取固定的初始化启动目录；测试中注入隔离临时目录。
+        self.assertEqual(Path(plan.workspace).resolve(), self.tmp.resolve())
         self.assertEqual(entry, "AGENTS.md")
 
     def test_wizard_app_required_when_both_empty(self):
@@ -400,8 +401,9 @@ class TestWizard(B09TestBase):
             "",                                        # 附加仓库结束
             "",                                        # ID
         ])
-        with mock.patch.object(pks, "ask_input",
-                               side_effect=lambda *a, **k: next(answers)):
+        with mock.patch.object(pks, "init_cwd", return_value=self.tmp), \
+                mock.patch.object(pks, "ask_input",
+                                  side_effect=lambda *a, **k: next(answers)):
             plan, _ = pks.build_init_plan(self._args(), interactive=True)
         self.assertEqual([r.id for r in plan.repositories], ["app"])
         self.assertEqual(plan.project_id, "mono")
@@ -418,12 +420,13 @@ class TestWizard(B09TestBase):
             "",                                        # 附加仓库
             "",                                        # ID
         ])
-        with mock.patch.object(pks, "ask_input",
-                               side_effect=lambda *a, **k: next(answers)):
+        with mock.patch.object(pks, "init_cwd", return_value=self.tmp), \
+                mock.patch.object(pks, "ask_input",
+                                  side_effect=lambda *a, **k: next(answers)):
             plan, _ = pks.build_init_plan(self._args(), interactive=True)
         self.assertRegex(plan.project_id, r"^project-[0-9a-f]{8}$")
-        # 第四轮新规则：默认 Workspace = 当前终端目录（非 project_id 派生）
-        self.assertEqual(Path(plan.workspace).resolve(), Path.cwd().resolve())
+        # Workspace 默认取固定的初始化启动目录；测试中注入隔离临时目录。
+        self.assertEqual(Path(plan.workspace).resolve(), self.tmp.resolve())
 
     def test_wizard_invalid_url_re_asked(self):
         answers = iter([
@@ -437,11 +440,103 @@ class TestWizard(B09TestBase):
             "",                                        # 附加仓库
             "",                                        # ID
         ])
-        with mock.patch.object(pks, "ask_input",
-                               side_effect=lambda *a, **k: next(answers)):
+        with mock.patch.object(pks, "init_cwd", return_value=self.tmp), \
+                mock.patch.object(pks, "ask_input",
+                                  side_effect=lambda *a, **k: next(answers)):
             plan, _ = pks.build_init_plan(self._args(), interactive=True)
         self.assertEqual(plan.repositories[0].clone_url,
                          "git@github.com:company/api.git")
+
+
+    def test_wizard_reprompts_when_default_workspace_is_inside_product_repo(self):
+        safe_workspace = self.tmp / "safe-workspace"
+        answers = iter([
+            "", "", "", str(safe_workspace),  # 名称、来源、默认 Workspace 后改用安全路径
+            "",                              # Instance 默认
+            "git@github.com:company/api.git", "", "", "", "",
+        ])
+        output = __import__("io").StringIO()
+        with mock.patch.object(pks, "init_cwd", return_value=PRODUCT_ROOT), \
+                mock.patch.object(pks, "ask_input",
+                                  side_effect=lambda *a, **k: next(answers)), \
+                unittest.mock.patch("sys.stdout", output):
+            plan, _ = pks.build_init_plan(self._args(), interactive=True)
+        self.assertEqual(Path(plan.workspace), safe_workspace)
+        self.assertIn("Workspace 路径不可用", output.getvalue())
+        self.assertIn("PKS 产品仓库内部", output.getvalue())
+
+    def test_wizard_does_not_accept_existing_default_instance_after_retry(self):
+        workspace = self.tmp / "workspace"
+        workspace.mkdir()
+        (workspace / pks.INSTANCE_NAME).mkdir()
+        alternate_instance = self.tmp / "instance-alt"
+        answers = iter([
+            "", "", str(workspace), "", str(alternate_instance),
+            "git@github.com:company/api.git", "", "", "", "",
+        ])
+        with mock.patch.object(pks, "init_cwd", return_value=self.tmp), \
+                mock.patch.object(pks, "ask_input",
+                                  side_effect=lambda *a, **k: next(answers)):
+            plan, _ = pks.build_init_plan(self._args(), interactive=True)
+        self.assertEqual(Path(plan.instance_dir()), alternate_instance)
+        self.assertNotEqual(plan.instance_dir(), workspace / pks.INSTANCE_NAME)
+
+    def test_wizard_validates_duplicate_ids_urls_and_project_id_in_place(self):
+        backend_url = "https://github.com/company/api.git"
+        answers = iter([
+            "", "", str(self.tmp / "workspace"), "",
+            backend_url, "",                 # backend
+            backend_url,                      # duplicate frontend URL
+            "https://github.com/company/web.git", "",
+            "backend=https://github.com/company/other.git",  # duplicate ID
+            f"docs={backend_url}",             # duplicate URL
+            "docs=https://github.com/company/docs.git", "",
+            "",                                # finish extra repositories
+            "Invalid_ID", "my-project",       # Project ID retry
+        ])
+        with mock.patch.object(pks, "init_cwd", return_value=self.tmp), \
+                mock.patch.object(pks, "ask_input",
+                                  side_effect=lambda *a, **k: next(answers)):
+            plan, _ = pks.build_init_plan(self._args(), interactive=True)
+        self.assertEqual([repo.id for repo in plan.repositories],
+                         ["backend", "frontend", "docs"])
+        self.assertEqual(plan.project_id, "my-project")
+
+    def test_plan_review_menu_supports_confirm_edit_and_cancel(self):
+        choices = iter(["bad", "1", "2", "3", "0"])
+        with mock.patch.object(pks, "ask_input", side_effect=lambda *a, **k: next(choices)):
+            self.assertEqual(pks.ask_plan_review_action(), "confirm")
+            self.assertEqual(pks.ask_plan_review_action(), "edit_project")
+            self.assertEqual(pks.ask_plan_review_action(), "edit_repositories")
+            self.assertEqual(pks.ask_plan_review_action(), "cancel")
+
+    def test_edit_project_settings_revalidates_project_id_and_paths(self):
+        workspace = self.tmp / "workspace"
+        workspace.mkdir()
+        new_workspace = self.tmp / "workspace-new"
+        new_instance = self.tmp / "instance-new"
+        plan = pks.InitPlan(
+            project_name="old-project",
+            project_id="old-project",
+            workspace=str(workspace),
+            instance_name=pks.INSTANCE_NAME,
+            repositories=[pks.RepositorySpec("backend", "https://github.com/acme/api.git", "backend")],
+            instance_path=str(workspace / pks.INSTANCE_NAME),
+        )
+        answers = iter([
+            "new-project-name",
+            "Bad_ID", "new-project",
+            str(new_workspace),
+            str(new_instance),
+        ])
+        args = argparse.Namespace(project_name=None, project_id=None, workspace=None,
+                                  instance_path=None)
+        with mock.patch.object(pks, "ask_input", side_effect=lambda *a, **k: next(answers)):
+            pks.edit_project_settings_interactive(args, plan, local_mode=False)
+        self.assertEqual(args.project_name, "new-project-name")
+        self.assertEqual(args.project_id, "new-project")
+        self.assertEqual(Path(args.workspace), new_workspace)
+        self.assertEqual(Path(args.instance_path), new_instance)
 
 
 # ---------------------------------------------------------------- E2E（本地 bare repo）
