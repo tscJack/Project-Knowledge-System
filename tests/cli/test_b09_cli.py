@@ -502,6 +502,28 @@ class TestWizard(B09TestBase):
                          ["backend", "frontend", "docs"])
         self.assertEqual(plan.project_id, "my-project")
 
+    def test_local_workspace_quick_check_allows_registered_source_repositories(self):
+        workspace = self.tmp / "brownfield-workspace"
+        workspace.mkdir()
+        self.make_source_repo(workspace / "backend", {"pom.xml": POM})
+        self.make_source_repo(workspace / "frontend", {"package.json": "{}"})
+        errors = pks.workspace_quick_check(
+            workspace, require_parent=True, allow_existing_contents=True
+        )
+        self.assertEqual(errors, [])
+
+    def test_relative_instance_path_uses_workspace_as_local_mode_base(self):
+        workspace = self.tmp / "workspace"
+        local_path = pks.interactive_instance_path(
+            "pks-data", workspace, local_mode=True
+        )
+        remote_path = pks.interactive_instance_path(
+            "pks-data", workspace, local_mode=False
+        )
+        self.assertEqual(local_path, workspace / "pks-data")
+        self.assertNotEqual(remote_path, local_path)
+        self.assertEqual(remote_path, Path.cwd() / "pks-data")
+
     def test_plan_review_menu_supports_confirm_edit_and_cancel(self):
         choices = iter(["bad", "1", "2", "3", "0"])
         with mock.patch.object(pks, "ask_input", side_effect=lambda *a, **k: next(choices)):
