@@ -350,12 +350,16 @@ class TestGitAccessLocal(unittest.TestCase):
             seed = self.tmp / (name + "-seed")
             seed.mkdir()
             (seed / "README.md").write_text("seed\n", encoding="utf-8")
-            for args in (["git", "-C", str(seed), "init", "-b", "main"],
-                         ["git", "-C", str(seed), "add", "-A"],
-                         ["git", "-C", str(seed), "commit", "-m", "s"]):
-                subprocess.run(args, capture_output=True, shell=False)
+            for args in (
+                ["git", "-C", str(seed), "init", "-b", "main"],
+                ["git", "-C", str(seed), "config", "user.name", "PKS Tests"],
+                ["git", "-C", str(seed), "config", "user.email", "pks-tests@example.invalid"],
+                ["git", "-C", str(seed), "add", "-A"],
+                ["git", "-C", str(seed), "commit", "-m", "s"],
+            ):
+                subprocess.run(args, capture_output=True, shell=False, check=True)
             subprocess.run(["git", "-C", str(seed), "push", str(path), "main"],
-                           capture_output=True, shell=False)
+                           capture_output=True, shell=False, check=True)
         return path
 
     def test_empty_repo_recognized_not_invalid(self):
@@ -460,9 +464,17 @@ class TestWizardHTTPAndName(unittest.TestCase):
         self.assertNotIn("智慧业务系统", plan.workspace)
 
     def test_name_with_custom_workspace_path(self):
+        import shutil
+        import tempfile
+
+        temp_root = Path(tempfile.mkdtemp(prefix="pks-custom-workspace-"))
+        self.addCleanup(shutil.rmtree, temp_root, ignore_errors=True)
+        custom_workspace = temp_root / "biz-app"
+        custom_workspace.mkdir()
+
         inputs = iter([
             "My Biz App",                              # 项目名称
-            "D:\\code\\biz-app",                       # Workspace（自定义绝对路径）
+            str(custom_workspace),                     # 当前平台有效的自定义绝对路径
             "",                                        # PKS 实例目录（默认）
             "git@github.com:company/api.git",          # 后端
             "",                                        # 后端代码分支（默认）
@@ -472,7 +484,8 @@ class TestWizardHTTPAndName(unittest.TestCase):
                                side_effect=lambda *a, **k: next(inputs)):
             plan, _ = pks.build_init_plan(self._args(), interactive=True)
         self.assertEqual(plan.project_name, "My Biz App")
-        self.assertEqual(Path(plan.workspace).name, "biz-app")   # 自定义路径原样
+        self.assertEqual(Path(plan.workspace).name, "biz-app")
+        self.assertTrue(Path(plan.workspace).samefile(custom_workspace))
         self.assertEqual(plan.project_id, "my-biz-app")          # ID 优先来自项目名
 
     def test_plan_renders_http_warning(self):
