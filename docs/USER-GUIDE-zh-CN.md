@@ -556,7 +556,7 @@ python "$PksRoot\pks.py" init --workspace "$Workspace" `
   --dry-run
 
 # 检查无误后执行
-python "$PksRoot\pks.py" attach --workspace "$Workspace" `
+python "$PksRoot\pks.py" init --workspace "$Workspace" `
   --local-repo backend=backend `
   --local-repo frontend=frontend `
   --non-interactive --yes
