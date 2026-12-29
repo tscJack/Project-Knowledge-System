@@ -57,6 +57,44 @@ class TestRouterContract(unittest.TestCase):
     def route(self, request, **kw):
         return route(request, **kw)
 
+    def test_simple_label_edit_uses_quick_change_without_feature_or_bug_workflow(self):
+        """简单标题文案调整走轻量路径，不误判为 Feature / BUG。"""
+        r = self.route("将用户详情页标题改成账户详情，仅调整页面文案。",
+                       capabilities=["frontend-ui"], project_id="demo")
+        self.assertEqual(r["task"]["type"], "quick-change")
+        self.assertEqual(r["workflow"]["primary"], "quick-change")
+        self.assertEqual(r["role"]["primary"], "frontend")
+        self.assertIn("frontend", r["retrieval"]["required_domains"])
+        self.assertNotIn("backend", r["retrieval"]["required_domains"])
+        self.assertFalse(r["recheck_triggers"])
+        self.assertNotIn("bugs-incidents", r["retrieval"]["required_domains"])
+        self.assertNotIn("feature-work", r["retrieval"]["required_domains"])
+
+    def test_quick_change_rechecks_cross_repository_and_sensitive_scope(self):
+        """轻量任务一旦出现跨端或敏感域信号，必须提示升级复核。"""
+        cases = [
+            ("同时修改前端页面和后端接口",
+             ["frontend-ui", "backend-api-provider"], {"frontend", "backend"}),
+            ("修改支付回调配置",
+             ["backend-api-provider"], {"security", "external-integration"}),
+        ]
+        for request, capabilities, expected_domains in cases:
+            with self.subTest(request=request):
+                result = self.route(request, capabilities=capabilities, project_id="demo")
+                self.assertEqual(result["task"]["type"], "quick-change")
+                self.assertTrue(expected_domains.issubset(set(result["retrieval"]["required_domains"])))
+                self.assertTrue(result["recheck_triggers"])
+                self.assertTrue(any("初判 quick-change" in item for item in result["recheck_triggers"]))
+
+    def test_quick_change_with_unresolved_role_requires_recheck(self):
+        """无法确定目标工程角色时，不得无条件走轻量路径。"""
+        result = self.route("修改现有模块",
+                            capabilities=["frontend-ui", "backend-api-provider"],
+                            project_id="demo")
+        self.assertEqual(result["task"]["type"], "quick-change")
+        self.assertIsNone(result["role"]["primary"])
+        self.assertTrue(any("目标角色未确定" in item for item in result["recheck_triggers"]))
+
     def test_continue_feature_maps_feature_workflow(self):
         """验收：continue-feature 不产生独立工作流状态机。"""
         r = self.route("继续 FEAT-DEMO-001 的 Backend Workstream",
