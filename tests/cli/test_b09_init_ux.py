@@ -551,6 +551,8 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         self.assertIn("四、初始化执行进度", out)
         self.assertIn("五、初始化结果", out)
         self.assertIn("初始化完成", out)
+        self.assertIn("接入方式：远端仓库 Clone", out)
+        self.assertIn("Project ID", out)
         # 状态标签与阶段顺序
         for phrase in ("[完成] 远端仓库验证：backend",
                        "[完成] 仓库克隆：backend",
@@ -616,6 +618,53 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         self.assertNotIn("ʧ��", c.stdout)
         self.assertNotIn("Passed=", c.stdout)
         self.assertNotIn("[Passed]", c.stdout)
+
+    def test_git_clone_streams_actual_progress_to_callback(self):
+        class FakeProcess:
+            def __init__(self):
+                self.stderr = io.StringIO(
+                    "Receiving objects:  10% (1/10), 1.00 KiB | 1.00 MiB/s\\r"
+                    "Receiving objects: 100% (10/10), 8.00 KiB | 2.00 MiB/s\\n"
+                )
+                self.returncode = 0
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+            def kill(self):
+                self.returncode = -9
+
+        fake = FakeProcess()
+        progress = []
+        target = self.tmp / "streamed-clone"
+        with mock.patch.object(pks.subprocess, "Popen", return_value=fake) as popen:
+            rc, stderr = pks.git_clone(
+                "https://git.example.com/org/backend.git",
+                target,
+                progress_callback=progress.append,
+            )
+
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(progress), 2)
+        self.assertIn("Receiving objects:  10%", progress[0])
+        self.assertIn("Receiving objects: 100%", progress[1])
+        self.assertIn("--progress", popen.call_args.args[0])
+        self.assertIn("Receiving objects: 100%", stderr)
+
+    def test_clone_progress_callback_reports_real_phases_without_excessive_noise(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            report = pks.clone_progress_callback("backend")
+            report("Receiving objects:  10% (1/10)")
+            report("Receiving objects:  19% (2/10)")
+            report("Receiving objects:  20% (3/10)")
+            report("Resolving deltas: 100% (10/10)")
+
+        rendered = output.getvalue()
+        self.assertIn("接收对象 10%", rendered)
+        self.assertNotIn("接收对象 19%", rendered)
+        self.assertIn("接收对象 20%", rendered)
+        self.assertIn("解析差异 100%", rendered)
 
     def test_verbose_shows_details_and_raw_output(self):
         ws = self.tmp / "ws-verbose"
@@ -800,6 +849,20 @@ class TestBrownfieldAttach(BranchExecutionBase):
         self.assertIn("有未提交变化（保留）", output)
         self.assertIn("Workspace 已有 AGENTS.md，PKS 未覆盖原文件", output)
         self.assertIn("已有项目接入完成", output)
+        # 与远端 Clone 使用同一结果布局，且明确保留本地接入语义。
+        for phrase in (
+            "五、初始化结果",
+            "接入方式：已有本地仓库接入（不 Clone）",
+            "Project ID",
+            "Workspace",
+            "PKS 实例",
+            "已关联仓库：",
+            "backend → main",
+            "AGENTS.md",
+            "完整性校验：",
+            "源码仓库状态：接入前后 Git Root / HEAD / 分支 / 工作区状态 / Remote 快照一致",
+        ):
+            self.assertIn(phrase, output)
 
         config = yaml.safe_load((instance / ".pks" / "config.yaml").read_text(encoding="utf-8"))
         profile = yaml.safe_load((instance / "project" / "PROFILE.yaml").read_text(encoding="utf-8"))
