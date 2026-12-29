@@ -149,6 +149,15 @@ class DeleteSafetyCLITest(unittest.TestCase):
         self.assertEqual(result.returncode, 4)
         self.assertIn("受保护", payload["errors"][0])
 
+
+    def test_uncommitted_file_is_reported_without_reading_contents(self):
+        target = self.scope / "private.key"
+        target.write_text("PRIVATE KEY MATERIAL MUST NOT BE READ", encoding="utf-8")
+        result, payload = self.check(target)
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("受保护", payload["errors"][0])
+        self.assertTrue(target.exists())
+
     def test_git_uncommitted_changes_are_reported(self):
         target = self.scope / "app.py"
         target.write_text("print('changed')\n", encoding="utf-8")
@@ -162,7 +171,10 @@ class DeleteSafetyCLITest(unittest.TestCase):
         target = self.repo / ".git"
         result, payload = self.check(target, recursive=True, scope=self.repo)
         self.assertEqual(result.returncode, 4)
-        self.assertIn("仓库外路径", payload["errors"][0]) if "仓库外路径" in payload["errors"][0] else self.assertIn("关键路径", payload["errors"][0])
+        self.assertTrue(
+            "仓库外路径" in payload["errors"][0] or "关键路径" in payload["errors"][0],
+            payload["errors"][0],
+        )
 
     def test_wildcard_target_is_rejected(self):
         result, payload = self.check(str(self.scope / "*.py"))
