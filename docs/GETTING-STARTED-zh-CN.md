@@ -49,9 +49,9 @@ git clone https://github.com/tscJack/Project-Knowledge-System.git
 
 ## 5. 初始化一个项目
 
-### 5.0 已有本地项目：使用 Attach，不要重复 Clone
+### 5.0 已有本地项目：仍从 init 进入，不要重复 Clone
 
-如果项目源码已经在本机，并且包含一个或多个独立 Git 仓库，使用 `pks.py attach`。它会在已有 Workspace 中创建独立 Project PKS Instance，并原地关联本地仓库。
+如果项目源码已经在本机，并且包含一个或多个独立 Git 仓库，仍使用统一入口 `pks.py init`，选择“已有本地仓库”模式。它会创建独立 Project PKS Instance，并原地关联本地仓库。
 
 例如：
 
@@ -66,9 +66,9 @@ python "$PksRoot\pks.py" attach --workspace "$Workspace" --repo backend=backend 
 python "$PksRoot\pks.py" attach --workspace "$Workspace" --repo backend=backend --repo frontend=frontend --yes
 ```
 
-Attach 要求 Workspace 位于所有源码 Git Root 之外；每个 `--repo ID=PATH` 必须指向一个独立 Git Root，可以位于 Workspace 内部，也可以位于 Workspace 外部。相对路径以 Workspace 为基准，绝对路径也可使用，但 Workspace 与源码仓库必须位于同一盘符/卷，以便保存可移植的相对路径。若 Workspace 本身就是 Git Root，请不要在该目录写入 PKS 指针；可在产品数据目录创建一个独立 Workspace，再用绝对路径关联原有源码仓库。
+本地仓库模式要求 Workspace 位于所有源码 Git Root 之外；每个 `--repo ID=PATH` 必须指向一个独立 Git Root，可以位于 Workspace 内部，也可以位于 Workspace 外部。相对路径以 Workspace 为基准，绝对路径也可使用，但 Workspace 与源码仓库必须位于同一盘符/卷，以便保存可移植的相对路径。若 Workspace 本身就是 Git Root，请不要在该目录写入 PKS 指针；可在产品数据目录创建一个独立 Workspace，再用绝对路径关联原有源码仓库。
 
-Attach 不 Clone、不移动源码、不切换分支、不修改源码 Git 配置或文件。已有入口文件（如 `AGENTS.md`）不会被覆盖；若现有入口尚未引用 `.pks-workspace.yaml`，需人工合并 PKS 定位引用。默认 Instance 目录必须不存在，已有 Instance 不会被覆盖。
+该模式不 Clone、不移动源码、不切换分支、不修改源码 Git 配置或文件。已有入口文件（如 `AGENTS.md`）不会被覆盖；若现有入口尚未引用 `.pks-workspace.yaml`，需人工合并 PKS 定位引用。默认 Instance 目录必须不存在，已有 Instance 不会被覆盖。
 
 如果你要从远端 Clone 新项目，请继续使用下方 `pks.py init` 流程。
 
