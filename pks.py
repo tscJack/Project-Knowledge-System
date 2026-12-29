@@ -4124,7 +4124,6 @@ def cmd_runtime_bind(args) -> int:
 
 
 # ---------------------------------------------------------------- doctor
-# ---------------------------------------------------------------- doctor
 
 def cmd_doctor(args) -> int:
     out(ui.section("PKS doctor：本机与产品检查", stream=sys.stdout))
