@@ -16,7 +16,7 @@
 | `python /path/to/Project-Knowledge-System/pks.py init` | 交互式初始化：Git URL 验证 → Clone → Project PKS Instance（B0）→ 最小 Profile（B1）→ 校验 |
 | `python /path/to/Project-Knowledge-System/pks.py repo ...` | Repository 生命周期管理：list / inspect / remove / move / restore / reconcile |
 | `python /path/to/Project-Knowledge-System/pks.py doctor` | 检查 Python 3.11+、Git、PyYAML / jsonschema 与产品必要文件（只读，不安装） |
-| `python /path/to/Project-Knowledge-System/pks.py attach ...` | 在已有 Workspace 中原地关联本地 Git 仓库；不 Clone、不移动源码 |
+| `python /path/to/Project-Knowledge-System/pks.py init --local-repo ID=PATH ...` | 在统一 init 流程中原地关联已有本地 Git 仓库；不 Clone、不移动源码 |
 
 `pks.py init` 是编排层：内部复用 `scripts/b0_install.py`、`scripts/b1_profile.py`、`scripts/validate_instance.py`、`scripts/pks_check.py`，不复制其核心业务逻辑。底层脚本继续保留给维护者（见 [`../scripts/README.md`](../scripts/README.md)）。
 
@@ -37,7 +37,7 @@
 | `--project-name NAME` | 项目展示名称；缺省从 Workspace / 仓库名推导 |
 | `--project-id SLUG` | 稳定项目 ID；缺省自动推导，纯中文名等无 ASCII slug 时使用 `project-<稳定哈希>` 后备并提示 |
 | `--dry-run` | 只做本地输入与路径计划检查；不访问网络、不创建 `.venv`、不安装依赖、不写入任何文件 |
-| `--non-interactive` | 非交互模式；必须同时提供 `--workspace`、至少一个仓库 URL 和 `--yes` |
+| `--non-interactive` | 非交互模式；必须同时提供 `--workspace`、至少一个仓库 URL 和 `--non-interactive --yes` |
 | `--yes` | 显式授权计划执行（非交互模式必需；交互模式用于跳过确认提问） |
 | `--resume` | 从 `<workspace>/.pks-init/state.json` 恢复未完成的初始化 |
 | `--reconfigure` | 对已初始化 Workspace 修改配置：展示差异计划并重新确认（首版仅自动应用新增仓库） |
@@ -66,13 +66,13 @@
 
 附加规则：`.git` 后缀可选；任意层级 Group / 反向代理子路径均可；合法 URL 编码路径原样保留（不改写、不转大小写）；不限制 Git 服务品牌；`git://` 明文协议默认不支持并给出明确原因；`file://` 与本地路径不是 Git URL（本地已有仓库请直接用 `b0_install.py --repo id=本地路径`）。
 
-### 2.3 `attach`：已有本地项目接入
+### 2.3 `init --local-repo`：已有本地项目接入
 
 ```powershell
-python /path/to/Project-Knowledge-System/pks.py attach `
+python /path/to/Project-Knowledge-System/pks.py init `
   --workspace "D:\Projects\MyApp" `
-  --repo backend=backend `
-  --repo frontend=frontend `
+  --local-repo backend=backend `
+  --local-repo frontend=frontend `
   --dry-run
 
 # 计划检查无误后执行
