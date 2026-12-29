@@ -388,13 +388,6 @@ def inspect_delete_plan(
             if _same_path(target, workspace) or _is_within(workspace, target):
                 raise ValueError(f"禁止删除 Workspace 根目录或包含 Workspace 的上级目录：{target}")
 
-            target_git_probe = target if target.is_dir() else target.parent
-            target_git_root = _git_root(target_git_probe)
-            if target_git_root is None or not _same_path(target_git_root, repo_root):
-                raise ValueError(
-                    f"删除目标位于嵌套 Git 仓库或无法确定 Git Root：{target}"
-                )
-
             if not _is_within(target, repo_root) or _same_path(target, repo_root):
                 raise ValueError(f"禁止删除 Source Repository 根目录或仓库外路径：{target}")
             if not _is_within(target, scope) or _same_path(target, scope):
@@ -404,6 +397,13 @@ def inspect_delete_plan(
             for part in relative_parts:
                 if _protected_name(part):
                     raise ValueError(f"删除目标包含受保护的关键路径：{part}")
+
+            target_git_probe = target if target.is_dir() else target.parent
+            target_git_root = _git_root(target_git_probe)
+            if target_git_root is None or not _same_path(target_git_root, repo_root):
+                raise ValueError(
+                    f"删除目标位于嵌套 Git 仓库或无法确定 Git Root：{target}"
+                )
             if not target.is_dir() and not target.is_file():
                 raise ValueError(f"目标不是普通文件或目录，拒绝删除：{target}")
             if target.is_dir() and not recursive:
