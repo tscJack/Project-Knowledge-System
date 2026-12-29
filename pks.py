@@ -3448,9 +3448,6 @@ def cmd_init(args) -> int:
         # 按非交互模式校验（要求显式 --yes），不静默读取 EOF。
         interactive = False
         auto_noninteractive = True
-    if not interactive and not args.resume and not getattr(args, "reconfigure", False):
-        print_noninteractive_mode_notice(auto_detected=auto_noninteractive)
-
     # ---- Phase 0：产品完整性（缺文件 → blocked，不进入任何写操作）----
     missing = check_product_files()
     if missing:
@@ -3514,6 +3511,9 @@ def cmd_init(args) -> int:
             err("[参数错误] --reconfigure 需要提供 --workspace。")
             return EXIT_USAGE
         return cmd_reconfigure(args, interactive, deps_missing)
+
+    if not interactive:
+        print_noninteractive_mode_notice(auto_detected=auto_noninteractive)
 
     # ---- 非交互完整性：Workspace + 至少一个 URL + --yes ----
     if not interactive:
