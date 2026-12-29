@@ -724,7 +724,9 @@ class TestBrownfieldAttach(BranchExecutionBase):
         return path
 
     def run_attach(self, *args: str):
-        return capture(lambda: pks.main(["attach", *[str(a) for a in args]]))
+        # Compatibility name in the test class only; the public command is unified as init.
+        normalized = ["--local-repo" if str(a) == "--repo" else str(a) for a in args]
+        return capture(lambda: pks.main(["init", *normalized]))
 
     def test_attach_existing_multi_repo_workspace_without_touching_sources(self):
         ws = self.tmp / "existing-workspace"
@@ -790,7 +792,7 @@ class TestBrownfieldAttach(BranchExecutionBase):
             "--workspace", ws, "--repo", "backend=backend", "--dry-run")
         self.assertEqual(rc, pks.EXIT_OK, output)
         self.assertIn("dry-run", output)
-        self.assertIn("不 Clone", output)
+        self.assertIn("Git Clone", output)
         self.assertFalse((ws / pks.INSTANCE_NAME).exists())
         self.assertFalse((ws / ".pks-workspace.yaml").exists())
         self.assertEqual(pks._attach_git_snapshot(repo), before)
