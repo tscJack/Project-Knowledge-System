@@ -206,6 +206,7 @@ class TestTerminalCompat(unittest.TestCase):
         """
         tty_like = _FakeStream(tty=True)  # 无真实控制台句柄
         with mock.patch.dict(os.environ, {"TERM": "xterm"}, clear=False), \
+                mock.patch.object(ui.os, "name", "nt"), \
                 mock.patch.object(ui, "_windows_vt_enabled", return_value=False):
             self.assertFalse(ui.supports_color(tty_like))
             for text in (ui.step_nav(1, stream=tty_like),
@@ -218,6 +219,7 @@ class TestTerminalCompat(unittest.TestCase):
         """VT 可用时颜色正常启用（颜色能力未被完全删除）。"""
         tty_like = _FakeStream(tty=True)
         with mock.patch.dict(os.environ, {"TERM": "xterm"}, clear=False), \
+                mock.patch.object(ui.os, "name", "nt"), \
                 mock.patch.object(ui, "_windows_vt_enabled", return_value=True):
             self.assertTrue(ui.supports_color(tty_like))
             self.assertIn("\033[", ui.step_nav(1, stream=tty_like))

@@ -92,8 +92,12 @@ class TestWorkspaceDefault(unittest.TestCase):
         custom = Path(tempfile.mkdtemp(prefix="pks-v4-custom-"))
         self.addCleanup(shutil.rmtree, custom, ignore_errors=True)
         ws, inst = pks.wizard_default_paths(_args(workspace=str(custom)))
-        self.assertEqual(ws, str(custom.resolve()))
-        self.assertEqual(inst, str(custom.resolve() / "project-pks"))
+        self.assertTrue(Path(ws).is_absolute())
+        # Windows may spell the same directory with an 8.3 short path or its long path.
+        # Compare filesystem identity, not the textual representation of the path.
+        self.assertTrue(Path(ws).samefile(custom))
+        self.assertEqual(Path(inst).name, pks.INSTANCE_NAME)
+        self.assertTrue(Path(inst).parent.samefile(custom))
 
     def test_relative_workspace_resolved_against_cwd(self):
         rel = "relative-ws"
@@ -110,8 +114,12 @@ class TestInstanceDefault(unittest.TestCase):
         self.addCleanup(shutil.rmtree, ws2, ignore_errors=True)
         _, i1 = pks.wizard_default_paths(_args(workspace=str(ws1)))
         _, i2 = pks.wizard_default_paths(_args(workspace=str(ws2)))
-        self.assertEqual(i1, str(ws1.resolve() / "project-pks"))
-        self.assertEqual(i2, str(ws2.resolve() / "project-pks"))
+        # The instance directory need not exist yet; its existing parent must identify
+        # the selected Workspace even when Windows uses an 8.3 path alias.
+        self.assertEqual(Path(i1).name, pks.INSTANCE_NAME)
+        self.assertEqual(Path(i2).name, pks.INSTANCE_NAME)
+        self.assertTrue(Path(i1).parent.samefile(ws1))
+        self.assertTrue(Path(i2).parent.samefile(ws2))
         self.assertNotEqual(i1, i2)
 
     def test_instance_name_fixed_lowercase(self):
