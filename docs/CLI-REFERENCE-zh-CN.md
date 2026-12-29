@@ -88,7 +88,7 @@ python /path/to/Project-Knowledge-System/pks.py attach `
 | 参数 | 说明 |
 |---|---|
 | `--workspace PATH` | 已有 Workspace，必须存在且位于所有源码 Git Root 之外 |
-| `--repo ID=PATH` | 本地 Git 仓库，可重复；相对路径以 Workspace 为基准，必须指向独立 Git Root |
+| `--repo ID=PATH` | 本地 Git 仓库，可重复；相对路径以 Workspace 为基准，也可传绝对路径；必须指向独立 Git Root |
 | `--instance-path PATH` | 独立 PKS Instance 目录；相对路径以 Workspace 为基准，默认 `<Workspace>/project-pks` |
 | `--project-name NAME` | 项目展示名称（缺省使用 Workspace 目录名） |
 | `--project-id SLUG` | 稳定 Project ID（缺省自动生成） |
@@ -99,8 +99,8 @@ python /path/to/Project-Knowledge-System/pks.py attach `
 
 安全边界：
 
-- Workspace 不得位于任何现有 Git Root 内；若项目根本身就是 Git Root，请选择仓库之外的共同父目录作为 Workspace。
-- 每个本地仓库路径必须是 Workspace 内部的独立 Git Root；Monorepo 应关联仓库根目录，不要传普通子目录。
+- Workspace 不得位于任何现有 Git Root 内；若项目根本身就是 Git Root，可创建一个独立的 PKS Workspace，再通过 `--repo app=D:\Projects\MyApp` 关联原仓库。Workspace 与源码仓库必须位于同一盘符/卷；跨盘符无法生成当前相对路径配置，会在写入前阻断。
+- 每个本地仓库路径必须指向独立 Git Root，可以位于 Workspace 内部或外部；不允许指向 Workspace 本身，也不允许仓库彼此嵌套。Monorepo 应关联仓库根目录，不要传普通子目录。
 - 不 Clone、不移动源码、不切换分支、不修改源码仓库 Git 配置或文件；执行前后会核对源码仓库 HEAD、分支、工作区状态和 Remote。
 - 默认 Instance 目标必须不存在；Workspace 已有 `.pks-workspace.yaml`、初始化状态或目标 Instance 时阻断，不自动接管。
 - 已存在的 `AGENTS.md` / `CLAUDE.md` 保留原样。没有 PKS 定位引用时，需人工合并后 Agent 才能从 Workspace 根自动发现实例。
