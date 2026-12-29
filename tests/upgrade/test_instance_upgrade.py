@@ -144,7 +144,7 @@ class InstanceUpgradeTest(unittest.TestCase):
         source.write_text("新版核心规则\n", encoding="utf-8")
         result, output = self._capture()
         self.assertEqual(result, EXIT_OK, output)
-        self.assertIn("受管文件差异预览", output)
+        self.assertIn("\n受管文件差异预览", output)
         self.assertIn("新版核心规则", output)
         self.assertEqual((self.instance / "agent-system" / "CORE-RULES.md").read_text(
             encoding="utf-8"), FILES["agent-system/CORE-RULES.md"])
@@ -161,6 +161,15 @@ class InstanceUpgradeTest(unittest.TestCase):
             encoding="utf-8"))
         self.assertEqual(lock["product_version"], "0.1.0")
         self.assertEqual(lock["managed_files"]["agent-system/CORE-RULES.md"]["state"], "managed")
+
+    def test_legacy_instance_without_baseline_reports_upgrade_even_when_files_match(self):
+        lock_path = self.instance / ".pks" / "managed-files.lock.yaml"
+        lock_path.unlink()
+        result, output = self._capture()
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertIn("[只读预检] 检测到 Instance 需要同步", output)
+        self.assertNotIn("已与当前 Product Runtime 一致", output)
+        self.assertTrue(lock_path.is_file() is False)
 
     def test_local_modification_is_preserved_then_can_be_explicitly_accepted(self):
         target = self.instance / "agent-system" / "CORE-RULES.md"

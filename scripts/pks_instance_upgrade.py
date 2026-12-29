@@ -561,16 +561,16 @@ def _print_plan(plan: dict) -> None:
         }
         print(f"  [{labels.get(action, action)}] {item['destination']} — {item['reason']}")
     if plan.get("diffs"):
-        print("\\n受管文件差异预览（最多展示 400 行）：")
+        print("\n受管文件差异预览（最多展示 400 行）：")
         remaining = 400
         for path, diff in plan["diffs"].items():
             if remaining <= 0:
                 print("  ……其余差异已省略；请逐文件检查后再执行。")
                 break
-            print(f"\\n--- {path} ---")
+            print(f"\n--- {path} ---")
             rendered = diff.splitlines(keepends=True)
             for line in rendered[:remaining]:
-                sys.stdout.write(line if line.endswith("\\n") else line + "\\n")
+                sys.stdout.write(line if line.endswith("\n") else line + "\n")
             remaining -= min(len(rendered), remaining)
             if len(rendered) > 400:
                 print("  ……该文件差异过长，已截断。")
@@ -688,15 +688,13 @@ def run_instance_upgrade(instance_root: Path, product_root: Path, *,
         }
         plan = _plan(Path(instance_root), Path(product_root), accepts)
         _print_plan(plan)
-        pending = [item for item in plan["actions"]
-                   if item["action"] in ("update", "add", "accept")]
         review = [item for item in plan["actions"] if item["action"] == "review"]
         if not apply:
             print("")
-            if pending or review or plan["installed_version"] != plan["target_version"]:
-                print("[只读预检] 未写入任何文件。确认后使用 --yes 执行升级。")
+            if plan["needs_update"]:
+                print("[只读预检] 检测到 Instance 需要同步受管文件、安装基线或 Product Runtime 定位；本次未写入任何文件。检查差异后使用 --yes 执行升级。")
             else:
-                print("[通过] Instance 已与当前 Product Runtime 一致。")
+                print("[通过] Instance 已与当前 Product Runtime 一致，无需升级。")
             if review:
                 print("[注意] 本地修改/缺少历史基线的文件默认保留；检查差异后可逐个使用 --accept-managed <相对路径> 明确接受覆盖。")
             return EXIT_OK
