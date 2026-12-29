@@ -101,6 +101,23 @@ python /path/to/Project-Knowledge-System/pks.py init `
   --non-interactive --yes
 ```
 
+交互式录入：
+
+通过 `python pks.py init` 选择“已有本地仓库”后，每个仓库单独输入一行，格式为 `仓库ID=本地路径`，例如：
+
+```text
+backend=D:\Projects\MyApp\backend
+frontend=D:\Projects\MyApp\frontend
+```
+
+- 仓库 ID 只能使用小写字母、数字和连字符，例如 `backend`、`frontend`、`api-service`。
+- 输入完成后，直接空回车或输入 `n` / `N` 结束录入。
+- 同一个 ID 不能重复；不同 ID 也不能指向同一个 Git Root。重复路径会提示已登记的 ID。
+- 路径可以包含空格；交互输入时不要额外添加引号。
+- 如果误输入格式，按提示修正后重新输入即可；没有成功登记任何仓库时不能结束并继续初始化。
+
+命令行参数模式仍使用 `--local-repo ID=PATH`，本节的结束方式只适用于交互录入。
+
 参数：
 
 | 参数 | 说明 |
