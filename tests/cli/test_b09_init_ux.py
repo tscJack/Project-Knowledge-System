@@ -220,7 +220,9 @@ class TestWizardPromptsZhAndBranches(unittest.TestCase):
             prompts.append(prompt)
             return next(answers)
 
-        with mock.patch.object(pks, "ask_input", side_effect=fake_ask):
+        with mock.patch.object(pks, "ask_input", side_effect=fake_ask), \
+                mock.patch.object(pks, "workspace_quick_check", return_value=[]), \
+                mock.patch.object(pks, "instance_quick_check", return_value=[]):
             _, out = capture(lambda: pks.build_init_plan(self._args(), interactive=True))
         joined = "\n".join(prompts)
         for phrase in ("项目名称", "工作区路径", "PKS 实例目录", "Git 地址", "代码分支"):
@@ -241,7 +243,9 @@ class TestWizardPromptsZhAndBranches(unittest.TestCase):
             prompts.append(prompt)
             return next(answers)
 
-        with mock.patch.object(pks, "ask_input", side_effect=fake_ask):
+        with mock.patch.object(pks, "ask_input", side_effect=fake_ask), \
+                mock.patch.object(pks, "workspace_quick_check", return_value=[]), \
+                mock.patch.object(pks, "instance_quick_check", return_value=[]):
             plan, _ = pks.build_init_plan(self._args(), interactive=True)
         self.assertEqual(sum("代码分支" in p for p in prompts), 1)
         self.assertEqual(plan.repositories[0].branch, "")
@@ -253,7 +257,9 @@ class TestWizardPromptsZhAndBranches(unittest.TestCase):
             "", "", "", "",
         ])
         with mock.patch.object(pks, "ask_input",
-                               side_effect=lambda *a, **k: next(answers)):
+                               side_effect=lambda *a, **k: next(answers)), \
+                mock.patch.object(pks, "workspace_quick_check", return_value=[]), \
+                mock.patch.object(pks, "instance_quick_check", return_value=[]):
             with mock.patch("sys.stdout", new_callable=io.StringIO) as buf:
                 plan, _ = pks.build_init_plan(self._args(), interactive=True)
         out = buf.getvalue()
