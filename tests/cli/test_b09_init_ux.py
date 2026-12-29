@@ -144,8 +144,9 @@ class TestSharedUi(unittest.TestCase):
         manifest = json.loads((PRODUCT_ROOT / "product-manifest.json")
                               .read_text(encoding="utf-8"))
         text = ui.product_banner(manifest["product_version"], stream=_FakeStream())
-        self.assertIn("PKS  项目知识系统", text)
-        self.assertIn("PROJECT KNOWLEDGE SYSTEM", text)
+        self.assertIn("Evertrail  续迹", text)
+        self.assertIn("PROJECT KNOWLEDGE CONTINUITY", text)
+        self.assertIn("PKS · 原 Project Knowledge System", text)
         self.assertIn("项目初始化", text)
         self.assertIn(f"产品版本：{manifest['product_version']}", text)
         self.assertEqual(pks.product_version(), manifest["product_version"])
@@ -159,7 +160,7 @@ class TestSharedUi(unittest.TestCase):
             self.assertNotIn(ch, text)
         self.assertIn("+", text)
         self.assertIn("|", text)
-        self.assertIn("PKS  项目知识系统", text)
+        self.assertIn("Evertrail  续迹", text)
 
     def test_encoding_fallback_detects_ascii_stream(self):
         with mock.patch.dict(os.environ, {}, clear=False):
@@ -652,7 +653,7 @@ class TestInitUxEndToEnd(BranchExecutionBase):
             env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn("\033[", r.stdout)
-        for phrase in ("PKS  项目知识系统", "三、初始化计划", "演示",
+        for phrase in ("Evertrail  续迹", "三、初始化计划", "演示",
                        "feature/login", "Project ID", "不执行", "[提示] dry-run"):
             self.assertIn(phrase, r.stdout)
         self.assertFalse(ws.exists())
