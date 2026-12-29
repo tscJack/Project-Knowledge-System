@@ -16,4 +16,4 @@
 - [ ] 简体中文正文；机器字段 / 枚举 / 路径保持英文
 - [ ] 涉及 Managed 文件时已同步 `MANAGED-FILES.md` 映射
 - [ ] 涉及 Schema / 模板时已通过静态校验（yaml 解析 + JSON Schema）
-- [ ] Manifest（`package-manifest.json`）已同步更新，无漏列
+- [ ] Manifest（`product-manifest.json`）已同步更新，无漏列

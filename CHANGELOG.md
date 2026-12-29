@@ -1,0 +1,36 @@
+# 更新记录（CHANGELOG）
+
+本文件记录面向使用者可见的产品版本变化。实现过程、临时测试日志和逐次提交记录不放在这里。
+
+## v0.1.0 — 2026-12-29
+
+**阶段定位：核心能力阶段性基线（预发行版本）。**
+
+### 主要能力
+
+- **项目接入：** 通过统一 CLI 完成 Workspace 与 Project PKS Instance 初始化、源码仓库 Clone、B0 / B1 和实例校验；支持恢复与显式重新配置。
+- **多仓库与生命周期：** 支持 Backend、Frontend、Monorepo 和附加仓库；通过稳定 Repository ID 管理关联、移动、移除、恢复和一致性核对。
+- **最小上下文：** 提供固定启动集、渐进式加载、语言政策和 Frontend / Backend / Full-stack 角色 Profile。
+- **任务路由：** 根据任务意图、项目能力和仓库证据生成临时 Route Result；证据不足时允许低置信度或待确认结果。
+- **历史发现：** 有限发现相关 Feature、BUG、API Contract，支持历史 Feature 续作与 BUG 复发识别。
+- **工作流：** 提供 BUG、Feature、TASKS、验收、API Contract、ADR、Integration 和 Handoff 等项目工作记录机制。
+- **知识生命周期：** 支持 Candidate、Validation、Promotion、Canonical Knowledge 检查与知识演进。
+- **知识检索：** 支持多关键词、文本规范化、匹配原因、确定性排序和适用性线索；不引入 RAG、Embedding 或向量数据库。
+- **质量保障：** 提供产品 / 实例 Checker、路由金标准、单元测试和 Linux / Windows 跨平台回归。
+
+### 阶段验证
+
+- main 分支合并后的 GitHub Actions Run #82：成功；完整测试目录矩阵执行通过。
+- PR #3 目标 HEAD 的测试矩阵：9 个目录共 591 项通过；Windows CLI 全量回归 264/264 通过。
+- 已有真实项目和 Agent / Harness 验证记录见 [兼容性报告](docs/AGENT-HARNESS-COMPATIBILITY.md)。
+
+### 已知限制与未完成验证
+
+- 不宣称全 Agent / 全模型兼容；GLM 和其他 Harness 仍有未完成的实测。
+- Candidate 审批、YAML 中英文分层、业务意图证据边界、冲突处理等扩展探针尚未全部完成。
+- 同一 Harness 下有 PKS / 无 PKS 的 A/B 效果对照尚未完成。
+- 不提供 GUI、Dashboard、云端知识服务、RAG 或向量检索。
+
+### 许可证
+
+自本版本起采用 Apache License 2.0，详见根目录 `LICENSE`。

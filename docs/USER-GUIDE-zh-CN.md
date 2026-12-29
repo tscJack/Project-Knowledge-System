@@ -1,12 +1,12 @@
 # PKS 使用手册（简体中文）
 
 > 产品：Project Knowledge System（PKS）
-> 当前版本：`v0.5.1`
+> 当前版本：`v0.1.0`
 > 文档语言：简体中文（`zh-CN`）
 > 机器标识：英文（字段、路径、ID、状态枚举、命令保持稳定）
-> 适用对象：使用 PKS 的前端、后端、全栈开发者，以及维护 PKS 产品的贡献者。
+> 适用对象：使用 PKS 的前端、后端和全栈开发者。第一次使用请先阅读[首次使用指南](GETTING-STARTED-zh-CN.md)；参与 PKS 产品开发请阅读[产品开发者指南](DEVELOPER-GUIDE-zh-CN.md)。
 
-本手册按任务组织，不需要从头到尾读完。直接跳到你当前要做的事：
+本手册是完整操作手册。第一次接触 PKS 时，建议先按[首次使用指南](GETTING-STARTED-zh-CN.md)完成第一次初始化，再按当前任务查阅本手册。内容按任务组织，不需要从头到尾读完：
 
 - 第一次接入项目 → §6（推荐先用 §6.0 的 `python pks.py init`）
 - 理解 PKS 在真实项目中如何工作 → §7
@@ -14,7 +14,7 @@
 - 处理 BUG / Feature / 知识 → §8.3 / §8.4 / §9
 - 查询命令参数与退出码 → 本手册只讲"怎么做"，完整接口见 [`CLI-REFERENCE-zh-CN.md`](CLI-REFERENCE-zh-CN.md)
 - 检查、故障排查 → §10 / §14
-- 维护 PKS 本身 → §3 / §13 与 [`scripts/README.md`](../scripts/README.md)、[`MANAGED-FILES.md`](../MANAGED-FILES.md)
+- 维护 PKS 产品本身 → 先读[产品开发者指南](DEVELOPER-GUIDE-zh-CN.md)，再查 [`scripts/README.md`](../scripts/README.md)、[`MANAGED-FILES.md`](../MANAGED-FILES.md)
 
 产品目标与设计原则的权威来源是 [`PRODUCT-VISION.md`](PRODUCT-VISION.md)；§1.3 只是便于使用的简要说明。
 
@@ -291,10 +291,28 @@ python scripts/pks_check.py product
 
 ### 6.0 推荐入口：`python pks.py init`（普通开发者）
 
-普通开发者只需记住一条命令。在 PKS 产品仓库根目录执行：
+普通开发者只需记住 `python pks.py init`。但要注意：**命令应在目标 Workspace 目录中运行**，因为默认 Workspace 就是启动命令时的当前终端目录。不要在 PKS 产品仓库根目录直接运行不带 `--workspace` 的初始化。
+
+PowerShell 示例（先修改两个路径）：
+
+```powershell
+$PksRoot = "D:\tools\Project-Knowledge-System"
+$Workspace = "D:\work\my-project"
+New-Item -ItemType Directory -Force $Workspace | Out-Null
+Set-Location $Workspace
+python "$PksRoot\pks.py" doctor
+python "$PksRoot\pks.py" init
+```
+
+Bash 示例：
 
 ```bash
-python pks.py init
+PKS_ROOT="/opt/Project-Knowledge-System"
+WORKSPACE="$HOME/work/my-project"
+mkdir -p "$WORKSPACE"
+cd "$WORKSPACE"
+python "$PKS_ROOT/pks.py" doctor
+python "$PKS_ROOT/pks.py" init
 ```
 
 简体中文向导依次收集：项目名称（先问名称，避免与路径混淆；例如：PKS，留空时根据工作区或仓库名称自动生成）、Workspace 路径（默认为启动 `init` 命令时的当前终端工作目录，回车接受；也可输入自定义绝对路径，相对路径按当前终端工作目录解析）、PKS 实例目录（默认 `<Workspace>/project-pks`，回车接受；也可输入独立绝对路径——允许在 Workspace 外部或不同盘符）、后端 Git 地址（可留空）、前端 Git 地址（可留空）、两端都留空时的单仓库 / Monorepo Git 地址、可选附加仓库（`id=url`）、Project ID（可全部回车自动推导）。确认初始化计划后，CLI 自动完成：
@@ -1264,7 +1282,7 @@ E:\PKSData\MyProject
 
 ## 16. 产品状态与已验证范围
 
-当前产品状态为 `0.1.0-dev`，属于预发行开发版本。当前已具备并经静态/真实项目检查的核心能力包括：
+当前产品状态为 `0.1.0`，属于预发行开发版本。当前已具备并经静态/真实项目检查的核心能力包括：
 
 - 独立 Project PKS Instance 创建及 Git 边界；
 - B0 / B1 渐进初始化与独立的 B2 首任务发现；
@@ -1279,7 +1297,7 @@ E:\PKSData\MyProject
 
 模型版本、Harness 版本和供应商服务状态可能变化。未列入兼容矩阵的组合视为未验证，不代表不兼容，也不代表已兼容。
 
-当前没有确定开源许可证。正式公开发行前必须由产品负责人选定许可证并增加 `LICENSE` 文件；在此之前请按 `docs/LICENSE-NOTE.md` 的说明对待。
+当前版本采用 Apache License 2.0，许可证正文见产品仓库根目录 `LICENSE`。本版本仍属于预发行阶段，Agent / 模型兼容性不应超出[实测记录](AGENT-HARNESS-COMPATIBILITY.md)所覆盖的范围。
 
 ---
 
