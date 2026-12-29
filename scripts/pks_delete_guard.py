@@ -21,7 +21,8 @@ from pks_paths import (
 
 MAX_SCAN_ENTRIES = 5000
 PROTECTED_DIR_NAMES = {
-    ".git", ".pks", ".pks-init",
+    ".git", ".pks", ".pks-init", ".ssh", ".aws", ".azure",
+    ".kube", ".gnupg", ".docker",
     "$recycle.bin", "system volume information", "$windows.~bt",
     "$winreagent", "recovery",
 }
