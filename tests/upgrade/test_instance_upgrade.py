@@ -236,7 +236,7 @@ class InstanceUpgradeTest(unittest.TestCase):
         source.write_text("未来产品规则\n", encoding="utf-8")
         result, output = self._capture(apply=True)
         self.assertEqual(result, EXIT_OK, output)
-        self.assertEqual(target.read_bytes(), FILES["agent-system/CORE-RULES.md"])
+        self.assertEqual(target.read_text(encoding="utf-8"), FILES["agent-system/CORE-RULES.md"])
         lock = yaml.safe_load(lock_path.read_text(encoding="utf-8"))
         self.assertEqual(lock["managed_files"]["agent-system/CORE-RULES.md"]["state"],
                          "preserved_local")
