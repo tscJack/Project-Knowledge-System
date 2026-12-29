@@ -157,6 +157,27 @@ class DeleteSafetyCLITest(unittest.TestCase):
         self.assertEqual(result.returncode, 4)
         self.assertIn("受保护", payload["errors"][0])
 
+    def test_special_filesystem_objects_are_blocked(self):
+        if os.name == "nt" or not hasattr(os, "mkfifo"):
+            self.skipTest("FIFO fixture is not available on this platform")
+        target = self.scope / "pipe"
+        os.mkfifo(target)
+        result, payload = self.check(target)
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("不是普通文件或目录", payload["errors"][0])
+        self.assertTrue(target.exists())
+
+    def test_recursive_directory_with_special_file_is_blocked(self):
+        if os.name == "nt" or not hasattr(os, "mkfifo"):
+            self.skipTest("FIFO fixture is not available on this platform")
+        folder = self.scope / "with-pipe"
+        folder.mkdir()
+        os.mkfifo(folder / "pipe")
+        result, payload = self.check(folder, recursive=True)
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("非普通文件系统对象", payload["errors"][0])
+        self.assertTrue((folder / "pipe").exists())
+
     def test_recursive_directory_requires_explicit_flag(self):
         folder = self.scope / "generated"
         folder.mkdir()
