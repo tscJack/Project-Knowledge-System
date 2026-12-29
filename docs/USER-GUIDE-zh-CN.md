@@ -539,9 +539,9 @@ B2 是可选的首任务发现步骤：可以执行以记录 `first_task_discove
 
 ---
 
-### 6.7 已有本地项目接入（Brownfield Attach）
+### 6.7 已有本地项目接入（init 本地仓库模式）
 
-已有代码仓库不需要重新 Clone。普通开发者可以使用产品 CLI 的 `attach` 子命令，在已有 Workspace 中创建独立 PKS Instance 并关联本地 Git 仓库。
+已有代码仓库不需要重新 Clone。普通开发者仍通过唯一入口 `pks.py init`，选择已有本地仓库模式，在已有 Workspace 中创建独立 PKS Instance 并关联本地 Git 仓库。
 
 PowerShell 示例：
 
@@ -551,8 +551,8 @@ $Workspace = "D:\Projects\MyApp"
 
 # 先做只读计划
 python "$PksRoot\pks.py" attach --workspace "$Workspace" `
-  --repo backend=backend `
-  --repo frontend=frontend `
+  --local-repo backend=backend `
+  --local-repo frontend=frontend `
   --dry-run
 
 # 检查无误后执行
@@ -571,7 +571,7 @@ python "$PksRoot\pks.py" attach --workspace "$Workspace" `
 - 默认尝试创建 Workspace `AGENTS.md` 薄入口；已有 `AGENTS.md` / `CLAUDE.md` 永不覆盖。已有文件没有 PKS 定位引用时，需要人工合并后 Agent 才能从 Workspace 根自动发现实例。
 - 接入完成后应确认初始化状态为 `ready_for_first_task`，并查看 Profile 中的 Repository、技术栈和 Unknown 项。不要为了消除 Unknown 而扩大扫描范围。
 
-`attach` 复用 B0 / B1，不是第二套初始化或知识治理流程。新项目仍使用 `pks.py init`；已有 Instance 的仓库增删、移动和恢复仍使用 `pks.py repo` / `--reconfigure`。
+`init` 的本地仓库模式复用 B0 / B1，不是第二套初始化或知识治理流程。远端 Clone 与已有本地仓库均使用 `pks.py init`；已有 Instance 的仓库增删、移动和恢复仍使用 `pks.py repo` / `--reconfigure`。
 
 ---
 
