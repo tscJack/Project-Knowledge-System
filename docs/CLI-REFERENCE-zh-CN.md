@@ -159,7 +159,7 @@ frontend=D:\Projects\MyApp\frontend
 
 ## 4. 典型场景
 
-### 4.1 单后端
+### 4.1 首次交互初始化（前后端分离示例）
 
 以下交互命令应在目标 Workspace 空目录中运行；如果产品仓库位于其他位置，请使用其绝对路径调用 `pks.py`。
 
@@ -228,21 +228,23 @@ python /path/to/Project-Knowledge-System/pks.py init --resume
 
 ### 4.7 IDE / Agent / 自动化环境（非交互）
 
-非交互模式不会显示输入向导，也不会等待终端输入。先完整提供 Workspace 和仓库来源，用 --dry-run 预览：
+非交互模式不会显示输入向导，也不会等待终端输入。先完整提供 Workspace 和仓库来源，用 `--dry-run` 预览：
 
-单仓库 / Monorepo：
+```powershell
+# 单仓库 / Monorepo
 python "$PksRoot\pks.py" init --non-interactive --workspace "D:\PKSData\MyApp" --app "https://git.example.com/org/my-app.git" --yes --dry-run
 
-前后端分离：
+# 前后端分离
 python "$PksRoot\pks.py" init --non-interactive --workspace "D:\PKSData\MyApp" --backend "https://git.example.com/org/api.git" --frontend "https://git.example.com/org/web.git" --yes --dry-run
 
-自定义多仓库（--repo 可重复）：
+# 自定义多仓库（--repo 可重复）
 python "$PksRoot\pks.py" init --non-interactive --workspace "D:\PKSData\MyApp" --repo "backend=https://git.example.com/org/api.git" --repo "frontend=https://git.example.com/org/web.git" --yes --dry-run
 
-已有本地仓库（--local-repo 可重复）：
+# 已有本地仓库（--local-repo 可重复）
 python "$PksRoot\pks.py" init --non-interactive --workspace "D:\PKSData\MyApp" --local-repo "backend=D:\Projects\MyApp\backend" --yes --dry-run
+```
 
-确认预览计划正确后，移除 --dry-run 再执行；必须保留 --yes 才会授权实际初始化。若没有显式传入 --non-interactive，但 stdin 不支持交互输入，CLI 也会自动切换到非交互模式并提示如何补齐参数。
+确认预览计划正确后，移除 `--dry-run` 再执行；必须保留 `--yes` 才会授权实际初始化。若没有显式传入 `--non-interactive`，但 stdin 不支持交互输入，CLI 也会自动切换到非交互模式并提示如何补齐参数。
 
 ## 5. 运行状态与恢复语义
 
