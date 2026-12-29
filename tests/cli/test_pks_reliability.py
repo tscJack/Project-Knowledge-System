@@ -183,7 +183,7 @@ class TestAgentEntryReliability(unittest.TestCase):
         import b0_install
         workspace = self.tmp / "workspace-claude"
         workspace.mkdir()
-        (workspace / "CLAUDE.md").write_text("@AGENTS.md\\n", encoding="utf-8")
+        (workspace / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
         adapter = (PRODUCT_ROOT / "adapters" / "AGENTS.md").read_text(encoding="utf-8")
         (workspace / "AGENTS.md").write_text(adapter, encoding="utf-8")
 
@@ -197,7 +197,7 @@ class TestAgentEntryReliability(unittest.TestCase):
         workspace = self.tmp / "workspace-claude-missing"
         workspace.mkdir()
         entry = workspace / "CLAUDE.md"
-        entry.write_text("@AGENTS.md\\n", encoding="utf-8")
+        entry.write_text("@AGENTS.md\n", encoding="utf-8")
         before = entry.read_bytes()
 
         status, _note = b0_install.check_entry(workspace, "CLAUDE.md")
