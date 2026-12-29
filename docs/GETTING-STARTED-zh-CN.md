@@ -155,7 +155,7 @@ my-app/
 初始化后，先从 PKS 产品仓库执行一次只读入口检查：
 
 ```powershell
-python "$PksRoot\\pks.py" agent check --workspace "$Workspace"
+python "$PksRoot\pks.py" agent check --workspace "$Workspace"
 ```
 
 该命令检查 Workspace 指针、Instance 配置 Schema、Instance Agent 入口和固定规则文件，以及 Workspace 级 `AGENTS.md` / `CLAUDE.md` 引用。它不会创建、修改或合并任何入口文件，也不能证明具体 Harness 已在运行时读取这些文件；通过后仍需在目标 Workspace 根目录打开 Agent 做一次真实任务验证。
@@ -176,14 +176,14 @@ PKS 会按照现有规则进行任务路由和必要的历史 / 知识发现。�
 
 ```powershell
 # 查看工作流入口及各子命令参数
-python "$PksRoot\\pks.py" workflow --help
-python "$PksRoot\\pks.py" workflow bug --help
-python "$PksRoot\\pks.py" workflow feature --help
+python "$PksRoot\pks.py" workflow --help
+python "$PksRoot\pks.py" workflow bug --help
+python "$PksRoot\pks.py" workflow feature --help
 
 # 示例：路由预览、知识检索、实例检查
-python "$PksRoot\\pks.py" workflow route --instance "$Workspace\\project-pks" --request "任务描述"
-python "$PksRoot\\pks.py" workflow knowledge --help
-python "$PksRoot\\pks.py" workflow check all --instance "$Workspace\\project-pks"
+python "$PksRoot\pks.py" workflow route --instance "$Workspace\project-pks" --request "任务描述"
+python "$PksRoot\pks.py" workflow knowledge --help
+python "$PksRoot\pks.py" workflow check all --instance "$Workspace\project-pks"
 ```
 
 该入口只负责转发参数并返回底层脚本退出码；BUG、Feature、Route、Knowledge 和 Checker 的原有实现、门禁与结果语义保持不变。

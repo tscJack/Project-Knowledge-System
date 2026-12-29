@@ -4350,17 +4350,25 @@ def cmd_agent_check(args) -> int:
     else:
         add("Instance 固定规则引用", "passed")
 
+    entry_mode = (config.get("workspace") or {}).get(
+        "agent_entry_mode", "workspace-root")
+    expects_workspace_entry = entry_mode == "workspace-root"
     workspace_agents = workspace / "AGENTS.md"
     workspace_agent_text = ""
     if workspace_agents.is_symlink() or not workspace_agents.is_file():
-        add("Workspace AGENTS.md", "blocked",
-            "缺少普通文件 AGENTS.md；CLI 不会自动创建或覆盖入口")
+        if expects_workspace_entry:
+            add("Workspace AGENTS.md", "blocked",
+                "当前入口模式要求 Workspace 根 AGENTS.md，但文件缺失或不是普通文件")
+        else:
+            add("Workspace AGENTS.md", "not_configured",
+                f"当前入口模式为 {entry_mode}，不要求 Workspace 根 AGENTS.md")
     else:
         try:
             workspace_agent_text = workspace_agents.read_text(
                 encoding="utf-8").replace("\\", "/")
         except Exception as exc:  # noqa: BLE001
-            add("Workspace AGENTS.md", "blocked",
+            status = "blocked" if expects_workspace_entry else "warning"
+            add("Workspace AGENTS.md", status,
                 f"无法读取：{exc.__class__.__name__}: {exc}")
 
     if workspace_agent_text:
@@ -4380,10 +4388,13 @@ def cmd_agent_check(args) -> int:
         if linked:
             add("Workspace AGENTS.md → Instance 定位", "passed",
                 "检测到指针或 Instance 路径引用")
-        else:
+        elif expects_workspace_entry:
             add("Workspace AGENTS.md → Instance 定位", "blocked",
                 "文件已保留，但未检测到 .pks-workspace.yaml 或当前 Instance 路径引用；"
                 "请人工合并，不要覆盖原文件")
+        else:
+            add("Workspace AGENTS.md → Instance 定位", "warning",
+                f"当前入口模式为 {entry_mode}；Workspace 文件未包含 PKS 引用，已保留且不作为入口")
 
     claude_path = workspace / "CLAUDE.md"
     if not claude_path.exists():

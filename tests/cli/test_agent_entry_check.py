@@ -115,6 +115,39 @@ class AgentEntryCheckTests(unittest.TestCase):
         self.assertIn("请人工合并", output)
         self.assertEqual((self.workspace / "AGENTS.md").read_text(encoding="utf-8"), original)
 
+    def test_pks_root_mode_does_not_require_workspace_agents(self):
+        config_path = self.instance / ".pks" / "config.yaml"
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        config["workspace"]["agent_entry_mode"] = "pks-root"
+        config_path.write_text(
+            yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        (self.workspace / "AGENTS.md").unlink()
+        code, output = self.run_check()
+        self.assertEqual(code, pks.EXIT_OK, output)
+        self.assertIn("不要求 Workspace 根 AGENTS.md", output)
+        self.assertIn("Workspace AGENTS.md", output)
+
+    def test_manual_mode_does_not_require_workspace_agents(self):
+        config_path = self.instance / ".pks" / "config.yaml"
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        config["workspace"]["agent_entry_mode"] = "manual"
+        config_path.write_text(
+            yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        (self.workspace / "AGENTS.md").unlink()
+        code, output = self.run_check()
+        self.assertEqual(code, pks.EXIT_OK, output)
+        self.assertIn("当前入口模式为 manual", output)
+
+    def test_missing_workspace_agents_is_blocked_for_workspace_root_mode(self):
+        (self.workspace / "AGENTS.md").unlink()
+        code, output = self.run_check()
+        self.assertEqual(code, pks.EXIT_BLOCKED)
+        self.assertIn("当前入口模式要求 Workspace 根 AGENTS.md", output)
+
     def test_missing_fixed_core_file_is_blocked(self):
         (self.instance / "agent-system" / "CORE-RULES.md").unlink()
         code, output = self.run_check()
