@@ -104,7 +104,15 @@ def check_entry(workspace: Path, entry_name: str) -> tuple[str, str | None]:
     entry_path = workspace / entry_name
     if entry_path.exists():
         current = entry_path.read_text(encoding="utf-8", errors="replace")
-        if agent_entry_is_linked(current):
+        linked = agent_entry_is_linked(current)
+        if entry_name == "CLAUDE.md" and any(
+            line.strip() == "@AGENTS.md" for line in current.splitlines()
+        ):
+            agents_path = workspace / "AGENTS.md"
+            if agents_path.is_file():
+                agents_text = agents_path.read_text(encoding="utf-8", errors="replace")
+                linked = linked or agent_entry_is_linked(agents_text)
+        if linked:
             return "exists_ok", "已有入口包含完整 PKS 定位链（未覆盖原文件）"
         suggestion = (
             f"[B0-05] Workspace Root 已存在 {entry_name}，未做任何修改。\n"

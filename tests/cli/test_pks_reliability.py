@@ -178,6 +178,33 @@ class TestAgentEntryReliability(unittest.TestCase):
         self.assertIn("未做任何修改", note)
         self.assertEqual(entry.read_bytes(), before)
 
+
+    def test_existing_claude_delegate_uses_workspace_agents_locator(self):
+        import b0_install
+        workspace = self.tmp / "workspace-claude"
+        workspace.mkdir()
+        (workspace / "CLAUDE.md").write_text("@AGENTS.md\\n", encoding="utf-8")
+        adapter = (PRODUCT_ROOT / "adapters" / "AGENTS.md").read_text(encoding="utf-8")
+        (workspace / "AGENTS.md").write_text(adapter, encoding="utf-8")
+
+        status, note = b0_install.check_entry(workspace, "CLAUDE.md")
+
+        self.assertEqual(status, "exists_ok", note)
+        self.assertIn("完整 PKS 定位链", note)
+
+    def test_claude_delegate_without_agents_target_is_not_linked(self):
+        import b0_install
+        workspace = self.tmp / "workspace-claude-missing"
+        workspace.mkdir()
+        entry = workspace / "CLAUDE.md"
+        entry.write_text("@AGENTS.md\\n", encoding="utf-8")
+        before = entry.read_bytes()
+
+        status, _note = b0_install.check_entry(workspace, "CLAUDE.md")
+
+        self.assertEqual(status, "exists_suggestion")
+        self.assertEqual(entry.read_bytes(), before)
+
     def _make_workspace_fixture(self, linked=True):
         import yaml
         workspace = self.tmp / ("workspace-linked" if linked else "workspace-unlinked")
