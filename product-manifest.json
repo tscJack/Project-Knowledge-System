@@ -1,5 +1,9 @@
 {
-  "product_name": "PKS - Project Knowledge System",
+  "product_name": "Evertrail",
+  "product_descriptor": "Project Knowledge Continuity",
+  "product_chinese_name": "续迹",
+  "product_tagline": "Project knowledge that carries forward.",
+  "legacy_product_name": "Project Knowledge System (PKS)",
   "product_version": "0.1.0",
   "release_status": "core-validated-pre-release",
   "repository_isolation": "B01.1",
