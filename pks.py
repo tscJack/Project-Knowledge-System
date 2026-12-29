@@ -2191,6 +2191,16 @@ def wizard_default_paths(args) -> tuple[str, str]:
     return ws_abs, str(Path(ws_abs) / INSTANCE_NAME)
 
 
+def local_init_workspace_default() -> Path:
+    """为已有本地仓库提供源码 Git Root 外的 Workspace 默认目录。"""
+    current = init_cwd().resolve()
+    root = nearest_existing_git_root(current)
+    if root is None:
+        return current
+    root = root.resolve()
+    return root.parent / f".{root.name}-pks-workspace"
+
+
 def wizard_collect(args) -> None:
     """交互向导：就地填充 args 的项目名称 / 路径 / 仓库 / 分支 / Project ID 字段。
 
@@ -2210,42 +2220,65 @@ def wizard_collect(args) -> None:
         if name_raw:
             args.project_name = name_raw
 
+    # 1.5) 统一初始化入口：选择远端 Clone 或已有本地仓库。
+    has_remote_input = bool(args.backend or args.frontend or args.app or args.repo)
+    args.local_repo = list(getattr(args, "local_repo", None) or [])
+    args.local_mode = bool(args.local_repo or getattr(args, "local_mode", False))
+    if not has_remote_input and not args.local_mode:
+        out("")
+        out(ui.field_block("代码来源", "远端仓库会 Clone；本地仓库直接原地关联，不移动源码。",
+                           stream=sys.stdout))
+        while True:
+            choice = ask_input("请选择代码来源 [1=远端仓库（默认） / 2=已有本地仓库]：").strip()
+            if choice in ("", "1"):
+                args.local_mode = False
+                break
+            if choice == "2":
+                args.local_mode = True
+                break
+            _status("warning", "请输入 1 或 2")
+
     # 2) 工作区路径：回车接受当前终端目录；输入自定义路径后立即做路径安全检查
     if not args.workspace:
         out("")
-        ws_default, _ = wizard_default_paths(args)
-        out(ui.field_block("工作区路径", "用于存放项目代码仓库的目录。",
-                           default=f"（当前终端目录）{ws_default}", mark="有默认值",
+        ws_default = (local_init_workspace_default() if args.local_mode
+                      else wizard_default_paths(args)[0])
+        ws_description = ("PKS 独立工作区；必须位于所有源码 Git Root 之外。"
+                          if args.local_mode else "用于存放新 Clone 的项目代码仓库。")
+        ws_prompt = ("请输入 PKS 工作区路径 [回车使用建议路径]："
+                     if args.local_mode else "请输入工作区路径 [回车使用当前目录]：")
+        out(ui.field_block("工作区路径", ws_description,
+                           default=str(ws_default), mark="有默认值",
                            stream=sys.stdout))
-        ws_raw = ask_input("请输入工作区路径 [回车使用当前目录]：").strip()
+        ws_raw = ask_input(ws_prompt).strip()
         if ws_raw:
             args.workspace = ws_raw
-        # 回车 = 使用当前终端目录（保持 None，由 build_init_plan 按 init_cwd 推导）
-        # 立即做只读路径安全检查（不写文件）。用户显式输入不通过时重输；
-        # 回车接受默认（当前目录）时只警告，最终预检仍会阻断，安全规则不降低。
-        chosen_ws = Path(os.path.expandvars(str(args.workspace))).expanduser() \
-            if args.workspace else init_cwd()
-        ws_errors = workspace_quick_check(chosen_ws)
-        user_typed_ws = bool(ws_raw)
-        while ws_errors and user_typed_ws:
-            out("")
-            out(ui.format_status("warning", "路径不可用", sys.stdout))
-            for e in ws_errors:
-                out(f"  {e}")
-            out("PKS 不会自动接管或覆盖非空工作区；请重新选择一个安全的工作区路径。")
-            ws_raw2 = ask_input("请输入其他工作区路径 [回车取消]：").strip()
-            if not ws_raw2:
-                raise SystemExitWithCode(EXIT_USAGE, "[取消] 工作区路径未通过安全检查。")
-            args.workspace = ws_raw2
-            chosen_ws = Path(os.path.expandvars(str(ws_raw2))).expanduser()
+        elif args.local_mode:
+            args.workspace = str(ws_default)
+        if not args.local_mode:
+            # 远端 Clone 模式仍沿用原有空 Workspace 安全规则。
+            chosen_ws = Path(os.path.expandvars(str(args.workspace))).expanduser() \
+                if args.workspace else init_cwd()
             ws_errors = workspace_quick_check(chosen_ws)
-        if ws_errors and not user_typed_ws:
-            # 默认当前目录非空：明确警告，不自动清理/接管；最终预检负责阻断
-            out("")
-            out(ui.format_status("warning", "当前终端目录安全检查提示", sys.stdout))
-            for e in ws_errors:
-                out(f"  {e}")
-            out("按回车选择该目录可能无法通过最终检查；如需继续请输入另一个安全路径。")
+            user_typed_ws = bool(ws_raw)
+            while ws_errors and user_typed_ws:
+                out("")
+                out(ui.format_status("warning", "路径不可用", sys.stdout))
+                for e in ws_errors:
+                    out(f"  {e}")
+                out("PKS 不会自动接管或覆盖非空工作区；请重新选择一个安全的工作区路径。")
+                ws_raw2 = ask_input("请输入其他工作区路径 [回车取消]：").strip()
+                if not ws_raw2:
+                    raise SystemExitWithCode(EXIT_USAGE, "[取消] 工作区路径未通过安全检查。")
+                args.workspace = ws_raw2
+                chosen_ws = Path(os.path.expandvars(str(ws_raw2))).expanduser()
+                ws_errors = workspace_quick_check(chosen_ws)
+            if ws_errors and not user_typed_ws:
+                out("")
+                out(ui.format_status("warning", "当前终端目录安全检查提示", sys.stdout))
+                for e in ws_errors:
+                    out(f"  {e}")
+                out("按回车选择该目录可能无法通过最终检查；如需继续请输入另一个安全路径。")
 
     # 3) PKS 实例目录：默认 <最终工作区>/project-pks；输入后立即校验
     if not getattr(args, "instance_path", None):
@@ -2280,65 +2313,96 @@ def wizard_collect(args) -> None:
             args.instance_path = inst_raw2
             chosen_inst = Path(os.path.abspath(str(Path(os.path.expandvars(inst_raw2)).expanduser())))
 
-    # 4) 仓库地址与独立分支（即时语法校验，无效重问）；命令行已提供的参数不再重复询问
-    _step(2)  # 步骤导航：仓库配置（当前）
+    # 4) 按已选来源收集仓库：本地路径 / 远端 Git URL，互斥。
+    _step(2)
     _section("代码仓库配置")
-    out("可以分别配置后端和前端仓库；两者都不配置时，需要提供一个完整的项目仓库。")
-    args.repo_branch = list(getattr(args, "repo_branch", None) or [])
-    if not args.backend:
-        out("[后端仓库]")
-        out(ui.field_block("Git 地址", "后端仓库地址（HTTPS / SSH / 内网 HTTP）。",
-                           stream=sys.stdout))
-        args.backend = ask_url("请输入 Git 地址 [回车跳过]：")
-        if args.backend:
-            args.backend_branch = ask_branch(
-                "代码分支 [回车使用远端默认分支]：", rid="backend")
-        out("")
-    if not args.frontend:
-        out("[前端仓库]")
-        out(ui.field_block("Git 地址", "前端仓库地址（HTTPS / SSH / 内网 HTTP）。",
-                           stream=sys.stdout))
-        args.frontend = ask_url("请输入 Git 地址 [回车跳过]：")
-        if args.frontend:
-            args.frontend_branch = ask_branch(
-                "代码分支 [回车使用远端默认分支]：", rid="frontend")
-        out("")
-    if not (args.backend or args.frontend or args.app):
-        out("[单仓库 / Monorepo]")
-        out(ui.field_block("Git 地址", "前后端均为空时必填。",
-                           required=True, stream=sys.stdout))
+    if args.local_mode:
+        out("关联已有本地 Git 仓库；不 Clone、不移动源码、不切换分支。")
+        args.local_repo = list(getattr(args, "local_repo", None) or [])
         while True:
-            v = ask_url("请输入 Git 地址：")
-            if v:
-                args.app = v
+            raw = ask_input("请输入本地仓库 ID=路径 [回车结束]：").strip()
+            if not raw:
                 break
-            _status("warning", "前后端均为空时，必须提供一个单仓库 / Monorepo Git 地址")
-        args.app_branch = ask_branch(
-            "代码分支 [回车使用远端默认分支]：", rid="app")
-        out("")
-    # 可选附加仓库：输入 id=url 后立即询问该仓库分支
-    out("[附加仓库]")
-    out(ui.field_block("附加仓库", "格式：<仓库ID>=<Git地址>，例如 docs=https://git.example.com/org/docs.git；可输入多个。",
-                       stream=sys.stdout))
-    while True:
-        raw = ask_input("请输入附加仓库 [回车结束]：").strip()
-        if not raw:
-            break
-        rid, sep, url = raw.partition("=")
-        if not sep or not rid.strip() or not url.strip():
-            _status("warning", "格式错误：需要 id=url 形式")
-            continue
-        ok, msg, _ = validate_git_url(url.strip())
-        if not ok:
-            _status("warning", f"URL 无效：{msg}")
-            continue
-        if not REPO_ID_RE.match(rid.strip()):
-            _status("warning", "仓库 ID 必须是小写字母 / 数字 / 连字符 slug")
-            continue
-        br = ask_branch("代码分支 [回车使用远端默认分支]：", rid=rid.strip())
-        args.repo.append(f"{rid.strip()}={url.strip()}")
-        if br:
-            args.repo_branch.append(f"{rid.strip()}={br}")
+            rid, sep, repo_path = raw.partition("=")
+            rid, repo_path = rid.strip(), repo_path.strip()
+            if not sep or not rid or not repo_path:
+                _status("warning", "格式错误：需要 ID=路径 形式")
+                continue
+            if not REPO_ID_RE.fullmatch(rid):
+                _status("warning", "仓库 ID 必须是小写字母 / 数字 / 连字符 slug")
+                continue
+            base = Path(os.path.expandvars(str(args.workspace))).expanduser()
+            candidate = Path(os.path.expandvars(repo_path)).expanduser()
+            candidate = (candidate if candidate.is_absolute() else base / candidate).resolve()
+            root = git_root_of(candidate) if candidate.is_dir() else None
+            if root is None or not same_path(Path(root), candidate):
+                _status("warning", f"该路径不是独立 Git Root：{candidate}")
+                continue
+            if any(x.partition("=")[0].strip() == rid for x in args.local_repo):
+                _status("warning", f"仓库 ID 重复：{rid}")
+                continue
+            args.local_repo.append(f"{rid}={repo_path}")
+        if not args.local_repo:
+            raise SystemExitWithCode(
+                EXIT_USAGE, "[参数错误] 本地模式至少需要关联一个 Git 仓库。")
+    else:
+        out("可以分别配置后端和前端仓库；两者都不配置时，需要提供一个完整的项目仓库。")
+        args.repo_branch = list(getattr(args, "repo_branch", None) or [])
+        if not args.backend:
+            out("[后端仓库]")
+            out(ui.field_block("Git 地址", "后端仓库地址（HTTPS / SSH / 内网 HTTP）。",
+                               stream=sys.stdout))
+            args.backend = ask_url("请输入 Git 地址 [回车跳过]：")
+            if args.backend:
+                args.backend_branch = ask_branch(
+                    "代码分支 [回车使用远端默认分支]：", rid="backend")
+            out("")
+        if not args.frontend:
+            out("[前端仓库]")
+            out(ui.field_block("Git 地址", "前端仓库地址（HTTPS / SSH / 内网 HTTP）。",
+                               stream=sys.stdout))
+            args.frontend = ask_url("请输入 Git 地址 [回车跳过]：")
+            if args.frontend:
+                args.frontend_branch = ask_branch(
+                    "代码分支 [回车使用远端默认分支]：", rid="frontend")
+            out("")
+        if not (args.backend or args.frontend or args.app):
+            out("[单仓库 / Monorepo]")
+            out(ui.field_block("Git 地址", "前后端均为空时必填。",
+                               required=True, stream=sys.stdout))
+            while True:
+                v = ask_url("请输入 Git 地址：")
+                if v:
+                    args.app = v
+                    break
+                _status("warning", "前后端均为空时，必须提供一个单仓库 / Monorepo Git 地址")
+            args.app_branch = ask_branch(
+                "代码分支 [回车使用远端默认分支]：", rid="app")
+            out("")
+        out("[附加仓库]")
+        out(ui.field_block(
+            "附加仓库",
+            "格式：<仓库ID>=<Git地址>，例如 docs=https://git.example.com/org/docs.git；可输入多个。",
+            stream=sys.stdout))
+        while True:
+            raw = ask_input("请输入附加仓库 [回车结束]：").strip()
+            if not raw:
+                break
+            rid, sep, url = raw.partition("=")
+            if not sep or not rid.strip() or not url.strip():
+                _status("warning", "格式错误：需要 id=url 形式")
+                continue
+            ok, msg, _ = validate_git_url(url.strip())
+            if not ok:
+                _status("warning", f"URL 无效：{msg}")
+                continue
+            if not REPO_ID_RE.match(rid.strip()):
+                _status("warning", "仓库 ID 必须是小写字母 / 数字 / 连字符 slug")
+                continue
+            br = ask_branch("代码分支 [回车使用远端默认分支]：", rid=rid.strip())
+            args.repo.append(f"{rid.strip()}={url.strip()}")
+            if br:
+                args.repo_branch.append(f"{rid.strip()}={br}")
 
     # 项目标识（Project ID）：默认推导依赖仓库名，故保留在仓库配置之后询问；
     # 仅优化中文标题与说明，不改变输入顺序与生成逻辑。
@@ -2481,6 +2545,8 @@ def install_deps_and_relaunch(args, plan: InitPlan, entry: str,
             relaunch_argv += [flag, str(v)]
     for spec in args.repo or []:
         relaunch_argv += ["--repo", spec]
+    for spec in getattr(args, "local_repo", None) or []:
+        relaunch_argv += ["--local-repo", spec]
     for spec in getattr(args, "repo_branch", None) or []:
         relaunch_argv += ["--repo-branch", spec]
     if args.non_interactive:
