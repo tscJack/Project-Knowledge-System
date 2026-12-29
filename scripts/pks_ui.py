@@ -245,16 +245,16 @@ def section(title: str, stream=None, width: int = BOX_WIDTH) -> str:
 
 
 def product_banner(version: str, stream=None) -> str:
-    """PKS CLI 统一 Banner（单线框）；版本号由调用方从 Manifest 读取。
+    """Evertrail CLI 统一 Banner（单线框）；版本号由调用方从 Manifest 读取。
 
-    保留等宽框契约与关键文案（PKS / 项目知识系统 / PROJECT KNOWLEDGE SYSTEM /
-    项目初始化 / 产品版本），仅将双线降为单线以减轻视觉重量。新向导使用
-    brand_header()，本函数保留供 doctor 等既有调用与兼容测试。
+    公开品牌使用 Evertrail（续迹）；PKS 保留为历史技术缩写与兼容标识。
+    本函数供 doctor 等既有入口使用。
     """
     lines = [
         "",
-        "  PKS  项目知识系统",
-        "  PROJECT KNOWLEDGE SYSTEM",
+        "  Evertrail  续迹",
+        "  PROJECT KNOWLEDGE CONTINUITY",
+        "  PKS · 原 Project Knowledge System",
         "",
         f"  项目初始化 · 产品版本：{version}",
         "",
@@ -274,14 +274,10 @@ def completion_banner(text: str = "初始化完成", stream=None) -> str:
 # 颜色/符号仅为辅助，状态含义始终由中文文字表达。
 
 def brand_header(version: str, stream=None) -> str:
-    """顶部品牌区：主品牌 + 英文辅助 + 版本，单分隔线，不占用大块终端空间。
-
-    主标题保留 "PKS  项目知识系统" 双空格写法（既有 CLI 契约，效果图亦为
-    PKS 与中文名分列），英文辅助名保留 "Project Knowledge System"。
-    """
+    """顶部品牌区：Evertrail 主品牌 + 产品描述 + 版本，保持轻量布局。"""
     return "\n".join([
-        "PKS  项目知识系统",
-        f"Project Knowledge System · 版本 {version}",
+        "Evertrail  续迹",
+        f"Project Knowledge Continuity · 版本 {version}",
     ])
 
 
@@ -331,8 +327,8 @@ def field_block(label: str, hint: str, *, required: bool = False,
 
 
 def footer(stream=None) -> str:
-    """底部页脚：PKS 主品牌 + 低调 LHM（全界面仅此一处，无作者前缀、无装饰）。"""
-    left = "PKS · 项目知识系统"
+    """底部页脚：Evertrail 主品牌 + 低调 LHM（全界面仅此一处，无作者前缀、无装饰）。"""
+    left = "Evertrail · 续迹"
     right = colorize("LHM", "skipped", stream) if supports_color(stream) else "LHM"
     width = min(BOX_WIDTH, max(32, terminal_width() - 4))
     gap = max(1, width - display_width(left) - display_width("LHM"))
