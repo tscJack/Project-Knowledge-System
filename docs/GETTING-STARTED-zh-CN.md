@@ -63,7 +63,7 @@ $Workspace = "D:\Projects\MyApp"
 python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend=backend --local-repo frontend=frontend --dry-run
 
 # 检查计划无误后执行
-python "$PksRoot\pks.py" attach --workspace "$Workspace" --repo backend=backend --repo frontend=frontend --non-interactive --yes
+python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend=backend --local-repo frontend=frontend --non-interactive --yes
 ```
 
 本地仓库模式要求 Workspace 位于所有源码 Git Root 之外；每个 `--repo ID=PATH` 必须指向一个独立 Git Root，可以位于 Workspace 内部，也可以位于 Workspace 外部。相对路径以 Workspace 为基准，绝对路径也可使用，但 Workspace 与源码仓库必须位于同一盘符/卷，以便保存可移植的相对路径。若 Workspace 本身就是 Git Root，请不要在该目录写入 PKS 指针；可在产品数据目录创建一个独立 Workspace，再用绝对路径关联原有源码仓库。
