@@ -32,14 +32,17 @@ import datetime
 import hashlib
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 import urllib.parse
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 # ---------------------------------------------------------------- 常量
 
@@ -928,33 +931,147 @@ def git_current_branch(repo: Path) -> Optional[str]:
     return value or None
 
 
-def git_clone(url: str, target: Path, branch: str = "") -> tuple[int, str]:
-    """git clone [--branch <branch>] -- <url> <target>（完整历史，不拉 submodule）。
+def git_clone(
+    url: str,
+    target: Path,
+    branch: str = "",
+    progress_callback: Optional[Callable[[str], None]] = None,
+) -> tuple[int, str]:
+    """流式执行 Git Clone，并将真实 Git 进度交给可选回调。
 
-    branch 为空时完全保持原有远端默认分支行为，不推断 main/master；
-    指定分支时仅追加 `--branch`（不引入 --single-branch）。
-    Windows：通过 `git clone -c core.longpaths=true` 仅对本次 Clone 启用长路径
-    支持（不写全局 / 系统 Git 配置，不影响其他操作系统与其他仓库）。
+    返回契约保持为 (退出码, 脱敏后的 stderr)，供现有失败恢复流程继续使用。
+    --progress 确保 stderr 被管道捕获时 Git 仍输出进度；不估算或伪造百分比。
     """
     cmd = ["git"]
     if os.name == "nt":
         cmd += ["-c", "core.longpaths=true"]
-    cmd += ["clone"]
+    cmd += ["clone", "--progress"]
     if branch:
         cmd += ["--branch", branch]
     cmd += ["--", url, str(target)]
-    r = subprocess.run(
-        cmd, capture_output=True, shell=False, encoding="utf-8", errors="replace",
-        timeout=3600)
-    if r.returncode == 0 and os.name == "nt" and (target / ".git").is_dir():
-        # 仅在本次 staging 仓库本地启用（写入 target/.git/config），
-        # 让后续 git status / checkout 也能识别 >260 字符路径；
-        # 不写全局 / 系统配置，不影响用户其他仓库与其他操作系统。
+
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        shell=False,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+    )
+    events: queue.Queue = queue.Queue()
+    stderr_lines: list[str] = []
+
+    def pump_stderr() -> None:
+        pending: list[str] = []
+        try:
+            assert proc.stderr is not None
+            while True:
+                char = proc.stderr.read(1)
+                if not char:
+                    break
+                if char in ("\r", "\n"):
+                    if pending:
+                        events.put(("line", "".join(pending)))
+                        pending.clear()
+                else:
+                    pending.append(char)
+        except Exception as exc:  # noqa: BLE001
+            events.put(("reader_error", f"读取 Git Clone 输出失败：{exc.__class__.__name__}"))
+        finally:
+            if pending:
+                events.put(("line", "".join(pending)))
+            events.put(("done", ""))
+
+    reader = threading.Thread(target=pump_stderr, name="pks-git-clone-stderr", daemon=True)
+    started_at = time.monotonic()
+    deadline = started_at + 3600
+    reader.start()
+    timed_out = False
+
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            timed_out = True
+            proc.kill()
+            break
+        try:
+            event, value = events.get(timeout=min(0.2, remaining))
+        except queue.Empty:
+            continue
+        if event == "done":
+            break
+        if event == "reader_error":
+            stderr_lines.append(value)
+            continue
+        stderr_lines.append(value)
+        if progress_callback is not None:
+            try:
+                progress_callback(sanitize_git_output(value))
+            except Exception:  # noqa: BLE001
+                # 进度展示失败不能中断 Git Clone 或破坏可恢复现场。
+                pass
+
+    if timed_out:
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        stderr_lines.append("git clone 超过 3600 秒，已终止")
+        reader.join(timeout=1)
+        return 124, sanitize_git_output("\n".join(stderr_lines))
+
+    try:
+        returncode = proc.wait(timeout=max(1, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        reader.join(timeout=1)
+        stderr_lines.append("git clone 超过 3600 秒，已终止")
+        return 124, sanitize_git_output("\n".join(stderr_lines))
+    reader.join(timeout=1)
+
+    if returncode == 0 and os.name == "nt" and (target / ".git").is_dir():
+        # 仅在本次 staging 仓库本地启用；不写全局 / 系统 Git 配置。
         subprocess.run(
             ["git", "-C", str(target), "config", "core.longpaths", "true"],
             capture_output=True, shell=False, encoding="utf-8", errors="replace")
-    return r.returncode, sanitize_git_output(r.stderr or "")
+    return returncode, sanitize_git_output("\n".join(stderr_lines))
 
+
+def clone_progress_callback(repository_id: str) -> Callable[[str], None]:
+    """把 Git 自己报告的克隆阶段百分比转换为低噪声中文状态行。"""
+    labels = {
+        "Enumerating objects": "枚举对象",
+        "Counting objects": "统计对象",
+        "Compressing objects": "压缩对象",
+        "Receiving objects": "接收对象",
+        "Resolving deltas": "解析差异",
+    }
+    pattern = re.compile(
+        r"(?:remote:\\s*)?(Enumerating objects|Counting objects|Compressing objects|"
+        r"Receiving objects|Resolving deltas):\\s*(\\d+)%"
+    )
+    last_phase: Optional[str] = None
+    last_bucket: Optional[int] = None
+
+    def report(line: str) -> None:
+        nonlocal last_phase, last_bucket
+        match = pattern.search(line)
+        if not match:
+            return
+        phase, raw_percent = match.groups()
+        percent = int(raw_percent)
+        bucket = 100 if percent >= 100 else (percent // 10) * 10
+        if phase == last_phase and bucket == last_bucket:
+            return
+        last_phase, last_bucket = phase, bucket
+        _status("running", f"仓库克隆：{repository_id}",
+                f"{labels[phase]} {percent}%")
+
+    return report
 
 def staging_root_for(workspace: Path, run_id: str) -> Path:
     """隐藏 staging 根：Windows 上用最短目录名（wp）降低 MAX_PATH 风险。
@@ -1608,13 +1725,19 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
         set_repo_status(workspace, state, rstate["id"], "clone_started",
                         staging_path=str(staging))
         _status("running", f"仓库克隆：{rstate['id']}",
-                f"分支={spec.branch_label()}")
-        rc, se = git_clone(spec.clone_url, staging, spec.branch)
+                f"分支={spec.branch_label()}；正在接收 Git 实时进度")
+        clone_started_at = time.monotonic()
+        rc, se = git_clone(
+            spec.clone_url, staging, spec.branch,
+            progress_callback=clone_progress_callback(rstate["id"]),
+        )
+        clone_elapsed = max(0, int(time.monotonic() - clone_started_at))
         if rc != 0:
             set_repo_status(workspace, state, rstate["id"], "clone_failed",
                             last_error_code=rc)
             transition(workspace, state, "paused", f"clone failed: {rstate['id']}")
-            _status("failed", f"仓库克隆：{rstate['id']}", f"退出码 {rc}")
+            _status("failed", f"仓库克隆：{rstate['id']}",
+                    f"退出码 {rc}；耗时 {clone_elapsed} 秒")
             clone_cmd = "git clone" + (f" --branch {spec.branch}" if spec.branch else "") \
                 + f" -- {spec.sanitized_url()} {staging}"
             print_failure_summary(
@@ -1650,7 +1773,7 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
                         head=probe["head"], tracked_files=probe["tracked"],
                         branch=probe.get("branch"))
         _status("done", f"仓库克隆：{rstate['id']}",
-                f"实际分支={probe.get('branch') or '（空仓库）'}")
+                f"实际分支={probe.get('branch') or '（空仓库）'}；耗时 {clone_elapsed} 秒")
 
     # ---- placing：安全移动到最终目录（不覆盖、放置后完整校验）----
     update_phase(workspace, state, "placing")
@@ -1818,60 +1941,34 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
     cleanup_run_state(workspace, state)
     _status("done", "临时目录清理", "本次初始化暂存与状态目录已清理（保留备份）")
 
-    # ---- 五、初始化结果 ----
-    out("")
-    out(ui.section("五、初始化结果", stream=sys.stdout))
-    out("")
-    out(ui.completion_banner("初始化完成", stream=sys.stdout))
-    out("")
+    # ---- 五、初始化结果：与 Brownfield Attach 共用同一结果页 ----
     boot = read_bootstrap_status(plan.instance_dir())
     overall = ((boot or {}).get("bootstrap", {}).get("overall_status")
                or "unknown")
-    out(f"初始化状态：{overall}")
-    out("")
-    out(f"项目名称    ：{plan.project_name}")
-    out(f"Workspace  ：{Path(plan.workspace).resolve()}")
-    out(f"PKS 实例    ：{plan.instance_dir().resolve()}")
-    out("")
-    out("已关联仓库：")
-    for r in plan.repositories:
-        final = plan.repo_final_dir(r).resolve()
-        actual = git_current_branch(final) or "（空仓库/无法确定）"
-        out(f"  {r.id} → {actual}")
-    out("")
-    out("Agent 入口：")
-    out(f"  AGENTS.md  ：{entry_state_label(state.get('agent_entry_status'))}")
-    out(f"  CLAUDE.md  ：{claude_state_label(state.get('claude_entry_status'))}")
-    out("")
-    out("完整性校验：")
-    out(f"  通过：{counts['passed']}")
-    out(f"  失败：{counts['failed']}")
-    out(f"  跳过：{counts['skipped']}")
-    out(f"  阻断：{counts['blocked']}")
-    out("")
-    out("检查结果：" + ui.format_status("passed" if (all_ok and not failed) else "failed",
-                                       "", sys.stdout))
-    out("")
-    out("已完成：")
-    out(ui.bullet("passed", "项目配置与目录结构", stream=sys.stdout))
-    out(ui.bullet("passed", "工作区检查与仓库放置", stream=sys.stdout))
-    out(ui.bullet("passed", "Agent 入口准备", stream=sys.stdout))
-    out(ui.bullet("passed" if (all_ok and not failed) else "failed",
-                  "实例完整性校验", stream=sys.stdout))
-    if failed or not all_ok:
-        out(ui.bullet("failed", "部分校验未通过，请按上述提示处理", stream=sys.stdout))
-    out("")
-    if state.get("agent_entry_status") == "needs_manual_merge":
-        out("注意：AGENTS.md 已存在且需人工合并（已保留原文件，未覆盖）。")
-        out("")
-    out("B2 边界：")
-    out("  尚未执行。第一个真实任务将通过实例 AGENTS.md 的任务路由与渐进发现规则完成。")
-    out("")
-    out("下一步：")
-    out("  1. 进入项目工作区。")
-    out("  2. 启动 AI Agent。")
-    out("  3. 按 PKS 指引开始项目知识初始化（B2 由首个真实任务触发）。")
-    _footer()
+    result_repositories = []
+    for repository in plan.repositories:
+        final = plan.repo_final_dir(repository).resolve()
+        result_repositories.append({
+            "id": repository.id,
+            "path": str(final),
+            "branch": git_current_branch(final) or "（空仓库/无法确定）",
+        })
+    render_initialization_result(
+        plan,
+        entry,
+        source_mode="远端仓库 Clone",
+        overall_status=overall,
+        repositories=result_repositories,
+        stage_results={"B0": state.get("b0_status"), "B1": state.get("b1_status")},
+        counts=counts,
+        validation_ok=all_ok and not failed,
+        check_ok=all_ok and not failed,
+        source_integrity="新 Clone 仓库已通过 Git Root / HEAD / origin / tracked files 校验",
+        agent_entry_status=state.get("agent_entry_status") or "unknown",
+        claude_entry_status=state.get("claude_entry_status") or "not_applicable",
+        check_summary=check_summary,
+        success=all_ok and not failed,
+    )
     return EXIT_OK
 
 
@@ -1880,6 +1977,9 @@ def entry_state_label(status: Optional[str]) -> str:
         "created": "已创建",
         "already_linked": "已存在且已包含 PKS 引用",
         "needs_manual_merge": "已存在但需人工合并（未覆盖）",
+        "linked": "已配置 PKS 定位引用",
+        "not_selected": "未选择",
+        "not_created": "未创建",
         "will_create": "将创建",
     }.get(status or "", status or "未知")
 
@@ -1891,11 +1991,88 @@ def claude_state_label(status: Optional[str]) -> str:
         return "已创建"
     if status == "preserved_existing":
         return "已存在（保留，未覆盖）"
+    if status == "present":
+        return "已存在"
+    if status == "not_created":
+        return "未创建"
     if status == "not_applicable":
         return "不适用（AGENTS.md 待人工合并前不创建）"
     if status.startswith("error("):
         return "创建失败：" + status[len("error("):-1]
     return status
+
+
+def render_initialization_result(
+    plan: InitPlan,
+    entry: str,
+    *,
+    source_mode: str,
+    overall_status: str,
+    repositories: list[dict],
+    stage_results: dict,
+    counts: dict,
+    validation_ok: bool,
+    check_ok: bool,
+    source_integrity: str,
+    agent_entry_status: str,
+    claude_entry_status: str,
+    check_summary: str = "",
+    success: bool = True,
+) -> None:
+    """远端 Clone / 本地仓库接入共用结果页，字段顺序与语义保持一致。"""
+    _section("五、初始化结果")
+    if success:
+        out(ui.completion_banner("初始化完成", stream=sys.stdout))
+    else:
+        _status("failed", "初始化未通过最终检查")
+    out("")
+    out(f"接入方式：{source_mode}")
+    out(f"初始化状态：{overall_status}")
+    out("")
+    out(f"项目名称    ：{plan.project_name}")
+    out(f"Project ID  ：{plan.project_id}")
+    out(f"Workspace  ：{Path(plan.workspace).resolve()}")
+    out(f"PKS 实例    ：{plan.instance_dir().resolve()}")
+    out("")
+    out("已关联仓库：")
+    for repository in repositories:
+        out(f"  {repository['id']} → {repository.get('branch') or '（未检出分支）'}"
+            f"  | {repository.get('path', '')}")
+    out("")
+    out("Agent 入口：")
+    out(f"  入口选择   ：{entry}")
+    out(f"  AGENTS.md  ：{entry_state_label(agent_entry_status)}")
+    out(f"  CLAUDE.md  ：{claude_state_label(claude_entry_status)}")
+    out("")
+    out("完整性校验：")
+    for stage in ("B0", "B1"):
+        status = stage_results.get(stage)
+        passed = status is True or status == "completed"
+        out(f"  {stage}：{'通过' if passed else '未通过 / 未完成'}")
+    out(f"  实例校验：{'通过' if validation_ok else '失败'}")
+    out(f"  完整检查：{'通过' if check_ok else '失败'}")
+    out(f"  通过：{counts.get('passed', 0)}")
+    out(f"  失败：{counts.get('failed', 0)}")
+    out(f"  跳过：{counts.get('skipped', 0)}")
+    out(f"  阻断：{counts.get('blocked', 0)}")
+    if check_summary:
+        out(f"  检查摘要：{check_summary}")
+    out("")
+    out(f"源码仓库状态：{source_integrity}")
+    out("检查结果：" + ui.format_status(
+        "passed" if success else "failed", "", sys.stdout))
+    out("")
+    if agent_entry_status == "needs_manual_merge":
+        out("注意：Workspace 已有 AGENTS.md 且需人工合并；原文件已保留，未覆盖。")
+        out("")
+    out("B2 边界：")
+    out("  尚未执行。第一个真实任务将通过实例 AGENTS.md 的任务路由与渐进发现规则完成。")
+    out("")
+    out("下一步：")
+    out("  1. 进入项目工作区。")
+    out("  2. 启动 AI Agent。")
+    out("  3. 按 PKS 指引开始第一个真实开发任务。")
+    _footer()
 
 
 def finalize_agent_entry(plan: InitPlan, state: dict, verbose: bool = False) -> None:
@@ -3574,34 +3751,75 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
             unchanged = False
             verify_errors.append(f"无法复核源码仓库状态：{rid}（{e.__class__.__name__}）")
 
-    out("")
-    out(ui.section("已有项目接入结果", stream=sys.stdout))
-    out(f"  B0：{'通过' if b0_rc == 0 else '失败'}")
-    out(f"  B1：{'通过' if b1_rc == 0 else '失败'}")
-    out(f"  实例校验：{'通过' if validate.returncode == 0 else '失败'}")
-    out(f"  完整检查：{'通过' if check.returncode == 0 else '失败'}；{summary}")
-    out(f"  源码仓库未改变：{'是' if unchanged else '否 / 需人工核对'}")
-    for issue in verify_errors:
-        _status("failed", issue)
-    if validate.returncode != 0 or check.returncode != 0 or verify_errors:
-        _status("failed", "已有项目接入未通过最终验收",
-                f"实例现场保留：{instance}；请先修复检查项，不要重新创建第二个实例")
-        return EXIT_ERROR
-
+    counts = parse_check_summary(summary)
     try:
         boot = read_bootstrap_status(instance) or {}
         overall = (boot.get("bootstrap", {}).get("overall_status") or "unknown")
     except Exception:
         overall = "unknown"
+
+    local_agent_file = workspace / "AGENTS.md"
+    if local_agent_file.exists():
+        local_agent_text = local_agent_file.read_text(
+            encoding="utf-8", errors="replace")
+        local_agent_status = (
+            "linked" if ".pks-workspace.yaml" in local_agent_text
+            or "project-pks" in local_agent_text else "needs_manual_merge"
+        )
+    else:
+        local_agent_status = "not_created" if entry == "AGENTS.md" else "not_selected"
+
+    local_claude_file = workspace / "CLAUDE.md"
+    if local_claude_file.exists():
+        local_claude_status = "present"
+    else:
+        local_claude_status = (
+            "not_created" if entry == "CLAUDE.md" else "not_applicable"
+        )
+
+    result_repositories = [
+        {
+            "id": rid,
+            "path": str(repo_path),
+            "branch": facts["branch"] or "（未检出分支）",
+        }
+        for rid, repo_path, facts in snapshots
+    ]
+    result_ok = (
+        validate.returncode == 0 and check.returncode == 0 and not verify_errors
+    )
+    render_initialization_result(
+        plan,
+        entry,
+        source_mode="已有本地仓库接入（不 Clone）",
+        overall_status=overall,
+        repositories=result_repositories,
+        stage_results={"B0": b0_rc == EXIT_OK, "B1": b1_rc == EXIT_OK},
+        counts=counts,
+        validation_ok=validate.returncode == 0,
+        check_ok=check.returncode == 0 and not verify_errors,
+        source_integrity=(
+            "接入前后 Git Root / HEAD / 分支 / 工作区状态 / Remote 快照一致"
+            if unchanged else "接入前后快照不一致，需人工核对"
+        ),
+        agent_entry_status=local_agent_status,
+        claude_entry_status=local_claude_status,
+        check_summary=summary,
+        success=result_ok,
+    )
+    for issue in verify_errors:
+        _status("failed", issue)
+    if not result_ok:
+        _status("failed", "已有项目接入未通过最终验收",
+                f"实例现场保留：{instance}；请先修复检查项，不要重新创建第二个实例")
+        return EXIT_ERROR
+
     _status("done", "已有项目接入完成", f"初始化状态：{overall}")
-    if entry == "AGENTS.md" and (workspace / "AGENTS.md").exists():
-        current = (workspace / "AGENTS.md").read_text(encoding="utf-8", errors="replace")
-        if ".pks-workspace.yaml" not in current and "project-pks" not in current:
-            _status("warning", "Workspace 已有 AGENTS.md，PKS 未覆盖原文件",
-                    "请按提示人工合并 PKS 定位引用后，Agent 才能从 Workspace 根自动发现实例")
+    if local_agent_status == "needs_manual_merge":
+        _status("warning", "Workspace 已有 AGENTS.md，PKS 未覆盖原文件",
+                "请按提示人工合并 PKS 定位引用后，Agent 才能从 Workspace 根自动发现实例")
     out("  后续：在 Workspace 中打开 Agent，直接描述第一个真实开发任务。")
     return EXIT_OK
-
 
 # ---------------------------------------------------------------- doctor
 
