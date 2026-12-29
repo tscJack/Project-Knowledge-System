@@ -139,6 +139,21 @@ class DeleteSafetyCLITest(unittest.TestCase):
         self.assertEqual(result.returncode, 4)
         self.assertIn("不能等于整个 Source Repository 根目录", payload["errors"][0])
 
+    def test_active_source_repository_root_inside_system_directory_is_blocked(self):
+        from unittest import mock
+        from pks_delete_guard import inspect_delete_plan
+        with mock.patch.dict(os.environ, {"SystemRoot": str(self.repo)}):
+            payload = inspect_delete_plan(
+                instance_root=self.instance,
+                scope_raw=str(self.scope),
+                target_raws=[str(self.scope / "app.py")],
+                product_root=PRODUCT_ROOT,
+                home=self.tmp / "home",
+            )
+        self.assertEqual(payload["status"], "blocked")
+        self.assertIn("Active Source Repository 根目录位于系统保护路径",
+                      payload["errors"][0])
+
     def test_system_root_environment_directory_is_blocked(self):
         from unittest import mock
         from pks_delete_guard import _system_block_reason
