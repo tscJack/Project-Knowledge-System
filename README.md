@@ -2,6 +2,8 @@
 
 **中文意象：续迹** · *Project knowledge that carries forward.*
 
+> 历史名称：Project Knowledge System（PKS）。为保持升级与现有实例兼容，仓库名、`pks.py` 命令、目录和内部标识暂时保留。
+
 Evertrail（原 Project Knowledge System，简称 PKS）是面向 AI Coding Agent 的轻量级项目上下文与工程知识连续性系统。它将项目背景、工程约束、历史任务和可复用知识保存在独立的 Project PKS Instance 中，让不同会话和 Agent 在需要时恢复关键上下文，减少重复调查与无效上下文消耗。
 
 > **当前版本：** `v0.1.0`（核心能力阶段性基线，预发行版本）
@@ -70,7 +72,7 @@ python "$PKS_ROOT/pks.py" init
 | 第一次使用、初始化并运行首个任务 | [首次使用指南](docs/GETTING-STARTED-zh-CN.md) |
 | 日常开发、BUG、Feature、知识与故障处理 | [完整使用手册](docs/USER-GUIDE-zh-CN.md) |
 | CLI 参数、默认值、退出码和 Repository 命令 | [CLI 参考](docs/CLI-REFERENCE-zh-CN.md) |
-| 第一次参与 PKS 产品开发 | [产品开发者指南](docs/DEVELOPER-GUIDE-zh-CN.md) |
+| 第一次参与 Evertrail 产品开发 | [产品开发者指南](docs/DEVELOPER-GUIDE-zh-CN.md) |
 | 底层脚本职责 | [脚本目录说明](scripts/README.md) |
 | 产品目标与设计取舍 | [产品目标与设计原则](docs/PRODUCT-VISION.md) |
 | Agent / 模型实测情况 | [兼容性记录](docs/AGENT-HARNESS-COMPATIBILITY.md) |
@@ -96,11 +98,11 @@ python "$PKS_ROOT/pks.py" init
 - Python 3.11 或更高版本；
 - `PyYAML`、`jsonschema`（初始化可按确认提示安装到产品仓库隔离环境）。
 
-PKS 不依赖数据库、RAG、向量数据库、知识图谱、常驻服务或云端知识服务。
+Evertrail 不依赖数据库、RAG、向量数据库、知识图谱、常驻服务或云端知识服务。
 
 ## 当前阶段与已知边界
 
-`v0.1.0` 是 PKS 核心能力的阶段性基线，不代表 `1.0` 稳定版，也不宣称全 Agent / 全模型兼容。
+`v0.1.0` 是 Evertrail 核心能力的阶段性基线，不代表 `1.0` 稳定版，也不宣称全 Agent / 全模型兼容。
 
 目前已有 WorkBuddy / DeepSeek、Claude Code / DeepSeek、Codex / DeepSeek 的部分真实使用记录；GLM、部分扩展规则探针、同一 Harness 下有 PKS / 无 PKS 对照及更多 Harness 仍有未验证项。具体范围以[兼容性记录](docs/AGENT-HARNESS-COMPATIBILITY.md)为准。
 
@@ -108,4 +110,4 @@ PKS 不依赖数据库、RAG、向量数据库、知识图谱、常驻服务或�
 
 ## 许可证
 
-PKS 使用 [Apache License 2.0](LICENSE)。使用、修改和分发时请遵守许可证条款。
+Evertrail 使用 [Apache License 2.0](LICENSE)。使用、修改和分发时请遵守许可证条款。
