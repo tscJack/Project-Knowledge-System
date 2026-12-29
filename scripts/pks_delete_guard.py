@@ -317,6 +317,11 @@ def inspect_delete_plan(
             )
         matches.sort(key=lambda item: len(item[1].parts), reverse=True)
         repo_id, repo_root = matches[0]
+        scope_git_root = _git_root(scope)
+        if scope_git_root is None or not _same_path(scope_git_root, repo_root):
+            raise ValueError(
+                f"任务 scope 落在嵌套 Git 仓库或无法确定 Git Root：{scope}"
+            )
         if _same_path(scope, repo_root):
             scope_label = f"{repo_id}（整个活动仓库；删除目标仍不能等于仓库根）"
         else:
@@ -336,6 +341,13 @@ def inspect_delete_plan(
             target = lexical.resolve()
             if not target.exists():
                 raise ValueError(f"删除目标不存在：{target}")
+
+            target_git_probe = target if target.is_dir() else target.parent
+            target_git_root = _git_root(target_git_probe)
+            if target_git_root is None or not _same_path(target_git_root, repo_root):
+                raise ValueError(
+                    f"删除目标位于嵌套 Git 仓库或无法确定 Git Root：{target}"
+                )
 
             # 先判定绝对禁止路径；即使目标不在任务 scope 内，也给出清晰的安全原因。
             system_reason = _system_block_reason(target, home_path)
