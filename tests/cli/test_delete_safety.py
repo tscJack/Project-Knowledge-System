@@ -242,10 +242,10 @@ class DeleteSafetyCLITest(unittest.TestCase):
         self.assertTrue(target.exists())
 
     def test_git_metadata_is_protected(self):
-        target = self.repo / ".git" / "config"
-        result, payload = self.check(target, scope=self.repo / ".git")
-        self.assertEqual(result.returncode, 4)
-        self.assertIn("受保护的关键路径", payload["errors"][0])
+        from pks_delete_guard import _scan_directory
+        with self.assertRaises(ValueError) as caught:
+            _scan_directory(self.repo)
+        self.assertIn(".git", str(caught.exception))
 
     def test_task_scope_cannot_be_protected_git_metadata(self):
         result, payload = self.check(self.scope / "app.py", scope=self.repo / ".git")
