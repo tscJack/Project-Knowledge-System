@@ -795,6 +795,22 @@ class TestBrownfieldAttach(BranchExecutionBase):
         self.assertFalse((ws / ".pks-workspace.yaml").exists())
         self.assertEqual(pks._attach_git_snapshot(repo), before)
 
+    def test_attach_supports_source_repo_outside_workspace_on_same_volume(self):
+        ws = self.tmp / "separate-pks-workspace"
+        ws.mkdir()
+        source = self.make_local_repo(self.tmp / "existing-source", {
+            "pom.xml": POM,
+            "src/main/java/App.java": "public class App {}\n",
+        })
+        before = pks._attach_git_snapshot(source)
+        rc, output = self.run_attach(
+            "--workspace", ws, "--repo", f"backend={source}", "--yes", "--entry", "none")
+        self.assertEqual(rc, pks.EXIT_OK, output)
+        instance = ws / pks.INSTANCE_NAME
+        config = yaml.safe_load((instance / ".pks" / "config.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(config["repositories"]["backend"]["path"], "../existing-source")
+        self.assertEqual(pks._attach_git_snapshot(source), before)
+
     def test_attach_blocks_workspace_inside_source_git_root_before_writes(self):
         source = self.make_local_repo(self.tmp / "source-root", {"pom.xml": POM})
         rc, output = self.run_attach(
