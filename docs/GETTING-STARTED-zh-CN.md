@@ -154,7 +154,7 @@ Project PKS Instance 检查：
 python "$PksRoot\scripts\pks_check.py" all --instance "$Workspace\project-pks"
 ```
 
-Linux / macOS Shell 将路径改为对应形式。若实例被放在 Workspace 之外，请传入实际实例路径。
+Linux Shell 请使用前述 `PKS_ROOT` / `WORKSPACE` 变量形式。若实例被放在 Workspace 之外，请传入实际实例路径。其他平台的兼容性以实测记录为准。
 
 检查结果含 `Passed`、`Failed`、`Skipped` 和 `Blocked`。`Skipped` / `Blocked` 不能当作 `Passed`；`--fast` 也不等于完整检查。
 
