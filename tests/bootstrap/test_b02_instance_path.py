@@ -88,6 +88,8 @@ class B0InstancePathTest(unittest.TestCase):
         lp = load_yaml(inst / ".pks" / "local-paths.yaml")
         self.assertEqual(Path(lp["workspace_root"]).resolve(), self.workspace.resolve())
         self.assertEqual(Path(lp["product_root"]).resolve(), PRODUCT_ROOT.resolve())
+        installed_core = (inst / "agent-system" / "CORE-RULES.md").read_text(encoding="utf-8")
+        self.assertIn("Product Runtime 定位与调用", installed_core)
         # 本机运行时路径不进入实例 Git
         st = sh("git", "-C", inst, "status", "--porcelain").stdout
         self.assertNotIn("local-paths", st)
