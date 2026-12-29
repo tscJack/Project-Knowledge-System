@@ -21,3 +21,6 @@ desktop.ini
 *.log
 *.tmp
 *.bak
+
+# 根目录一次性验证/审查报告（不提交到仓库）
+/PKS-*-REPORT.md
