@@ -51,7 +51,7 @@ python "$PKS_ROOT/pks.py" doctor
 python "$PKS_ROOT/pks.py" init
 ```
 
-**已有本地项目：** 不需要重新 Clone。请使用 `attach` 将本地 Git 仓库原地关联到独立 PKS Instance（Workspace 必须位于源码 Git Root 之外）：
+**已有本地项目：** 不需要重新 Clone。仍使用 `pks.py init`，选择已有本地仓库模式，将本地 Git 仓库原地关联到独立 PKS Instance（Workspace 必须位于源码 Git Root 之外）：
 
 ```powershell
 $Workspace = "D:\Projects\MyApp"
