@@ -86,6 +86,15 @@ class TestRouterContract(unittest.TestCase):
                 self.assertTrue(result["recheck_triggers"])
                 self.assertTrue(any("初判 quick-change" in item for item in result["recheck_triggers"]))
 
+    def test_quick_change_with_unresolved_role_requires_recheck(self):
+        """无法确定目标工程角色时，不得无条件走轻量路径。"""
+        result = self.route("修改现有模块",
+                            capabilities=["frontend-ui", "backend-api-provider"],
+                            project_id="demo")
+        self.assertEqual(result["task"]["type"], "quick-change")
+        self.assertIsNone(result["role"]["primary"])
+        self.assertTrue(any("目标角色未确定" in item for item in result["recheck_triggers"]))
+
     def test_continue_feature_maps_feature_workflow(self):
         """验收：continue-feature 不产生独立工作流状态机。"""
         r = self.route("继续 FEAT-DEMO-001 的 Backend Workstream",
