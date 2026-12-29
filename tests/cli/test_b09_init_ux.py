@@ -726,7 +726,21 @@ class TestBrownfieldAttach(BranchExecutionBase):
     def run_attach(self, *args: str):
         # Compatibility name in the test class only; the public command is unified as init.
         normalized = ["--local-repo" if str(a) == "--repo" else str(a) for a in args]
+        if "--non-interactive" not in normalized:
+            normalized.append("--non-interactive")
         return capture(lambda: pks.main(["init", *normalized]))
+
+    def test_local_repository_option_is_under_init_only(self):
+        parser = pks.build_parser()
+        subparsers = next(action for action in parser._actions
+                          if isinstance(action, __import__("argparse")._SubParsersAction))
+        self.assertIn("init", subparsers.choices)
+        self.assertNotIn("attach", subparsers.choices)
+        init_parser = subparsers.choices["init"]
+        option_strings = {
+            option for action in init_parser._actions for option in action.option_strings
+        }
+        self.assertIn("--local-repo", option_strings)
 
     def test_attach_existing_multi_repo_workspace_without_touching_sources(self):
         ws = self.tmp / "existing-workspace"
