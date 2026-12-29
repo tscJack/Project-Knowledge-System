@@ -623,8 +623,8 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         class FakeProcess:
             def __init__(self):
                 self.stderr = io.StringIO(
-                    "Receiving objects:  10% (1/10), 1.00 KiB | 1.00 MiB/s\\r"
-                    "Receiving objects: 100% (10/10), 8.00 KiB | 2.00 MiB/s\\n"
+                    "Receiving objects:  10% (1/10), 1.00 KiB | 1.00 MiB/s\r"
+                    "Receiving objects: 100% (10/10), 8.00 KiB | 2.00 MiB/s\n"
                 )
                 self.returncode = 0
 
