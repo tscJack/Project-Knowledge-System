@@ -953,13 +953,13 @@ class TestBrownfieldAttach(BranchExecutionBase):
 
         specs, output, _ = self._collect_local_repo_input(
             workspace,
-            ["backend=backend", f"service={repo}", "frontend=backend", ""],
+            ["backend=backend", f"service={repo}", ""],
         )
 
-        # 第一次登记使用相对路径；之后绝对路径、相同 ID 分别被正确拦截。
+        # 第一次登记使用相对路径；之后使用绝对路径指向同一 Git Root，应被拦截。
         self.assertEqual(specs, ["backend=backend"])
         self.assertEqual(output.count("该 Git 仓库已经登记"), 1)
-        self.assertIn("仓库 ID 重复：frontend", output)
+        self.assertIn("已有 ID：backend", output)
 
     def test_local_repo_wizard_requires_at_least_one_repository(self):
         workspace = self.tmp / "workspace-no-repository"
