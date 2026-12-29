@@ -3014,11 +3014,11 @@ def _resolve_attach_plan(args) -> tuple[InitPlan, list[tuple[str, Path, dict]]]:
         if not repo_path.is_dir():
             raise SystemExitWithCode(
                 EXIT_BLOCKED, f"[阻断] 本地仓库目录不存在：{rid}={repo_path}")
-        if same_path(repo_path, workspace) or not is_within(repo_path, workspace):
+        if same_path(repo_path, workspace):
             raise SystemExitWithCode(
                 EXIT_BLOCKED,
-                f"[阻断] 本地仓库必须是 Workspace 内部的独立子目录：{rid}={repo_path}；"
-                "若多个仓库分散存放，请先选择它们共同的非 Git 父目录作为 Workspace。")
+                f"[阻断] 本地源码仓库不能与 Workspace 相同：{rid}={repo_path}；"
+                "请选择 Workspace 之外的目录作为共同工作区。")
         root = git_root_of(repo_path)
         if root is None or not same_path(Path(root), repo_path):
             raise SystemExitWithCode(
@@ -3036,7 +3036,15 @@ def _resolve_attach_plan(args) -> tuple[InitPlan, list[tuple[str, Path, dict]]]:
         if not same_path(Path(facts["root"]), repo_path):
             raise SystemExitWithCode(
                 EXIT_BLOCKED, f"[阻断] Git Root 与指定本地目录不一致：{rid}={repo_path}")
-        relative_path = repo_path.relative_to(workspace).as_posix()
+        try:
+            # 路径契约允许 Workspace 外部的同卷源码仓库（例如 ../MyApp）；
+            # 跨盘符无法生成可移植相对路径，必须在写入前阻断。
+            relative_path = os.path.relpath(repo_path, workspace).replace("\\\\", "/")
+        except (ValueError, OSError) as e:
+            raise SystemExitWithCode(
+                EXIT_BLOCKED,
+                f"[阻断] 本地仓库与 Workspace 之间无法生成相对路径（可能位于不同盘符）："
+                f"{rid}={repo_path}；请将 Workspace 与源码仓库放在同一盘符，避免写入绝对本机路径。") from e
         repositories.append(RepositorySpec(
             id=rid, clone_url=str(repo_path), target_name=relative_path))
         snapshots.append((rid, repo_path, facts))
