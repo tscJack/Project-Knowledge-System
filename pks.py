@@ -3257,6 +3257,9 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
     if entry not in ("AGENTS.md", "CLAUDE.md", "pks-root", "none"):
         raise SystemExitWithCode(EXIT_USAGE, "[参数错误] --entry 值无效。")
 
+    if interactive:
+        # 与远端初始化共用三阶段导航；本地接入计划属于第 3 阶段。
+        _step(3)
     out(ui.section("已有项目接入计划（Brownfield Attach）", stream=sys.stdout))
     out(f"  项目名称     ：{plan.project_name}")
     out(f"  Project ID   ：{plan.project_id}")
