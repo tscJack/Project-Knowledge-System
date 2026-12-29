@@ -771,7 +771,6 @@ class TestBrownfieldAttach(BranchExecutionBase):
             "--workspace", ws,
             "--repo", "backend=backend",
             "--repo", "frontend=frontend",
-            "--entry", "AGENTS.md",
             "--yes",
         )
         self.assertEqual(rc, pks.EXIT_OK, output)
@@ -820,7 +819,7 @@ class TestBrownfieldAttach(BranchExecutionBase):
         })
         before = pks._attach_git_snapshot(source)
         rc, output = self.run_attach(
-            "--workspace", ws, "--repo", f"backend={source}", "--yes", "--entry", "none")
+            "--workspace", ws, "--repo", f"backend={source}", "--yes")
         self.assertEqual(rc, pks.EXIT_OK, output)
         instance = ws / pks.INSTANCE_NAME
         config = yaml.safe_load((instance / ".pks" / "config.yaml").read_text(encoding="utf-8"))
