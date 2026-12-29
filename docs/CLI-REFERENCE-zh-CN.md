@@ -330,3 +330,24 @@ python /path/to/Project-Knowledge-System/pks.py repo reconcile --workspace C:\wo
 - 旧 Config 缺少 `status` 按 `active` 兼容；旧 Profile 缺少 `lifecycle_status` 按 `active` 兼容；`retired_repositories` 可缺省。
 - Retired Repository 仍为有效历史身份：历史 BUG / Feature / Task / Knowledge 引用继续有效；但不得作为新开发任务目标；Retired 命令 / Capability 不作为当前可用能力推荐。
 - Restore 并执行 B1 后，旧 Commands / Capabilities 若在最近一次 B1 核验中未再被观察到，保留历史记录但标记为失效（`revalidation_status: stale` / `stale_repository_ids`），不再进入当前可用命令与能力；共享 Capability 保留仍然有效的 Active Scope。
+
+
+## 10. 共享 Product Runtime 定位与绑定
+
+每个开发环境建议维护一份 PKS Product Repository，供多个 Project PKS Instance 共用。新 Instance 在 B0 阶段自动把当前产品目录写入 .pks/local-paths.yaml 的 product_root；该文件已由 Instance .gitignore 排除，不会提交本机绝对路径。
+
+旧 Instance（尚无 product_root）或产品源码库移动后，需要从新的、当前正在使用的产品源码库执行显式绑定：
+
+```powershell
+# 先预览；不会写入
+python "$PksRoot\pks.py" runtime bind --instance "$InstancePath" --dry-run
+
+# 确认后绑定当前产品源码库
+python "$PksRoot\pks.py" runtime bind --instance "$InstancePath" --yes
+```
+
+命令只更新目标 Instance 的 .pks/local-paths.yaml，保留 workspace_root 和项目数据；会检查目标实例、Workspace 与当前产品目录，并要求目标是独立 Git Root、local-paths 已被实例 .gitignore 忽略且当前未被 Git 跟踪。任一条件不满足都会阻断写入。非交互执行必须提供 --yes。如果旧配置使用 @workspace 但缺少本机 Workspace 路径，可通过 --workspace <PATH> 显式补充；不会自动扫描磁盘寻找产品仓库。
+
+Agent 只有在确实需要执行 PKS 自动化脚本或 Checker 时，才读取 product_root 并调用共享产品目录中的工具。普通任务仍以 Instance 规则和项目知识为主，不要求每次会话读取产品源码库。
+
+本阶段只建立运行时定位，不代表产品版本兼容性检查或自动升级已经实现。

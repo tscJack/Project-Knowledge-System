@@ -20,7 +20,7 @@
 
 以下内容不在模板中预创建，由初始化或真实任务按需生成（渐进初始化，不预建空目录）：
 
-- `.pks/config.yaml`、`.pks/bootstrap-state.yaml` — 由 B0（Install / Attach）创建；
+- `.pks/config.yaml`、`.pks/bootstrap-state.yaml`、`.pks/local-paths.yaml` — 由 B0（Install / Attach）创建；其中 local-paths 保存本机 Workspace 与共享 Product Runtime 的绝对路径，并由实例 `.gitignore` 排除，不提交到 Instance Git；
 - `project/PROFILE.yaml` — 由 B1（Minimal Project Profile）创建；
 - `knowledge/`、`work/`、`state/`、`memory/`、`scripts/` — 有真实内容时创建。
 
@@ -29,6 +29,10 @@
 1. **B0（Install / Attach）：** 创建独立 Git 仓库边界；参照 `examples/example-instance/.pks/config.yaml` 填写本实例的 `.pks/config.yaml`（仓库路径相对本实例根目录）；创建 `.pks/bootstrap-state.yaml`。
 2. **B1（Minimal Project Profile）：** 有限只读检查后生成 `project/PROFILE.yaml`；未知事实标 `unknown` / `pending`；完成后 `overall_status: ready_for_first_task`。
 3. **Workspace Root 薄入口（可选）：** 参照产品仓库 `adapters/`；只有用户明确同意后才创建。
+
+## 共享 Product Runtime
+
+每个开发环境可以维护一份 PKS Product Repository，供多个 Project PKS Instance 共用。新实例在 B0 阶段自动记录当前产品目录；旧实例可从产品仓库运行 python pks.py runtime bind --instance <Instance Path> --dry-run 预览，再加 --yes 完成绑定。Instance 不复制产品脚本。
 
 ## 受管文件升级
 

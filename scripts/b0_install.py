@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pks_bootstrap_common import (  # noqa: E402
-    ADAPTER_DIR, EXIT_BLOCKED, EXIT_ERROR, EXIT_OK, EXIT_PAUSED,
+    ADAPTER_DIR, EXIT_BLOCKED, EXIT_ERROR, EXIT_OK, EXIT_PAUSED, PRODUCT_ROOT,
     TEMPLATE_DIR, dump_yaml, exclusive_write_text, exclusive_write_yaml,
     is_within, load_schema, new_bootstrap_state, new_stage, print_zh,
     read_product_version, rel_path, validate_against, today,
@@ -383,10 +383,11 @@ def run(args: argparse.Namespace) -> int:
 
     # ---------- B0-04.5 本机运行时路径（instance-path 模式） ----------
     if instance_path_mode:
-        if exclusive_write_yaml(build_local_paths(workspace),
+        if exclusive_write_yaml(build_local_paths(workspace, PRODUCT_ROOT),
                                 target / ".pks" / "local-paths.yaml"):
             _zh("done", "已生成本机路径配置 .pks/local-paths.yaml",
-                f"workspace_root={workspace}；已加入实例 .gitignore，不提交")
+                f"workspace_root={workspace}；product_root={PRODUCT_ROOT}；"
+                "已加入实例 .gitignore，不提交")
         else:
             _zh("info", ".pks/local-paths.yaml 已存在（未覆盖）")
 
