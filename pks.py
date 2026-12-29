@@ -4426,9 +4426,19 @@ def cmd_agent_check(args) -> int:
                 f"无法读取：{exc.__class__.__name__}: {exc}")
 
     pointer_entry_status = pointer.get("agent_entry_status")
-    if pointer_entry_status in ("needs_manual_merge", "manual", "pending"):
+    if pointer_entry_status == "pending":
         add("指针记录的入口状态", "warning",
-            f"当前记录为 {pointer_entry_status}；请结合上面的文件检查结果人工确认")
+            "Workspace 指针仍处于 pending；请确认初始化是否完整结束")
+    elif pointer_entry_status == "needs_manual_merge":
+        if expects_workspace_entry:
+            add("指针记录的入口状态", "warning",
+                "Workspace 入口需要人工合并；请结合上面的文件检查结果确认")
+        else:
+            add("指针记录的入口状态", "not_configured",
+                f"当前入口模式为 {entry_mode}，不依赖 Workspace 根入口")
+    elif pointer_entry_status == "manual":
+        add("指针记录的入口状态", "not_configured",
+            "用户已选择不接入 Workspace 级 Agent 入口")
     return finish()
 
 

@@ -148,6 +148,41 @@ class AgentEntryCheckTests(unittest.TestCase):
         self.assertEqual(code, pks.EXIT_BLOCKED)
         self.assertIn("当前入口模式要求 Workspace 根 AGENTS.md", output)
 
+    def test_manual_pointer_status_is_not_reported_as_pending_warning(self):
+        self.pointer["agent_entry_status"] = "manual"
+        (self.workspace / ".pks-workspace.yaml").write_text(
+            yaml.safe_dump(self.pointer, allow_unicode=True), encoding="utf-8"
+        )
+        config_path = self.instance / ".pks" / "config.yaml"
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        config["workspace"]["agent_entry_mode"] = "manual"
+        config_path.write_text(
+            yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        (self.workspace / "AGENTS.md").unlink()
+        code, output = self.run_check()
+        self.assertEqual(code, pks.EXIT_OK, output)
+        self.assertIn("用户已选择不接入", output)
+        self.assertNotIn("pending；请确认", output)
+
+    def test_pks_root_ignores_workspace_manual_merge_pointer_status(self):
+        self.pointer["agent_entry_status"] = "needs_manual_merge"
+        (self.workspace / ".pks-workspace.yaml").write_text(
+            yaml.safe_dump(self.pointer, allow_unicode=True), encoding="utf-8"
+        )
+        config_path = self.instance / ".pks" / "config.yaml"
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        config["workspace"]["agent_entry_mode"] = "pks-root"
+        config_path.write_text(
+            yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        (self.workspace / "AGENTS.md").unlink()
+        code, output = self.run_check()
+        self.assertEqual(code, pks.EXIT_OK, output)
+        self.assertIn("不依赖 Workspace 根入口", output)
+
     def test_missing_fixed_core_file_is_blocked(self):
         (self.instance / "agent-system" / "CORE-RULES.md").unlink()
         code, output = self.run_check()
