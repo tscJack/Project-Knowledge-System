@@ -37,7 +37,7 @@
 | `--project-name NAME` | 项目展示名称；缺省从 Workspace / 仓库名推导 |
 | `--project-id SLUG` | 稳定项目 ID；缺省自动推导，纯中文名等无 ASCII slug 时使用 `project-<稳定哈希>` 后备并提示 |
 | `--dry-run` | 只做本地输入与路径计划检查；不访问网络、不创建 `.venv`、不安装依赖、不写入任何文件 |
-| `--non-interactive` | 非交互模式；必须提供 `--workspace`、至少一个远端仓库 URL 或 `--local-repo`，并同时提供 `--yes` |
+| `--non-interactive` | 非交互模式（IDE / Agent / 自动化）；关闭所有输入提问，必须提供 `--workspace`、仓库来源和 `--yes`；stdin 无 TTY 时也会自动切换到此模式并显示提示 |
 | `--yes` | 显式授权计划执行（非交互模式必需；交互模式用于跳过确认提问） |
 | `--resume` | 从 `<workspace>/.pks-init/state.json` 恢复未完成的初始化 |
 | `--reconfigure` | 对已初始化 Workspace 修改配置：展示差异计划并重新确认（首版仅自动应用新增仓库） |
@@ -52,8 +52,12 @@
 - 默认完整历史 Clone，跟随远端默认分支；空仓库合法（无分支亦可完成接入）；
 - 远端仓库（`backend` / `frontend` / `app` / 附加仓库）可独立指定目标分支：交互向导在填写 URL 后询问（留空 = 远端默认分支），非交互使用对应 `--*-branch` / `--repo-branch`；本地仓库保持现有检出分支，不切换分支；分支名先经 `git check-ref-format --branch` 校验，执行前经 `git ls-remote --heads` 确认远端存在；Clone 使用 `--branch <branch>`（不启用 `--single-branch`），并校验实际检出分支与指定一致后才放置；分支不存在时明确失败，不自动回退默认分支；B1 在 Profile 中记录实际检出分支；
 - 初始化输出为简体中文（统一 Banner / 计划 / 进度 / 结果 / 失败摘要），状态同时使用中文文字与 `[完成]` 等标签；颜色仅在交互终端启用并遵循 `NO_COLOR`；终端不支持 Unicode 时降级为 ASCII 框线（亦可用 `PKS_ASCII=1` 强制）；
+- 首次交互式远端初始化在选择“远端仓库”后，会先选择仓库结构：`单仓库 / Monorepo`（填写 `--app` 对应 URL）、`前后端分离`（Backend / Frontend 均必填）或`自定义多仓库`（按 `ID=URL` 录入一个或多个）；已有本地仓库模式不显示该选择；已经通过命令行提供远端 URL 时沿用参数，不额外询问结构；
+- 非交互模式不会询问或等待输入：远端结构分别使用 `--app`、`--backend + --frontend` 或重复 `--repo ID=URL` 表达；本地结构使用重复 `--local-repo ID=PATH`；必须显式提供 `--workspace` 和 `--yes`；
+- 当 stdin 不是 TTY 时，CLI 会自动切换到非交互模式并明确提示原因与必填参数；不会自动补齐配置或自动添加 `--yes`；
+- 首次在 IDE / Agent / 自动化环境运行，建议先使用 `--dry-run` 检查计划；确认无误后移除 `--dry-run` 再执行；
 - 普通流程不询问模型、Harness、Role、用途、生命周期或技术栈；
-- 非交互模式缺少任一要素时返回参数错误（退出码 2）。
+- 非交互模式缺少任一要素时返回参数错误（退出码 2），并展示远端 / 本地可改写命令模板。
 
 ### 2.1 支持的 Git URL 格式（三层验证的第一层）
 
@@ -155,16 +159,15 @@ frontend=D:\Projects\MyApp\frontend
 
 ## 4. 典型场景
 
-### 4.1 单后端
+### 4.1 首次交互初始化（前后端分离示例）
 
 以下交互命令应在目标 Workspace 空目录中运行；如果产品仓库位于其他位置，请使用其绝对路径调用 `pks.py`。
 
 ```bash
 python /path/to/Project-Knowledge-System/pks.py init
-# 向导：项目名称回车 → 工作区路径回车（默认当前终端目录）→
-#       PKS 实例目录回车（默认 <工作区>/project-pks）→
-#       后端填 git@github.com:company/api.git → 前端回车 → 确认
-# 结果：workspace/{project-pks/, backend/}
+# 向导：项目名称回车 → 选择远端仓库 → 选择“前后端分离” →
+#       Workspace / PKS Instance 默认路径 → 分别填写 Backend / Frontend URL → 确认
+# 结果：workspace/{project-pks/, backend/, frontend/}
 ```
 
 ### 4.2 前后端分离（交互）
@@ -172,16 +175,18 @@ python /path/to/Project-Knowledge-System/pks.py init
 ```bash
 python /path/to/Project-Knowledge-System/pks.py init
 # 项目名称 [回车自动生成]: 回车
+# 代码来源 [1=远端仓库 / 2=已有本地仓库]: 1
+# 仓库结构 [1=单仓库 / 2=前后端分离 / 3=自定义多仓库]: 2
 # 请输入工作区路径 [回车使用当前目录]: D:\Projects\MyWorkspace
 # 请输入 PKS 实例目录 [回车使用默认路径]: 回车
 #   （默认 D:\Projects\MyWorkspace\project-pks）
-# 后端 Git 地址 [回车跳过]: git@github.com:company/sb-api.git
+# 请输入 Backend Git 地址: git@github.com:company/sb-api.git
 #   代码分支 [回车使用远端默认分支]: 回车
-# 前端 Git 地址 [回车跳过]: git@github.com:company/sb-web.git
+# 请输入 Frontend Git 地址: git@github.com:company/sb-web.git
 #   代码分支 [回车使用远端默认分支]: 回车
 # 请输入附加仓库 [回车结束]: 回车
 # 请输入项目标识 [回车自动生成]: 回车
-# 确认开始初始化？[y/N]: y
+# 最终计划确认菜单：1=确认并开始 / 2=修改项目 / 3=修改仓库 / 0=取消
 ```
 
 ### 4.3 单仓库 / Monorepo
@@ -218,6 +223,28 @@ python /path/to/Project-Knowledge-System/pks.py init --resume
 # 交互模式会重新收集与原计划一致的输入并校验计划 hash；
 # 非交互模式需提供 --workspace（及未完成仓库的 --repo id=url）
 ```
+
+
+
+### 4.7 IDE / Agent / 自动化环境（非交互）
+
+非交互模式不会显示输入向导，也不会等待终端输入。先完整提供 Workspace 和仓库来源，用 `--dry-run` 预览：
+
+```powershell
+# 单仓库 / Monorepo
+python "$PksRoot\pks.py" init --non-interactive --workspace "D:\PKSData\MyApp" --app "https://git.example.com/org/my-app.git" --yes --dry-run
+
+# 前后端分离
+python "$PksRoot\pks.py" init --non-interactive --workspace "D:\PKSData\MyApp" --backend "https://git.example.com/org/api.git" --frontend "https://git.example.com/org/web.git" --yes --dry-run
+
+# 自定义多仓库（--repo 可重复）
+python "$PksRoot\pks.py" init --non-interactive --workspace "D:\PKSData\MyApp" --repo "backend=https://git.example.com/org/api.git" --repo "frontend=https://git.example.com/org/web.git" --yes --dry-run
+
+# 已有本地仓库（--local-repo 可重复）
+python "$PksRoot\pks.py" init --non-interactive --workspace "D:\PKSData\MyApp" --local-repo "backend=D:\Projects\MyApp\backend" --yes --dry-run
+```
+
+确认预览计划正确后，移除 `--dry-run` 再执行；必须保留 `--yes` 才会授权实际初始化。若没有显式传入 `--non-interactive`，但 stdin 不支持交互输入，CLI 也会自动切换到非交互模式并提示如何补齐参数。
 
 ## 5. 运行状态与恢复语义
 

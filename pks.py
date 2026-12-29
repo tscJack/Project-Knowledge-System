@@ -2495,6 +2495,102 @@ def collect_local_repository_specs_interactive(args) -> None:
         )
 
 
+
+def ask_remote_repository_topology() -> str:
+    """交互式远端仓库结构选择；返回 monorepo / split / custom。"""
+    out("")
+    out(ui.field_block(
+        "仓库结构",
+        "先选择项目代码的组织方式，PKS 只询问该结构需要的信息。",
+        stream=sys.stdout,
+    ))
+    out("  1. 单仓库 / Monorepo：一个 Git 仓库包含完整项目代码。")
+    out("  2. 前后端分离：分别接入 Backend 和 Frontend 两个 Git 仓库。")
+    out("  3. 自定义多仓库：按仓库 ID=Git URL 录入一个或多个仓库。")
+    while True:
+        choice = ask_input(
+            "请选择仓库结构 [1=单仓库 / 2=前后端分离 / 3=自定义多仓库]："
+        ).strip()
+        if choice == "1":
+            return "monorepo"
+        if choice == "2":
+            return "split"
+        if choice == "3":
+            return "custom"
+        _status("warning", "请输入 1、2 或 3")
+
+
+def ask_required_remote_url(label: str, repository_id: str, args) -> str:
+    """所选仓库结构中的必填 Git URL；留空时在当前字段重试。"""
+    while True:
+        value = ask_url(
+            f"请输入 {label} Git 地址：",
+            repo_id=repository_id,
+            args=args,
+        )
+        if value:
+            return value
+        _status("warning", f"{label} Git 地址为必填项，请输入有效 URL。")
+
+
+def collect_remote_repository_inputs(
+    args,
+    *,
+    title: str,
+    prompt: str,
+    description: str,
+    require_at_least_one: bool = False,
+) -> None:
+    """按 ID=URL 收集自定义 / 附加远端仓库，复用即时验证和分支输入。"""
+    args.repo = list(getattr(args, "repo", None) or [])
+    args.repo_branch = list(getattr(args, "repo_branch", None) or [])
+    initial_count = len(args.repo)
+    out(f"[{title}]")
+    out(ui.field_block(title, description, stream=sys.stdout))
+    while True:
+        raw = ask_input(prompt).strip()
+        if not raw:
+            if require_at_least_one and len(args.repo) == initial_count:
+                _status("warning", "至少需要录入一个自定义仓库。")
+                continue
+            break
+        rid, sep, url = raw.partition("=")
+        rid, url = rid.strip(), url.strip()
+        if not sep or not rid or not url:
+            _status(
+                "warning",
+                "格式错误：需要 id=url 形式",
+                "示例：docs=https://git.example.com/org/docs.git",
+            )
+            continue
+        if not REPO_ID_RE.fullmatch(rid):
+            _status(
+                "warning",
+                f"仓库 ID 不符合命名规则：{rid}",
+                "只能使用小写字母、数字和连字符，例如 docs、api-service。",
+            )
+            continue
+        ok, msg, clean, _info = validate_git_url_detailed(url)
+        if not ok:
+            _status("warning", f"URL 无效：{msg}")
+            continue
+        conflict = remote_repository_conflict(rid, clean, args)
+        if conflict:
+            _status(
+                "warning",
+                conflict,
+                "请修正当前输入；无需重新填写已通过校验的仓库。",
+            )
+            continue
+        branch = ask_branch(
+            "代码分支 [回车使用远端默认分支]：",
+            rid=rid,
+        )
+        args.repo.append(f"{rid}={clean}")
+        if branch:
+            args.repo_branch.append(f"{rid}={branch}")
+
+
 def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
     """交互向导：就地填充 args 的项目名称 / 路径 / 仓库 / 分支 / Project ID 字段。
 
@@ -2531,6 +2627,8 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
                 args.local_mode = True
                 break
             _status("warning", "请输入 1 或 2")
+        if not args.local_mode:
+            args.remote_topology = ask_remote_repository_topology()
 
     # 2) Workspace：默认路径也必须通过与显式输入相同的安全检查。
     ws_default = (local_init_workspace_default() if args.local_mode
@@ -2608,69 +2706,92 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
     if args.local_mode:
         collect_local_repository_specs_interactive(args)
     else:
-        out("可以分别配置后端和前端仓库；两者都不配置时，需要提供一个完整的项目仓库。")
         args.repo_branch = list(getattr(args, "repo_branch", None) or [])
-        if not args.backend:
-            out("[后端仓库]")
-            out(ui.field_block("Git 地址", "后端仓库地址（HTTPS / SSH / 内网 HTTP）。",
-                               stream=sys.stdout))
-            args.backend = ask_url("请输入 Git 地址 [回车跳过]：", repo_id="backend", args=args)
-            if args.backend:
-                args.backend_branch = ask_branch(
-                    "代码分支 [回车使用远端默认分支]：", rid="backend")
-            out("")
-        if not args.frontend:
-            out("[前端仓库]")
-            out(ui.field_block("Git 地址", "前端仓库地址（HTTPS / SSH / 内网 HTTP）。",
-                               stream=sys.stdout))
-            args.frontend = ask_url("请输入 Git 地址 [回车跳过]：", repo_id="frontend", args=args)
-            if args.frontend:
-                args.frontend_branch = ask_branch(
-                    "代码分支 [回车使用远端默认分支]：", rid="frontend")
-            out("")
-        if not (args.backend or args.frontend or args.app):
+        topology = getattr(args, "remote_topology", None)
+        if topology == "monorepo":
             out("[单仓库 / Monorepo]")
-            out(ui.field_block("Git 地址", "前后端均为空时必填。",
-                               required=True, stream=sys.stdout))
-            while True:
-                v = ask_url("请输入 Git 地址：", repo_id="app", args=args)
-                if v:
-                    args.app = v
-                    break
-                _status("warning", "前后端均为空时，必须提供一个单仓库 / Monorepo Git 地址")
+            out("一个仓库包含完整项目代码，例如前后端位于同一仓库。")
+            args.app = ask_required_remote_url("单仓库 / Monorepo", "app", args)
             args.app_branch = ask_branch(
-                "代码分支 [回车使用远端默认分支]：", rid="app")
-            out("")
-        out("[附加仓库]")
-        out(ui.field_block(
-            "附加仓库",
-            "格式：<仓库ID>=<Git地址>，例如 docs=https://git.example.com/org/docs.git；可输入多个。",
-            stream=sys.stdout))
-        while True:
-            raw = ask_input("请输入附加仓库 [回车结束]：").strip()
-            if not raw:
-                break
-            rid, sep, url = raw.partition("=")
-            rid, url = rid.strip(), url.strip()
-            if not sep or not rid or not url:
-                _status("warning", "格式错误：需要 id=url 形式", "示例：docs=https://git.example.com/org/docs.git")
-                continue
-            if not REPO_ID_RE.fullmatch(rid):
-                _status("warning", f"仓库 ID 不符合命名规则：{rid}",
-                        "只能使用小写字母、数字和连字符，例如 docs、api-service。")
-                continue
-            ok, msg, clean, _info = validate_git_url_detailed(url)
-            if not ok:
-                _status("warning", f"URL 无效：{msg}")
-                continue
-            conflict = remote_repository_conflict(rid, clean, args)
-            if conflict:
-                _status("warning", conflict, "请修正当前输入；无需重新填写已通过校验的仓库。")
-                continue
-            br = ask_branch("代码分支 [回车使用远端默认分支]：", rid=rid)
-            args.repo.append(f"{rid}={clean}")
-            if br:
-                args.repo_branch.append(f"{rid}={br}")
+                "代码分支 [回车使用远端默认分支]：", rid="app"
+            )
+        elif topology == "split":
+            out("[前后端分离]")
+            out("需要分别提供 Backend 和 Frontend 两个 Git 仓库。")
+            args.backend = ask_required_remote_url("Backend", "backend", args)
+            args.backend_branch = ask_branch(
+                "Backend 代码分支 [回车使用远端默认分支]：", rid="backend"
+            )
+            args.frontend = ask_required_remote_url("Frontend", "frontend", args)
+            args.frontend_branch = ask_branch(
+                "Frontend 代码分支 [回车使用远端默认分支]：", rid="frontend"
+            )
+        elif topology == "custom":
+            collect_remote_repository_inputs(
+                args,
+                title="自定义多仓库",
+                description=(
+                    "按需录入一个或多个仓库；格式：<仓库ID>=<Git地址>。"
+                    "例如 backend=https://git.example.com/org/api.git。"
+                ),
+                prompt="请输入仓库 [回车结束]：",
+                require_at_least_one=True,
+            )
+        else:
+            # 已通过命令行提供部分 URL，或兼容未经过新结构选择器的内部调用。
+            out("可以分别配置后端和前端仓库；两者都不配置时，需要提供一个完整的项目仓库。")
+            if not args.backend:
+                out("[后端仓库]")
+                out(ui.field_block("Git 地址", "后端仓库地址（HTTPS / SSH / 内网 HTTP）。",
+                                   stream=sys.stdout))
+                args.backend = ask_url(
+                    "请输入 Git 地址 [回车跳过]：",
+                    repo_id="backend",
+                    args=args,
+                )
+                if args.backend:
+                    args.backend_branch = ask_branch(
+                        "代码分支 [回车使用远端默认分支]：", rid="backend"
+                    )
+                out("")
+            if not args.frontend:
+                out("[前端仓库]")
+                out(ui.field_block("Git 地址", "前端仓库地址（HTTPS / SSH / 内网 HTTP）。",
+                                   stream=sys.stdout))
+                args.frontend = ask_url(
+                    "请输入 Git 地址 [回车跳过]：",
+                    repo_id="frontend",
+                    args=args,
+                )
+                if args.frontend:
+                    args.frontend_branch = ask_branch(
+                        "代码分支 [回车使用远端默认分支]：", rid="frontend"
+                    )
+                out("")
+            if not (args.backend or args.frontend or args.app):
+                out("[单仓库 / Monorepo]")
+                out(ui.field_block(
+                    "Git 地址", "前后端均为空时必填。",
+                    required=True, stream=sys.stdout
+                ))
+                args.app = ask_required_remote_url(
+                    "单仓库 / Monorepo", "app", args
+                )
+                args.app_branch = ask_branch(
+                    "代码分支 [回车使用远端默认分支]：", rid="app"
+                )
+                out("")
+
+        if topology != "custom":
+            collect_remote_repository_inputs(
+                args,
+                title="附加仓库",
+                description=(
+                    "可选。格式：<仓库ID>=<Git地址>，"
+                    "例如 docs=https://git.example.com/org/docs.git；可输入多个。"
+                ),
+                prompt="请输入附加仓库 [回车结束]：",
+            )
 
     # 项目标识（Project ID）：默认推导依赖仓库名，故保留在仓库配置之后询问；
     # 仅优化中文标题与说明，不改变输入顺序与生成逻辑。
@@ -3001,6 +3122,47 @@ def stdin_is_tty() -> bool:
         return False
 
 
+
+def print_noninteractive_mode_notice(*, auto_detected: bool) -> None:
+    """解释非交互执行模式与所需参数，避免 IDE / Agent 环境静默降级。"""
+    if auto_detected:
+        _status(
+            "info",
+            "检测到标准输入不是交互终端，已自动切换为非交互模式",
+            "本次不会启动交互向导；如需交互操作，请在 PowerShell / Terminal 中运行。",
+        )
+    else:
+        _status(
+            "info",
+            "已启用非交互模式（--non-interactive）",
+            "本次不会弹出输入问题，也不会等待人工确认。",
+        )
+    out("非交互模式不会自动猜测缺失配置，也不会自动添加 --yes。")
+    out("必需参数：--workspace + 至少一个仓库来源 + --yes。")
+    out("远端仓库可使用 --backend / --frontend / --app / --repo ID=URL；")
+    out("已有本地仓库可重复使用 --local-repo ID=PATH。")
+    out("建议先使用 --dry-run 检查计划，再移除 --dry-run 执行。")
+
+
+def print_noninteractive_command_examples() -> None:
+    """缺参时展示可直接改写的远端 / 本地命令模板。"""
+    _section("非交互命令示例（先预览）")
+    out("单仓库 / Monorepo：")
+    out('  python pks.py init --non-interactive --workspace "<Workspace>" '
+        '--app "<Git URL>" --yes --dry-run')
+    out("前后端分离：")
+    out('  python pks.py init --non-interactive --workspace "<Workspace>" '
+        '--backend "<Backend Git URL>" --frontend "<Frontend Git URL>" --yes --dry-run')
+    out("自定义多仓库：")
+    out('  python pks.py init --non-interactive --workspace "<Workspace>" '
+        '--repo "backend=<Backend Git URL>" --repo "frontend=<Frontend Git URL>" '
+        '--yes --dry-run')
+    out("已有本地仓库：")
+    out('  python pks.py init --non-interactive --workspace "<Workspace>" '
+        '--local-repo "backend=<Local Git Path>" --yes --dry-run')
+    out("确认预览计划无误后，移除 --dry-run 再执行；保留 --yes 表示明确授权。")
+
+
 def load_pointer(workspace: Path) -> Optional[dict]:
     """读取 Workspace 指针 `.pks-workspace.yaml`；缺失 / 无法解析返回 None。"""
     p = Path(workspace) / ".pks-workspace.yaml"
@@ -3280,11 +3442,12 @@ def cmd_init(args) -> int:
     verbose = bool(getattr(args, "verbose", False))
     _banner()
     interactive = not args.non_interactive
+    auto_noninteractive = False
     if interactive and not stdin_is_tty():
         # 无 TTY（管道 / 计划任务 / IDE 集成）：交互向导无法工作，
         # 按非交互模式校验（要求显式 --yes），不静默读取 EOF。
         interactive = False
-
+        auto_noninteractive = True
     # ---- Phase 0：产品完整性（缺文件 → blocked，不进入任何写操作）----
     missing = check_product_files()
     if missing:
@@ -3349,6 +3512,9 @@ def cmd_init(args) -> int:
             return EXIT_USAGE
         return cmd_reconfigure(args, interactive, deps_missing)
 
+    if not interactive:
+        print_noninteractive_mode_notice(auto_detected=auto_noninteractive)
+
     # ---- 非交互完整性：Workspace + 至少一个 URL + --yes ----
     if not interactive:
         problems = []
@@ -3360,8 +3526,10 @@ def cmd_init(args) -> int:
         if not args.yes:
             problems.append("非交互模式必须显式提供 --yes（不隐式授权）")
         if problems:
-            for p in problems:
-                err("[参数错误] " + p)
+            err("[参数错误] 非交互初始化参数不完整：")
+            for problem in problems:
+                err("  - " + problem)
+            print_noninteractive_command_examples()
             return EXIT_USAGE
         if args.dry_run and args.yes:
             pass  # dry-run 不执行任何写操作，--yes 无副作用
@@ -4962,7 +5130,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_init = sub.add_parser(
         "init", help="交互式初始化：验证 Git URL → Clone → 创建 Project PKS Instance → 生成最小 Profile → 校验",
-        description="简化项目接入：填写一个或多个源码 Git URL，PKS 自动完成 Clone、"
+        description="简化项目接入：交互模式先选择代码来源和仓库结构，再填写必要信息；"
+                    "非交互模式通过参数明确提供配置。PKS 自动完成 Clone、"
                     "Project PKS Instance 创建（B0）、最小 Project Profile（B1）和最终校验。",
     )
     p_init.add_argument("--workspace", metavar="PATH", help="Workspace 根目录（默认：启动 init 时的当前终端工作目录）")
@@ -4993,7 +5162,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--dry-run", action="store_true",
                         help="只做本地输入与路径计划检查；不访问网络、不创建 .venv、不安装依赖、不写入任何文件")
     p_init.add_argument("--non-interactive", action="store_true",
-                        help="非交互模式：必须提供 --workspace、一个远端 URL 或 --local-repo，以及 --yes")
+                        help="非交互模式（IDE / Agent / 自动化）：不询问输入；必须提供 --workspace、仓库来源和 --yes")
     p_init.add_argument("--yes", action="store_true",
                         help="显式授权计划执行（非交互模式必需；交互模式用于跳过确认提问）")
     p_init.add_argument("--resume", action="store_true",

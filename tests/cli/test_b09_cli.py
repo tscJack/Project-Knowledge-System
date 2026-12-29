@@ -339,6 +339,32 @@ class TestCLIParams(B09TestBase):
         r = self.run_cli("init", "--workspace", str(self.tmp / "ws"),
                          "--non-interactive", "--yes")
         self.assertEqual(r.returncode, pks.EXIT_USAGE)
+        self.assertIn("非交互初始化参数不完整", r.stdout + r.stderr)
+        self.assertIn("--app", r.stdout + r.stderr)
+        self.assertIn("--repo", r.stdout + r.stderr)
+        self.assertIn("--local-repo", r.stdout + r.stderr)
+        self.assertIn("--dry-run", r.stdout + r.stderr)
+
+    def test_non_tty_stdin_auto_switches_with_explicit_guidance(self):
+        workspace = self.tmp / "non-tty-workspace"
+        result = subprocess.run(
+            [
+                PY, str(PRODUCT_ROOT / "pks.py"), "init",
+                "--workspace", str(workspace),
+                "--backend", "https://git.example.com/org/backend.git",
+                "--yes", "--dry-run",
+            ],
+            input="",
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(result.returncode, pks.EXIT_OK, result.stdout + result.stderr)
+        self.assertIn("检测到标准输入不是交互终端", result.stdout)
+        self.assertIn("已自动切换为非交互模式", result.stdout)
+        self.assertIn("不会自动猜测缺失配置", result.stdout)
+        self.assertFalse(workspace.exists())
 
     def test_dry_run_no_write_no_venv(self):
         ws = self.tmp / "dry ws 中文"
@@ -366,6 +392,20 @@ class TestWizard(B09TestBase):
                                   app=None, repo=[], project_name=None,
                                   project_id=None)
 
+    def _run_prompted_remote_wizard(self, answers):
+        args = self._args()
+        prompts = []
+
+        def fake_ask(prompt, *a, **k):
+            prompts.append(prompt)
+            return next(answers)
+
+        with mock.patch.object(pks, "init_cwd", return_value=self.tmp):
+            with mock.patch.object(pks, "ask_input", side_effect=fake_ask):
+                pks.wizard_collect(args, prompt_source_mode=True)
+        plan, entry = pks.build_init_plan(args, interactive=False)
+        return plan, entry, prompts, args
+
     def test_wizard_full_flow_backend_frontend(self):
         # B09 增量：向导顺序改为 项目名称 → Workspace → 仓库地址/分支 → 附加仓库 → ID
         answers = iter([
@@ -388,6 +428,59 @@ class TestWizard(B09TestBase):
         # Workspace 默认取固定的初始化启动目录；测试中注入隔离临时目录。
         self.assertEqual(Path(plan.workspace).resolve(), self.tmp.resolve())
         self.assertEqual(entry, "AGENTS.md")
+
+    def test_wizard_selects_monorepo_without_empty_backend_frontend_prompts(self):
+        answers = iter([
+            "",                  # 项目名称
+            "1",                 # 远端代码来源
+            "1",                 # 单仓库 / Monorepo
+            "",                  # Workspace 默认
+            "",                  # Instance 默认
+            "https://git.example.com/org/mono.git",
+            "",                  # Monorepo 分支默认
+            "",                  # 附加仓库结束
+            "",                  # Project ID 自动
+        ])
+        plan, _entry, prompts, args = self._run_prompted_remote_wizard(answers)
+        self.assertEqual([(r.id, r.clone_url) for r in plan.repositories], [
+            ("app", "https://git.example.com/org/mono.git")
+        ])
+        self.assertEqual(args.remote_topology, "monorepo")
+        self.assertFalse(any("请输入 Git 地址 [回车跳过]" in p for p in prompts))
+        self.assertTrue(any("请选择仓库结构" in p for p in prompts))
+
+    def test_wizard_selects_split_and_requires_both_repositories(self):
+        backend = "https://git.example.com/org/backend.git"
+        frontend = "https://git.example.com/org/frontend.git"
+        answers = iter([
+            "", "1", "2", "", "",  # 名称、远端来源、前后端分离、默认路径
+            "",                     # Backend 首次留空，必须重试
+            backend, "",            # Backend URL / branch
+            frontend, "",           # Frontend URL / branch
+            "",                     # 附加仓库结束
+            "",                     # Project ID 自动
+        ])
+        plan, _entry, prompts, args = self._run_prompted_remote_wizard(answers)
+        self.assertEqual([r.id for r in plan.repositories], ["backend", "frontend"])
+        self.assertEqual([r.clone_url for r in plan.repositories], [backend, frontend])
+        self.assertEqual(args.remote_topology, "split")
+        self.assertEqual(sum("请输入 Backend Git 地址" in p for p in prompts), 2)
+
+    def test_wizard_custom_multi_repository_accepts_arbitrary_ids(self):
+        backend = "https://git.example.com/org/backend.git"
+        docs = "https://git.example.com/org/docs.git"
+        answers = iter([
+            "", "1", "3", "", "",   # 名称、远端来源、自定义模式、默认路径
+            f"service={backend}", "",
+            f"docs={docs}", "",
+            "",                     # 自定义仓库录入结束
+            "",                     # Project ID 自动
+        ])
+        plan, _entry, prompts, args = self._run_prompted_remote_wizard(answers)
+        self.assertEqual([r.id for r in plan.repositories], ["service", "docs"])
+        self.assertEqual([r.clone_url for r in plan.repositories], [backend, docs])
+        self.assertEqual(args.remote_topology, "custom")
+        self.assertTrue(any("请输入仓库 [回车结束]" in p for p in prompts))
 
     def test_wizard_app_required_when_both_empty(self):
         answers = iter([
