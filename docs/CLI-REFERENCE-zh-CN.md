@@ -16,6 +16,7 @@
 | `python /path/to/Project-Knowledge-System/pks.py init` | 交互式初始化：Git URL 验证 → Clone → Project PKS Instance（B0）→ 最小 Profile（B1）→ 校验 |
 | `python /path/to/Project-Knowledge-System/pks.py repo ...` | Repository 生命周期管理：list / inspect / remove / move / restore / reconcile |
 | `python /path/to/Project-Knowledge-System/pks.py doctor` | 检查 Python 3.11+、Git、PyYAML / jsonschema 与产品必要文件（只读，不安装） |
+| `python /path/to/Project-Knowledge-System/pks.py attach ...` | 在已有 Workspace 中原地关联本地 Git 仓库；不 Clone、不移动源码 |
 
 `pks.py init` 是编排层：内部复用 `scripts/b0_install.py`、`scripts/b1_profile.py`、`scripts/validate_instance.py`、`scripts/pks_check.py`，不复制其核心业务逻辑。底层脚本继续保留给维护者（见 [`../scripts/README.md`](../scripts/README.md)）。
 
@@ -64,6 +65,46 @@
 | SSH SCP | `git@host:group/repo.git`、`git@192.168.1.100:group/repo.git`、`alias:group/repo.git` | Host Alias 可省略 user@；IPv6 请使用 `ssh://` 标准形式 |
 
 附加规则：`.git` 后缀可选；任意层级 Group / 反向代理子路径均可；合法 URL 编码路径原样保留（不改写、不转大小写）；不限制 Git 服务品牌；`git://` 明文协议默认不支持并给出明确原因；`file://` 与本地路径不是 Git URL（本地已有仓库请直接用 `b0_install.py --repo id=本地路径`）。
+
+### 2.3 `attach`：已有本地项目接入
+
+```powershell
+python /path/to/Project-Knowledge-System/pks.py attach `
+  --workspace "D:\Projects\MyApp" `
+  --repo backend=backend `
+  --repo frontend=frontend `
+  --dry-run
+
+# 计划检查无误后执行
+python /path/to/Project-Knowledge-System/pks.py attach `
+  --workspace "D:\Projects\MyApp" `
+  --repo backend=backend `
+  --repo frontend=frontend `
+  --yes
+```
+
+参数：
+
+| 参数 | 说明 |
+|---|---|
+| `--workspace PATH` | 已有 Workspace，必须存在且位于所有源码 Git Root 之外 |
+| `--repo ID=PATH` | 本地 Git 仓库，可重复；相对路径以 Workspace 为基准，必须指向独立 Git Root |
+| `--instance-path PATH` | 独立 PKS Instance 目录；相对路径以 Workspace 为基准，默认 `<Workspace>/project-pks` |
+| `--project-name NAME` | 项目展示名称（缺省使用 Workspace 目录名） |
+| `--project-id SLUG` | 稳定 Project ID（缺省自动生成） |
+| `--entry MODE` | `AGENTS.md` / `CLAUDE.md` / `pks-root` / `none`；已有入口文件绝不覆盖 |
+| `--dry-run` | 只读验证路径和 Git Root，不创建文件、不运行 B0/B1 |
+| `--yes` | 明确授权创建独立 Instance 并执行 B0/B1；非 dry-run 必需 |
+| `--verbose` | 展示 B0/B1 子脚本的详细输出 |
+
+安全边界：
+
+- Workspace 不得位于任何现有 Git Root 内；若项目根本身就是 Git Root，请选择仓库之外的共同父目录作为 Workspace。
+- 每个本地仓库路径必须是 Workspace 内部的独立 Git Root；Monorepo 应关联仓库根目录，不要传普通子目录。
+- 不 Clone、不移动源码、不切换分支、不修改源码仓库 Git 配置或文件；执行前后会核对源码仓库 HEAD、分支、工作区状态和 Remote。
+- 默认 Instance 目标必须不存在；Workspace 已有 `.pks-workspace.yaml`、初始化状态或目标 Instance 时阻断，不自动接管。
+- 已存在的 `AGENTS.md` / `CLAUDE.md` 保留原样。没有 PKS 定位引用时，需人工合并后 Agent 才能从 Workspace 根自动发现实例。
+
 
 ### 2.2 访问错误分类（三层验证的第二层）
 
