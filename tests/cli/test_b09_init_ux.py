@@ -830,7 +830,15 @@ class TestBrownfieldAttach(BranchExecutionBase):
         )
         before = pks._attach_git_snapshot(source)
 
-        with mock.patch.object(pks, "ask_confirm", return_value=False) as confirm:
+        def reject_confirmation(prompt: str) -> bool:
+            # input(prompt) 会先把提示文本写到 stdout；Mock 也要保留这一行为，
+            # 才能验证真实用户看到的导航、计划和确认提示顺序。
+            print(prompt, end="")
+            return False
+
+        with mock.patch.object(
+            pks, "ask_confirm", side_effect=reject_confirmation
+        ) as confirm:
             rc, output = capture(
                 lambda: pks._run_local_repository_init(
                     args, interactive=True, deps_missing=[]
