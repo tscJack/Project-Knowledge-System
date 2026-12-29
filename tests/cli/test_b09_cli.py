@@ -451,7 +451,7 @@ class TestWizard(B09TestBase):
     def test_wizard_reprompts_when_default_workspace_is_inside_product_repo(self):
         safe_workspace = self.tmp / "safe-workspace"
         answers = iter([
-            "", "", "", str(safe_workspace),  # 名称、来源、默认 Workspace 后改用安全路径
+            "", "", str(safe_workspace),     # 名称、默认 Workspace 后改用安全路径
             "",                              # Instance 默认
             "git@github.com:company/api.git", "", "", "", "",
         ])
@@ -471,7 +471,7 @@ class TestWizard(B09TestBase):
         (workspace / pks.INSTANCE_NAME).mkdir()
         alternate_instance = self.tmp / "instance-alt"
         answers = iter([
-            "", "", str(workspace), "", str(alternate_instance),
+            "", str(workspace), "", str(alternate_instance),
             "git@github.com:company/api.git", "", "", "", "",
         ])
         with mock.patch.object(pks, "init_cwd", return_value=self.tmp), \
@@ -484,7 +484,7 @@ class TestWizard(B09TestBase):
     def test_wizard_validates_duplicate_ids_urls_and_project_id_in_place(self):
         backend_url = "https://github.com/company/api.git"
         answers = iter([
-            "", "", str(self.tmp / "workspace"), "",
+            "", str(self.tmp / "workspace"), "",
             backend_url, "",                 # backend
             backend_url,                      # duplicate frontend URL
             "https://github.com/company/web.git", "",
