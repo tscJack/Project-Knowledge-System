@@ -469,17 +469,21 @@ class TestWizard(B09TestBase):
         workspace = self.tmp / "workspace"
         workspace.mkdir()
         (workspace / pks.INSTANCE_NAME).mkdir()
+        make_source_repo(workspace / "backend", {"pom.xml": POM})
         alternate_instance = self.tmp / "instance-alt"
+        args = self._args()
+        args.local_mode = True
+        args.local_repo = []
         answers = iter([
             "", str(workspace), "", str(alternate_instance),
-            "git@github.com:company/api.git", "", "", "", "",
+            "backend=backend", "", "",
         ])
         with mock.patch.object(pks, "init_cwd", return_value=self.tmp), \
                 mock.patch.object(pks, "ask_input",
                                   side_effect=lambda *a, **k: next(answers)):
-            plan, _ = pks.build_init_plan(self._args(), interactive=True)
-        self.assertEqual(Path(plan.instance_dir()), alternate_instance)
-        self.assertNotEqual(plan.instance_dir(), workspace / pks.INSTANCE_NAME)
+            pks.wizard_collect(args)
+        self.assertEqual(Path(args.instance_path), alternate_instance)
+        self.assertNotEqual(Path(args.instance_path), workspace / pks.INSTANCE_NAME)
 
     def test_wizard_validates_duplicate_ids_urls_and_project_id_in_place(self):
         backend_url = "https://github.com/company/api.git"
@@ -505,8 +509,8 @@ class TestWizard(B09TestBase):
     def test_local_workspace_quick_check_allows_registered_source_repositories(self):
         workspace = self.tmp / "brownfield-workspace"
         workspace.mkdir()
-        self.make_source_repo(workspace / "backend", {"pom.xml": POM})
-        self.make_source_repo(workspace / "frontend", {"package.json": "{}"})
+        make_source_repo(workspace / "backend", {"pom.xml": POM})
+        make_source_repo(workspace / "frontend", {"package.json": "{}"})
         errors = pks.workspace_quick_check(
             workspace, require_parent=True, allow_existing_contents=True
         )
