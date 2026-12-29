@@ -346,9 +346,9 @@ python "$PksRoot/pks.py" safety delete-check --instance "$InstancePath" --scope 
 参数规则：
 
 - `--instance`：有效 Project PKS Instance 的绝对路径。
-- `--scope`：本次任务允许操作的具体目录，必须属于当前 Instance 中处于 `active` 状态且 Git Root 一致的 Source Repository。
+- `--scope`：本次任务允许操作的具体目录，必须位于当前 Instance 中处于 `active` 状态的独立 Source Repository 内部（不能等于仓库根），且不能落入未单独注册的嵌套 Git 仓库。
 - `--target`：明确的绝对路径，可重复；目标必须严格位于 `--scope` 内，不允许删除 scope 本身或整个仓库根目录。
-- `--recursive`：目录删除必须显式提供；预检会扫描目录项（最多 5000 项），但不会跟随 Symbolic Link / Junction。
+- `--recursive`：目录删除必须显式提供；预检会扫描目录项（最多 5000 项），但不会跟随 Symbolic Link / Junction；遇到 FIFO、Socket、设备文件等非普通文件系统对象会阻断。
 - `--json`：输出机器可读结果。退出码 `0` 表示预检未发现阻断项，但仍需用户授权；退出码 `4` 表示阻断。
 
 以下情况直接阻断：系统/磁盘根目录、操作系统目录、用户主目录本身、Workspace / Instance / Product Repository、Source Repository 根、Git 元数据、PKS 元数据、入口规则、环境变量文件、私钥/凭据文件、链接越界、目标超出任务范围，以及无法可靠核验的路径。
