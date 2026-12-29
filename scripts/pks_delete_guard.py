@@ -173,11 +173,13 @@ def _git_root(path: Path) -> Optional[Path]:
 
 def _git_status(repo_root: Path, target: Path) -> list[str]:
     relative = target.relative_to(repo_root).as_posix()
+    git_env = os.environ.copy()
+    git_env["GIT_OPTIONAL_LOCKS"] = "0"
     result = subprocess.run(
         ["git", "-C", str(repo_root), "status", "--porcelain=v1",
          "--untracked-files=all", "--", relative],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
-        shell=False, timeout=30,
+        shell=False, timeout=30, env=git_env,
     )
     if result.returncode != 0:
         raise RuntimeError(
