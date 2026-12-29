@@ -66,7 +66,7 @@ python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend=back
 python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend=backend --local-repo frontend=frontend --non-interactive --yes
 ```
 
-本地仓库模式要求 Workspace 位于所有源码 Git Root 之外；每个 `--repo ID=PATH` 必须指向一个独立 Git Root，可以位于 Workspace 内部，也可以位于 Workspace 外部。相对路径以 Workspace 为基准，绝对路径也可使用，但 Workspace 与源码仓库必须位于同一盘符/卷，以便保存可移植的相对路径。若 Workspace 本身就是 Git Root，请不要在该目录写入 PKS 指针；可在产品数据目录创建一个独立 Workspace，再用绝对路径关联原有源码仓库。
+本地仓库模式要求 Workspace 位于所有源码 Git Root 之外；每个 `--local-repo ID=PATH` 必须指向一个独立 Git Root，可以位于 Workspace 内部，也可以位于 Workspace 外部。相对路径以 Workspace 为基准，绝对路径也可使用，但 Workspace 与源码仓库必须位于同一盘符/卷，以便保存可移植的相对路径。若 Workspace 本身就是 Git Root，请不要在该目录写入 PKS 指针；可在产品数据目录创建一个独立 Workspace，再用绝对路径关联原有源码仓库。
 
 该模式不 Clone、不移动源码、不切换分支、不修改源码 Git 配置或文件。已有入口文件（如 `AGENTS.md`）不会被覆盖；若现有入口尚未引用 `.pks-workspace.yaml`，需人工合并 PKS 定位引用。默认 Instance 目录必须不存在，已有 Instance 不会被覆盖。
 
