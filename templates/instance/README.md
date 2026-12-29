@@ -20,7 +20,7 @@
 
 以下内容不在模板中预创建，由初始化或真实任务按需生成（渐进初始化，不预建空目录）：
 
-- `.pks/config.yaml`、`.pks/bootstrap-state.yaml` — 由 B0（Install / Attach）创建；
+- `.pks/config.yaml`、`.pks/bootstrap-state.yaml`、`.pks/local-paths.yaml` — 由 B0（Install / Attach）创建；其中 local-paths 保存本机 Workspace 与共享 Product Runtime 的绝对路径，并由实例 `.gitignore` 排除，不提交到 Instance Git；
 - `project/PROFILE.yaml` — 由 B1（Minimal Project Profile）创建；
 - `knowledge/`、`work/`、`state/`、`memory/`、`scripts/` — 有真实内容时创建。
 
@@ -34,6 +34,11 @@
 
 Agent 删除文件前必须先执行产品 CLI 的 `safety delete-check`，并按实例 `agent-system/CORE-RULES.md` 的授权和保护规则执行。该检查只读，不会替 Agent 删除文件。
 
+## 共享 Product Runtime
+
+每个开发环境可以维护一份 PKS Product Repository，供多个 Project PKS Instance 共用。新实例在 B0 阶段自动记录当前产品目录；旧实例可从产品仓库运行 python pks.py runtime bind --instance <Instance Path> --dry-run 预览，再加 --yes 完成绑定。Instance 不复制产品脚本。
+
 ## 受管文件升级
 
 `agent-system/`、`retrieval/`、`roles/` 下的文件是产品仓库受管内容的副本；升级时按产品仓库 `MANAGED-FILES.md` 的源→目的地映射处理，不覆盖用户自有内容。
+

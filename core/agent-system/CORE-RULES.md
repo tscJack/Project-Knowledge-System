@@ -98,3 +98,13 @@ Feature / BUG 收尾（Knowledge Closeout 之后）执行一次轻量检查：�
 3. Pending Revalidation Repository 尚未完成 B1 核验，不得用于正常代码修改、构建和部署；仅可被解析与核验。
 4. 使用 Profile 中的 Components、Technology、Commands 和 Capability 时，必须检查其 Repository Scope 与失效标记：仅属于 Retired / Pending Repository 或最近 B1 核验未再观察到的条目不得推荐为当前可用；多仓库共享事实保留其仍然有效的 Active Scope。
 5. Remove 只解除 Repository 与当前 Project PKS Instance 的关联，不删除源码目录、Git 数据、历史记录或实例；路径暂时不可解析不等于用户移除。
+
+
+## 9. Product Runtime 定位与调用
+
+1. Product Runtime 是共享的 PKS 产品源码库；Project PKS Instance 只保存项目知识和本机定位，不复制整套产品脚本。
+2. 只有确实需要调用 PKS 自动化脚本或 Checker 时，才读取 .pks/local-paths.yaml 的 product_root；不得把它加入每次会话的默认启动读取集。
+3. 调用前确认该目录存在且包含 pks.py、product-manifest.json 及所需脚本；脚本统一从该目录调用，并显式传入当前 Instance 路径。
+4. product_root 缺失或无效时停止 PKS 工具调用，不扫描磁盘、不猜测其他安装目录；提示用户使用当前 PKS 产品源码库执行 pks.py runtime bind --instance <Instance Path>。
+5. 不把 Product Runtime 脚本复制到 Instance 或业务源码仓库；产品工具更新由共享产品源码库统一提供。
+

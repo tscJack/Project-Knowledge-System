@@ -74,7 +74,13 @@ python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend="D:\
 - **Project PKS Instance：** 某个具体项目的知识与工程记录，独立于业务源码仓库。
 - **Source Repository：** 实际业务代码仓库，保持原有 Git 管理方式。
 
+每个开发环境建议只维护一份 PKS Product Repository，供多个 Project PKS Instance 共用。新 Instance 在初始化时自动记录当前产品目录；旧 Instance 可使用 pks.py runtime bind 显式绑定。Agent 只有在需要调用 PKS 自动化脚本或 Checker 时才定位并访问产品源码库。
+
 推荐将 Project PKS Instance 与源码仓库放在 Workspace 下彼此平级的独立目录。不要把 PKS 管理文件写入业务源码仓库，也不要把 Workspace 放进 PKS 产品仓库或已有源码 Git 仓库内部。
+
+## 共享 Product Runtime
+
+新实例自动把当前产品源码库位置写入 Instance 的本机文件 .pks/local-paths.yaml（字段 product_root）；该文件已被实例 Git 忽略。已有实例或产品目录移动后，可使用 python pks.py runtime bind --instance <Instance Path> --dry-run 预览，并在确认后加 --yes 完成绑定。多个 Instance 可以共用同一份产品安装目录，不需要在每个业务项目中重复 Clone 产品仓库。
 
 ## 文档阅读路径
 
@@ -127,3 +133,4 @@ PKS 使用 [Apache License 2.0](LICENSE)。使用、修改和分发时请遵守�
 ## 删除操作安全
 
 PKS 为 Agent 删除操作提供只读路径预检：`python pks.py safety delete-check`。它检查任务范围、Active Source Repository、系统与 PKS 受保护路径、递归目录内容及 Git 未提交状态。预检不执行删除；预检通过仍需用户授权。详细规则见 [删除操作安全约束](docs/DELETE-SAFETY-zh-CN.md)。
+

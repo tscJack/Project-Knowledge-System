@@ -319,13 +319,56 @@ def write_yaml_transactional(changes: list[tuple[Path, dict]]) -> None:
                 tmp.unlink(missing_ok=True)
 
 
-def build_local_paths(workspace_root: Path) -> dict:
-    """构造 `.pks/local-paths.yaml` 内容（绝对路径，仅本机运行时事实）。"""
-    return {
+PRODUCT_RUNTIME_REQUIRED_FILES = (
+    "pks.py",
+    "product-manifest.json",
+    "scripts/pks_check.py",
+    "scripts/route_task.py",
+)
+
+
+def build_local_paths(workspace_root: Path,
+                      product_root: Optional[Path] = None) -> dict:
+    """构造本机运行时路径；绝对路径仅保存在被 .gitignore 排除的文件中。"""
+    data = {
         "schema_version": 1,
         "workspace_root": str(_normalize(Path(workspace_root))),
         "created_at": today(),
     }
+    if product_root is not None:
+        data["product_root"] = str(_normalize(Path(product_root)))
+    return data
+
+
+def validate_product_root(product_root: Path) -> list[str]:
+    """检查指定目录是否为可识别的 PKS Product Runtime，不猜测其他安装位置。"""
+    root = _normalize(Path(product_root))
+    if not root.is_dir():
+        return [f"Product Runtime 目录不存在或不是目录：{root}"]
+    missing = [rel for rel in PRODUCT_RUNTIME_REQUIRED_FILES
+               if not (root / rel).is_file()]
+    return ([f"Product Runtime 缺少必要文件：{', '.join(missing)}"]
+            if missing else [])
+
+
+def resolve_product_root(instance_root: Path,
+                         local_paths: Optional[dict] = None) -> Path:
+    """从 Instance 本机定位文件读取共享 Product Runtime；缺失或失效时 fail-closed。"""
+    data = local_paths if local_paths is not None else load_local_paths(instance_root)
+    raw = (data or {}).get("product_root")
+    if not isinstance(raw, str) or not raw.strip():
+        raise PathResolveError(
+            "Instance 未绑定 Product Runtime（缺少 local-paths.yaml 的 product_root）；"
+            "请使用当前 PKS 产品源码库执行 pks.py runtime bind --instance <Instance Path>"
+        )
+    candidate = Path(os.path.expandvars(raw)).expanduser()
+    if not candidate.is_absolute():
+        raise PathResolveError(f"Product Runtime 路径必须是绝对路径：{raw}")
+    root = _normalize(candidate)
+    errors = validate_product_root(root)
+    if errors:
+        raise PathResolveError("; ".join(errors))
+    return root
 
 
 def build_workspace_pointer(workspace_root: Path, pks_instance_path: Path,

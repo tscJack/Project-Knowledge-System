@@ -356,3 +356,25 @@ python "$PksRoot/pks.py" safety delete-check --instance "$InstancePath" --scope 
 若结果为 `approval_required`，Agent 必须展示精确目标、文件数量、总大小和 Git 未提交状态，并取得用户授权后才可执行删除。结果为 `blocked` 或命令不可用时，不得换用 `rm -rf`、PowerShell `Remove-Item -Recurse -Force`、`rmdir /s /q`、`git clean`、`git reset --hard` 等方式绕过。
 
 **技术边界：** 该命令提供 PKS 规则与路径预检，不是操作系统级文件系统沙箱，不能拦截绕过 PKS 直接调用的外部 Shell 命令。真正的系统级防护仍需由 Agent Harness 工具权限、容器/沙箱或操作系统权限共同提供。
+
+
+## 10. 共享 Product Runtime 定位与绑定
+
+每个开发环境建议维护一份 PKS Product Repository，供多个 Project PKS Instance 共用。新 Instance 在 B0 阶段自动把当前产品目录写入 .pks/local-paths.yaml 的 product_root；该文件已由 Instance .gitignore 排除，不会提交本机绝对路径。
+
+旧 Instance（尚无 product_root）或产品源码库移动后，需要从新的、当前正在使用的产品源码库执行显式绑定：
+
+```powershell
+# 先预览；不会写入
+python "$PksRoot\pks.py" runtime bind --instance "$InstancePath" --dry-run
+
+# 确认后绑定当前产品源码库
+python "$PksRoot\pks.py" runtime bind --instance "$InstancePath" --yes
+```
+
+命令只更新目标 Instance 的 .pks/local-paths.yaml，保留 workspace_root 和项目数据；会检查目标实例、Workspace 与当前产品目录，并要求目标是独立 Git Root、local-paths 已被实例 .gitignore 忽略且当前未被 Git 跟踪。任一条件不满足都会阻断写入。非交互执行必须提供 --yes。如果旧配置使用 @workspace 但缺少本机 Workspace 路径，可通过 --workspace <PATH> 显式补充；不会自动扫描磁盘寻找产品仓库。
+
+Agent 只有在确实需要执行 PKS 自动化脚本或 Checker 时，才读取 product_root 并调用共享产品目录中的工具。普通任务仍以 Instance 规则和项目知识为主，不要求每次会话读取产品源码库。
+
+本阶段只建立运行时定位，不代表产品版本兼容性检查或自动升级已经实现。
+
