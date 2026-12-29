@@ -710,5 +710,142 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         self.assertNotIn("[Info]", r.stdout)
 
 
+
+class TestBrownfieldAttach(BranchExecutionBase):
+    def make_local_repo(self, path: Path, files: dict[str, str]) -> Path:
+        path.mkdir(parents=True, exist_ok=True)
+        for rel, content in files.items():
+            target = path / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        sh("git", "-C", path, "init", "-b", "main", check=True)
+        sh("git", "-C", path, *GIT_IDENTITY, "add", "-A", check=True)
+        sh("git", "-C", path, *GIT_IDENTITY, "commit", "-m", "initial", check=True)
+        return path
+
+    def run_attach(self, *args: str):
+        # Compatibility name in the test class only; the public command is unified as init.
+        normalized = ["--local-repo" if str(a) == "--repo" else str(a) for a in args]
+        if "--non-interactive" not in normalized:
+            normalized.append("--non-interactive")
+        return capture(lambda: pks.main(["init", *normalized]))
+
+    def test_local_repository_option_is_under_init_only(self):
+        parser = pks.build_parser()
+        subparsers = next(action for action in parser._actions
+                          if isinstance(action, __import__("argparse")._SubParsersAction))
+        self.assertIn("init", subparsers.choices)
+        self.assertNotIn("attach", subparsers.choices)
+        init_parser = subparsers.choices["init"]
+        option_strings = {
+            option for action in init_parser._actions for option in action.option_strings
+        }
+        self.assertIn("--local-repo", option_strings)
+
+    def test_attach_existing_multi_repo_workspace_without_touching_sources(self):
+        ws = self.tmp / "existing-workspace"
+        ws.mkdir()
+        (ws / "README.md").write_text("# Existing application\n", encoding="utf-8")
+        agents = "# Existing Agent instructions\nDo not replace this file.\n"
+        (ws / "AGENTS.md").write_text(agents, encoding="utf-8")
+        backend = self.make_local_repo(ws / "backend", {
+            "pom.xml": POM,
+            "src/main/java/App.java": "public class App {}\n",
+        })
+        frontend = self.make_local_repo(ws / "frontend", {
+            "package.json": PKG,
+            "src/main.ts": "export const ready = true;\n",
+        })
+        # Brownfield means the existing worktree may be dirty; Attach must preserve it.
+        (backend / "src/main/java/App.java").write_text(
+            "public class App { // local uncommitted edit\n}\n", encoding="utf-8")
+        (backend / "local-notes.txt").write_text("keep me\n", encoding="utf-8")
+        before = {
+            "backend": pks._attach_git_snapshot(backend),
+            "frontend": pks._attach_git_snapshot(frontend),
+        }
+        readme_before = (ws / "README.md").read_bytes()
+        agents_before = (ws / "AGENTS.md").read_bytes()
+
+        rc, output = self.run_attach(
+            "--workspace", ws,
+            "--repo", "backend=backend",
+            "--repo", "frontend=frontend",
+            "--yes",
+        )
+        self.assertEqual(rc, pks.EXIT_OK, output)
+        instance = ws / pks.INSTANCE_NAME
+        self.assertTrue((instance / ".pks" / "config.yaml").is_file())
+        self.assertTrue((instance / "project" / "PROFILE.yaml").is_file())
+        self.assertTrue((ws / ".pks-workspace.yaml").is_file())
+        self.assertEqual((ws / "README.md").read_bytes(), readme_before)
+        self.assertEqual((ws / "AGENTS.md").read_bytes(), agents_before)
+        self.assertEqual(pks._attach_git_snapshot(backend), before["backend"])
+        self.assertEqual(pks._attach_git_snapshot(frontend), before["frontend"])
+        self.assertIn("有未提交变化（保留）", output)
+        self.assertIn("Workspace 已有 AGENTS.md，PKS 未覆盖原文件", output)
+        self.assertIn("已有项目接入完成", output)
+
+        config = yaml.safe_load((instance / ".pks" / "config.yaml").read_text(encoding="utf-8"))
+        profile = yaml.safe_load((instance / "project" / "PROFILE.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(set(config["repositories"]), {"backend", "frontend"})
+        self.assertEqual(
+            {item["id"] for item in profile["topology"]["repositories"]},
+            {"backend", "frontend"},
+        )
+        self.assertEqual(config["repositories"]["backend"]["path"], "backend")
+        self.assertEqual(config["repositories"]["frontend"]["path"], "frontend")
+
+    def test_attach_dry_run_does_not_create_or_modify_anything(self):
+        ws = self.tmp / "dry-run-workspace"
+        ws.mkdir()
+        repo = self.make_local_repo(ws / "backend", {"pom.xml": POM})
+        before = pks._attach_git_snapshot(repo)
+        rc, output = self.run_attach(
+            "--workspace", ws, "--repo", "backend=backend", "--dry-run", "--yes")
+        self.assertEqual(rc, pks.EXIT_OK, output)
+        self.assertIn("dry-run", output)
+        self.assertIn("Git Clone", output)
+        self.assertFalse((ws / pks.INSTANCE_NAME).exists())
+        self.assertFalse((ws / ".pks-workspace.yaml").exists())
+        self.assertEqual(pks._attach_git_snapshot(repo), before)
+
+    def test_attach_supports_source_repo_outside_workspace_on_same_volume(self):
+        ws = self.tmp / "separate-pks-workspace"
+        ws.mkdir()
+        source = self.make_local_repo(self.tmp / "existing-source", {
+            "pom.xml": POM,
+            "src/main/java/App.java": "public class App {}\n",
+        })
+        before = pks._attach_git_snapshot(source)
+        rc, output = self.run_attach(
+            "--workspace", ws, "--repo", f"backend={source}", "--yes")
+        self.assertEqual(rc, pks.EXIT_OK, output)
+        instance = ws / pks.INSTANCE_NAME
+        config = yaml.safe_load((instance / ".pks" / "config.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(config["repositories"]["backend"]["path"], "../existing-source")
+        self.assertEqual(pks._attach_git_snapshot(source), before)
+
+    def test_attach_blocks_workspace_inside_source_git_root_before_writes(self):
+        source = self.make_local_repo(self.tmp / "source-root", {"pom.xml": POM})
+        rc, output = self.run_attach(
+            "--workspace", source, "--repo", "backend=.", "--yes")
+        self.assertEqual(rc, pks.EXIT_BLOCKED, output)
+        self.assertFalse((source / ".pks-workspace.yaml").exists())
+        self.assertFalse((source / pks.INSTANCE_NAME).exists())
+
+    def test_attach_rejects_non_git_local_directory_before_writes(self):
+        ws = self.tmp / "invalid-workspace"
+        ws.mkdir()
+        not_repo = ws / "backend"
+        not_repo.mkdir()
+        (not_repo / "pom.xml").write_text(POM, encoding="utf-8")
+        rc, output = self.run_attach(
+            "--workspace", ws, "--repo", "backend=backend", "--yes")
+        self.assertEqual(rc, pks.EXIT_BLOCKED, output)
+        self.assertFalse((ws / ".pks-workspace.yaml").exists())
+        self.assertFalse((ws / pks.INSTANCE_NAME).exists())
+
+
 if __name__ == "__main__":
     unittest.main()

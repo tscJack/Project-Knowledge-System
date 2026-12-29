@@ -16,6 +16,7 @@
 | `python /path/to/Project-Knowledge-System/pks.py init` | 交互式初始化：Git URL 验证 → Clone → Project PKS Instance（B0）→ 最小 Profile（B1）→ 校验 |
 | `python /path/to/Project-Knowledge-System/pks.py repo ...` | Repository 生命周期管理：list / inspect / remove / move / restore / reconcile |
 | `python /path/to/Project-Knowledge-System/pks.py doctor` | 检查 Python 3.11+、Git、PyYAML / jsonschema 与产品必要文件（只读，不安装） |
+| `python /path/to/Project-Knowledge-System/pks.py init --local-repo ID=PATH ...` | 在统一 init 流程中原地关联已有本地 Git 仓库；不 Clone、不移动源码 |
 
 `pks.py init` 是编排层：内部复用 `scripts/b0_install.py`、`scripts/b1_profile.py`、`scripts/validate_instance.py`、`scripts/pks_check.py`，不复制其核心业务逻辑。底层脚本继续保留给维护者（见 [`../scripts/README.md`](../scripts/README.md)）。
 
@@ -36,7 +37,7 @@
 | `--project-name NAME` | 项目展示名称；缺省从 Workspace / 仓库名推导 |
 | `--project-id SLUG` | 稳定项目 ID；缺省自动推导，纯中文名等无 ASCII slug 时使用 `project-<稳定哈希>` 后备并提示 |
 | `--dry-run` | 只做本地输入与路径计划检查；不访问网络、不创建 `.venv`、不安装依赖、不写入任何文件 |
-| `--non-interactive` | 非交互模式；必须同时提供 `--workspace`、至少一个仓库 URL 和 `--yes` |
+| `--non-interactive` | 非交互模式；必须提供 `--workspace`、至少一个远端仓库 URL 或 `--local-repo`，并同时提供 `--yes` |
 | `--yes` | 显式授权计划执行（非交互模式必需；交互模式用于跳过确认提问） |
 | `--resume` | 从 `<workspace>/.pks-init/state.json` 恢复未完成的初始化 |
 | `--reconfigure` | 对已初始化 Workspace 修改配置：展示差异计划并重新确认（首版仅自动应用新增仓库） |
@@ -44,12 +45,12 @@
 
 规则：
 
-- 至少提供一个仓库（`--backend` / `--frontend` / `--app` / `--repo`）；
+- 必须选择一种仓库来源：至少一个远端仓库（`--backend` / `--frontend` / `--app` / `--repo`），或一个/多个已有本地仓库（`--local-repo ID=PATH`）；两种来源不能混用。
 - Workspace 与 PKS Instance 是两个独立路径：Workspace 默认为启动 `init` 命令时的当前终端工作目录（不是 PKS 脚本所在目录、用户 Home 目录，也不按 Project ID / 项目名拼接）；PKS Instance 默认为 `<Workspace>/project-pks`，修改 Workspace 后默认 Instance 路径随之重新计算；不允许二者相等、Instance 为 Workspace 祖先、Instance 落入任何源码 Git Root；
 - 已初始化项目（存在 `.pks-workspace.yaml`）再次 `init --workspace` → `already_initialized`（只读展示，不重复 Clone / B0 / B1）；
 - 仓库 ID 不得重复；相同 Git URL 不得无提示重复注册；
 - 默认完整历史 Clone，跟随远端默认分支；空仓库合法（无分支亦可完成接入）；
-- 每个仓库（`backend` / `frontend` / `app` / 附加仓库）可独立指定代码分支：交互向导在填写 URL 后询问（留空 = 远端默认分支），非交互使用对应 `--*-branch` / `--repo-branch`；分支名先经 `git check-ref-format --branch` 校验，执行前经 `git ls-remote --heads` 确认远端存在；Clone 使用 `--branch <branch>`（不启用 `--single-branch`），并校验实际检出分支与指定一致后才放置；分支不存在时明确失败，不自动回退默认分支；B1 在 Profile 中记录实际检出分支；
+- 远端仓库（`backend` / `frontend` / `app` / 附加仓库）可独立指定目标分支：交互向导在填写 URL 后询问（留空 = 远端默认分支），非交互使用对应 `--*-branch` / `--repo-branch`；本地仓库保持现有检出分支，不切换分支；分支名先经 `git check-ref-format --branch` 校验，执行前经 `git ls-remote --heads` 确认远端存在；Clone 使用 `--branch <branch>`（不启用 `--single-branch`），并校验实际检出分支与指定一致后才放置；分支不存在时明确失败，不自动回退默认分支；B1 在 Profile 中记录实际检出分支；
 - 初始化输出为简体中文（统一 Banner / 计划 / 进度 / 结果 / 失败摘要），状态同时使用中文文字与 `[完成]` 等标签；颜色仅在交互终端启用并遵循 `NO_COLOR`；终端不支持 Unicode 时降级为 ASCII 框线（亦可用 `PKS_ASCII=1` 强制）；
 - 普通流程不询问模型、Harness、Role、用途、生命周期或技术栈；
 - 非交互模式缺少任一要素时返回参数错误（退出码 2）。
@@ -63,7 +64,7 @@
 | SSH URI | `ssh://git@host/group/repo.git`、`ssh://git@host:2222/...` | 复用系统 SSH Key / SSH Agent / `~/.ssh/config` |
 | SSH SCP | `git@host:group/repo.git`、`git@192.168.1.100:group/repo.git`、`alias:group/repo.git` | Host Alias 可省略 user@；IPv6 请使用 `ssh://` 标准形式 |
 
-附加规则：`.git` 后缀可选；任意层级 Group / 反向代理子路径均可；合法 URL 编码路径原样保留（不改写、不转大小写）；不限制 Git 服务品牌；`git://` 明文协议默认不支持并给出明确原因；`file://` 与本地路径不是 Git URL（本地已有仓库请直接用 `b0_install.py --repo id=本地路径`）。
+附加规则：`.git` 后缀可选；任意层级 Group / 反向代理子路径均可；合法 URL 编码路径原样保留（不改写、不转大小写）；不限制 Git 服务品牌；`git://` 明文协议默认不支持并给出明确原因；`file://` 与本地路径不是 Git URL（本地已有仓库请使用统一入口 `pks.py init --local-repo ID=PATH`）。
 
 ### 2.2 访问错误分类（三层验证的第二层）
 
@@ -80,6 +81,47 @@
 | `ssh_connect` | SSH 连接中断：检查 SSH 服务与端口 |
 | `repo_not_found` | 仓库不存在或无权限（部分服务对无权限仓库同样返回不存在） |
 | 空仓库 | rc=0 且无分支输出：合法情况，单独提示后正常接入 |
+
+
+
+### 2.3 `init --local-repo`：已有本地项目接入
+
+```powershell
+python /path/to/Project-Knowledge-System/pks.py init `
+  --workspace "D:\PKSData\MyApp-Workspace" `
+  --local-repo "backend=D:\Projects\MyApp\backend" `
+  --local-repo "frontend=D:\Projects\MyApp\frontend" `
+  --non-interactive --yes --dry-run
+
+# 计划检查无误后执行
+python /path/to/Project-Knowledge-System/pks.py init `
+  --workspace "D:\PKSData\MyApp-Workspace" `
+  --local-repo "backend=D:\Projects\MyApp\backend" `
+  --local-repo "frontend=D:\Projects\MyApp\frontend" `
+  --non-interactive --yes
+```
+
+参数：
+
+| 参数 | 说明 |
+|---|---|
+| `--workspace PATH` | PKS Workspace 目录；可已存在或在执行时创建，但必须位于所有源码 Git Root 之外 |
+| `--local-repo ID=PATH` | 本地 Git 仓库，可重复；相对路径以 Workspace 为基准，也可传绝对路径；必须指向独立 Git Root |
+| `--instance-path PATH` | 独立 PKS Instance 目录；相对路径以 Workspace 为基准，默认 `<Workspace>/project-pks` |
+| `--project-name NAME` | 项目展示名称（缺省从本地仓库名称推导） |
+| `--project-id SLUG` | 稳定 Project ID（缺省自动生成） |
+| `--dry-run` | 只读验证路径和 Git Root，不创建文件、不运行 B0/B1 |
+| `--non-interactive --yes` | 非交互执行时明确授权创建独立 Instance 并执行 B0/B1 |
+| `--verbose` | 展示 B0/B1 子脚本的详细输出 |
+
+安全边界：
+
+- Workspace 不得位于任何现有 Git Root 内；若项目根本身就是 Git Root，可创建一个独立的 PKS Workspace，再通过 `--local-repo app=D:\Projects\MyApp` 关联原仓库。Workspace 与源码仓库必须位于同一盘符/卷；跨盘符无法生成当前相对路径配置，会在写入前阻断。
+- 每个本地仓库路径必须指向独立 Git Root，可以位于 Workspace 内部或外部；不允许指向 Workspace 本身，也不允许仓库彼此嵌套。Monorepo 应关联仓库根目录，不要传普通子目录。
+- 不 Clone、不移动源码、不切换分支、不修改源码仓库 Git 配置或文件；执行前后会核对源码仓库 HEAD、分支、工作区状态和 Remote。
+- 默认 Instance 目标必须不存在；Workspace 已有 `.pks-workspace.yaml`、初始化状态或目标 Instance 时阻断，不自动接管。
+- 已存在的 `AGENTS.md` / `CLAUDE.md` 保留原样。没有 PKS 定位引用时，需人工合并后 Agent 才能从 Workspace 根自动发现实例。
+
 
 ## 3. 退出码
 

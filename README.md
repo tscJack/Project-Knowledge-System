@@ -51,6 +51,21 @@ python "$PKS_ROOT/pks.py" doctor
 python "$PKS_ROOT/pks.py" init
 ```
 
+**已有本地项目：** 不需要重新 Clone。仍使用 `pks.py init`，选择已有本地仓库模式，将本地 Git 仓库原地关联到独立 PKS Instance（Workspace 必须位于源码 Git Root 之外）：
+
+```powershell
+$PksRoot = "D:\tools\Project-Knowledge-System"
+$Workspace = "D:\PKSData\MyApp-Workspace"
+
+# 先检查计划；本地仓库可以在 Workspace 外部
+python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend="D:\Projects\MyApp\backend" --local-repo frontend="D:\Projects\MyApp\frontend" --dry-run
+
+# 确认后执行
+python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend="D:\Projects\MyApp\backend" --local-repo frontend="D:\Projects\MyApp\frontend" --non-interactive --yes
+```
+
+先检查 dry-run 计划；确认后只需移除 `--dry-run`，保留 `--non-interactive --yes` 执行。该模式不 Clone、不移动源码、不改源码 Git 分支或配置；已有 `AGENTS.md` 不会被覆盖。
+
 依赖缺失时，初始化会提示在产品仓库隔离 `.venv` 中安装所需包。第一次使用请按[首次使用指南](docs/GETTING-STARTED-zh-CN.md)操作。
 
 ## 三个必须区分的目录

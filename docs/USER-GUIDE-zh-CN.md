@@ -403,60 +403,34 @@ my-workspace/
 └── frontend/
 ```
 
-### 6.2 B0：Install / Attach
+### 6.2 B0：Install / Attach（内部初始化阶段）
 
-B0 会：
+B0 是 `pks.py init` 内部调用的安装与仓库关联阶段，不是普通开发者需要单独执行的入口。开发者统一使用 `pks.py init`：
 
-1. 在 Workspace Root 下创建实例目录；
-2. 安装 `templates/instance/` 中的 Managed 文件；
-3. 按显式授权建立实例 Git 仓库；
-4. 关联一个或多个 Source Repository；
-5. 写入 `.pks/config.yaml` 与 `.pks/bootstrap-state.yaml`；
-6. 按选择决定是否建立 Workspace Root 薄入口。
+- 远端仓库：使用 `--backend` / `--frontend` / `--app` / `--repo`，由 PKS Clone。
+- 已有本地仓库：使用 `--local-repo ID=PATH`，原地关联已有 Git Root，不 Clone、不移动源码。
 
-**PowerShell 示例：**
+**已有本地仓库示例：**
 
 ```powershell
-$ProductRoot = "C:\dev\pks-product"
-$Workspace = "C:\work\my-project"
-$BackendRepo = "C:\work\my-project\backend"
-$FrontendRepo = "C:\work\my-project\frontend"
+$ProductRoot = "C:\dev\Project-Knowledge-System"
+$Workspace = "C:\pks-workspaces\my-project"
 
-python "$ProductRoot\scripts\b0_install.py" `
+python "$ProductRoot\pks.py" init `
   --workspace "$Workspace" `
-  --instance-name "project-pks" `
-  --repo "backend=$BackendRepo" `
-  --repo "frontend=$FrontendRepo" `
-  --git `
-  --entry none
+  --local-repo "backend=C:\work\my-project\backend" `
+  --local-repo "frontend=C:\work\my-project\frontend" `
+  --dry-run
+
+# 检查计划无误后执行
+python "$ProductRoot\pks.py" init `
+  --workspace "$Workspace" `
+  --local-repo "backend=C:\work\my-project\backend" `
+  --local-repo "frontend=C:\work\my-project\frontend" `
+  --non-interactive --yes
 ```
 
-参数说明：
-
-- `--workspace`：Workspace Root；脚本在其下创建实例目录。
-- `--instance-name`：实例目录名，默认 `project-pks`。
-- `--repo id=path`：显式关联 Source Repository，可多次使用。建议明确给出，不依赖自动发现。
-- `--git`：明确同意在 Project PKS Instance 目录执行 `git init`；不会初始化或改写业务源码仓库。
-- `--entry none`：不在 Workspace Root 创建新的薄入口。实例根自带 `AGENTS.md` / `CLAUDE.md`。
-
-其他选项：
-
-- `--discover-repos`：只扫描 Workspace 第一层 Git 仓库候选，不递归；发现结果仍需检查。
-- `--defer-repos`：明确选择稍后关联源码仓库；不能与已经提供的仓库信息混淆。
-- `--entry AGENTS.md`（`pks.py init` 默认方式）：表示同意尝试在 Workspace Root 创建定位用薄入口；若已有同名文件则不会覆盖，已有文件未包含 PKS 引用时需人工合并。
-- `--entry CLAUDE.md`：B0 显式选项，只在 Workspace Root 创建 `CLAUDE.md`（内容为 `@AGENTS.md` 引用），不代替 Workspace `AGENTS.md`；需确保 Workspace `AGENTS.md` 已存在并引用 `.pks-workspace.yaml`，否则 `@AGENTS.md` 无法解析。`pks.py init` 不自动选择此模式，而是在 Workspace `AGENTS.md` 有效且 `CLAUDE.md` 不存在时自动补建 `CLAUDE.md`。
-- `--entry pks-root`：直接以 PKS 实例根为 Agent 工作区，不创建 Workspace Root 入口，也不产生 Workspace 定位读取。
-- `--absolute-paths`：只有确实需要时才使用；默认采用相对实例根的路径，便于移动 Workspace。
-
-成功后应检查：
-
-- `project-pks/.pks/config.yaml` 中仓库路径能正确解析；
-- `project-pks/.pks/bootstrap-state.yaml` 的 B0 为 `completed`；
-- `project-pks` 自己有 Git Root；
-- `backend/`、`frontend/` 不在 `project-pks/` 内部；
-- 业务源码仓库没有被写入 PKS 文件。
-
-如果 B0 返回 `paused` / `blocked`，先解决原因，不得假定初始化成功。
+无论仓库来源如何，B0 都负责创建独立 Project PKS Instance、建立实例 Git 边界、生成 `.pks/config.yaml` 与 `.pks/bootstrap-state.yaml`，并按选择准备 Workspace 薄入口。源码仓库只会被读取与关联，不会被 PKS 执行 Git init 或修改。
 
 ### 6.3 B1：Minimal Project Profile
 
@@ -536,6 +510,42 @@ B2 是可选的首任务发现步骤：可以执行以记录 `first_task_discove
 - **Reconcile（V1 只读）**：`python pks.py repo reconcile --workspace <workspace>` 检查 Config/Profile 生命周期一致性、Active/Pending 路径与 Git Root、重复 Repository ID / 重复 Git Root、Retired 关联未完成任务、未知 Repository ID 引用、Pending 长期未核验；不自动删除、移动或恢复任何 Repository。路径暂时不存在不代表用户想删除仓库。
 
 生命周期与历史数据规则：Retired Repository 仍是有效历史身份，历史 BUG / Feature / Task / Knowledge 引用继续合法；但不得作为新开发任务目标，仅属于 Retired / Pending Repository 的 Commands 与 Capability 不作为当前可执行能力推荐；Pending Revalidation Repository 不得用于正常代码修改、构建和部署。Restore 并执行 B1 后，旧 Commands / Capabilities 若在最近一次 B1 核验中未再被观察到，保留历史记录但标记为失效，不再进入当前可用命令与能力；共享 Capability 保留仍然有效的 Active Scope。Config 为操作依据，Profile 的 `lifecycle_status` 是可读投影；旧 Config 缺 `status`、旧 Profile 缺 `lifecycle_status` 均按 `active` 兼容。详细参数见 [`CLI-REFERENCE-zh-CN.md`](CLI-REFERENCE-zh-CN.md) §9。
+
+---
+
+### 6.7 已有本地项目接入（init 本地仓库模式）
+
+已有代码仓库不需要重新 Clone。普通开发者仍通过唯一入口 `pks.py init`，选择已有本地仓库模式，在已有 Workspace 中创建独立 PKS Instance 并关联本地 Git 仓库。
+
+PowerShell 示例：
+
+```powershell
+$PksRoot = "D:\tools\Project-Knowledge-System"
+$Workspace = "D:\PKSData\MyApp-Workspace"
+
+# 先做只读计划；Workspace 与源码 Git Root 分离
+python "$PksRoot\pks.py" init --workspace "$Workspace" `
+  --local-repo backend="D:\Projects\MyApp\backend" `
+  --local-repo frontend="D:\Projects\MyApp\frontend" `
+  --non-interactive --yes --dry-run
+
+# 检查无误后执行
+python "$PksRoot\pks.py" init --workspace "$Workspace" `
+  --local-repo backend="D:\Projects\MyApp\backend" `
+  --local-repo frontend="D:\Projects\MyApp\frontend" `
+  --non-interactive --yes
+```
+
+使用约束：
+
+- Workspace 必须位于所有源码 Git Root 之外。源码仓库可以位于 Workspace 内部，也可以单独存放在 Workspace 外部；使用绝对路径时，Workspace 与源码仓库必须位于同一盘符/卷。若当前项目目录本身就是 Git Root，可在独立产品数据目录创建 PKS Workspace，再通过绝对路径关联原仓库。
+- 每个 `--local-repo ID=PATH` 必须指向一个独立 Git Root，可以在 Workspace 内部或外部；相对路径以 Workspace 为基准，也支持绝对路径。一个 Monorepo 只关联其 Git Root，不关联普通子目录；不允许多个注册仓库彼此嵌套。
+- 本地仓库模式不 Clone、不移动源码、不切换分支、不改写源码仓库 Git 配置或文件；它会在接入前后核对源码仓库的 HEAD、分支、工作区状态和 Remote。Workspace 与源码仓库跨盘符/卷时，当前路径契约无法生成相对路径，会在写入前阻断。
+- 默认在 `<Workspace>/project-pks` 创建独立实例。已有 Instance、Workspace 指针或未完成的 init 状态会被阻断，不会自动覆盖或接管。
+- 默认尝试创建 Workspace `AGENTS.md` 薄入口；已有 `AGENTS.md` / `CLAUDE.md` 永不覆盖。已有文件没有 PKS 定位引用时，需要人工合并后 Agent 才能从 Workspace 根自动发现实例。
+- 接入完成后应确认初始化状态为 `ready_for_first_task`，并查看 Profile 中的 Repository、技术栈和 Unknown 项。不要为了消除 Unknown 而扩大扫描范围。
+
+`init` 的本地仓库模式复用 B0 / B1，不是第二套初始化或知识治理流程。远端 Clone 与已有本地仓库均使用 `pks.py init`；已有 Instance 的仓库增删、移动和恢复仍使用 `pks.py repo` / `--reconfigure`。
 
 ---
 
