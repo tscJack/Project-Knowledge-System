@@ -130,9 +130,14 @@ class DeleteSafetyCLITest(unittest.TestCase):
         self.assertIn("Repository 根目录", payload["errors"][0])
 
     def test_filesystem_root_is_blocked(self):
-        result, payload = self.check(Path(Path(self.tmp.anchor)), recursive=True)
+        result, payload = self.check(Path(self.tmp.anchor), recursive=True, scope=self.scope)
         self.assertEqual(result.returncode, 4)
         self.assertIn("磁盘根目录", payload["errors"][0])
+
+    def test_scope_cannot_be_entire_active_repository_root(self):
+        result, payload = self.check(self.scope / "app.py", scope=self.repo)
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("不能等于整个 Source Repository 根目录", payload["errors"][0])
 
     def test_system_root_environment_directory_is_blocked(self):
         from unittest import mock
