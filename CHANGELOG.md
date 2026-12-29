@@ -6,6 +6,7 @@
 
 - **已有项目接入：** 扩展统一入口 `pks.py init`，新增 `--local-repo ID=PATH`，可将 Workspace 内已有本地 Git 仓库原地关联到独立 Project PKS Instance；复用 B0 / B1，不重复 Clone，不移动或修改源码仓库。
 - **本地仓库交互：** 本地仓库模式提供明确的 `ID=PATH` 输入示例，支持空回车或 `n/N` 结束录入，并在录入时拦截重复 Repository ID 和指向同一 Git Root 的重复路径。
+- **Windows CLI 编码：** 修正 `pks_check.py` 在管道捕获模式下沿用系统代码页输出中文、与初始化编排层 UTF-8 解码不一致导致的状态摘要乱码；真实终端仍保留平台原生 Unicode 输出。
 
 ## v0.1.0 — 2026-12-29
 

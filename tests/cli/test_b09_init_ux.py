@@ -593,12 +593,21 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         self.assertIn("实例配置校验摘要：通过=", v.stdout)
         self.assertNotIn("Passed", v.stdout)
 
-        # pks_check.py all 中文输出与中文 SUMMARY
-        c = run_script("pks_check.py", "all",
-                       "--instance", str(ws / pks.INSTANCE_NAME))
+        # 模拟 Windows 系统代码页（GBK/CP936）：即使父进程按 UTF-8 捕获，
+        # pks_check.py 在管道模式下也必须主动输出 UTF-8，避免中文 SUMMARY 乱码。
+        cp936_env = dict(os.environ)
+        cp936_env["PYTHONIOENCODING"] = "cp936"
+        c = subprocess.run(
+            [PY, str(SCRIPTS / "pks_check.py"), "all",
+             "--instance", str(ws / pks.INSTANCE_NAME)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=cp936_env,
+        )
         self.assertEqual(c.returncode, 0, c.stdout[-600:] + c.stderr)
         self.assertIn("[通过] config.yaml -> config.schema.json", c.stdout)
         self.assertRegex(c.stdout, r"SUMMARY: 通过=\d+ 失败=0 跳过=\d+ 阻断=0")
+        self.assertNotIn("ͨ��", c.stdout)
+        self.assertNotIn("ʧ��", c.stdout)
         self.assertNotIn("Passed=", c.stdout)
         self.assertNotIn("[Passed]", c.stdout)
 
