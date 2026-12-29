@@ -4211,9 +4211,9 @@ def cmd_safety_delete_check(args) -> int:
 def cmd_agent_check(args) -> int:
     """只读检查 Workspace → Instance → 固定规则文件的 Agent 入口链。"""
     import json
-    import yaml
 
     ensure_runtime_imports()
+    import yaml
     workspace = Path(os.path.expandvars(str(args.workspace))).expanduser().resolve()
     checks: list[dict[str, str]] = []
     instance_path = ""
