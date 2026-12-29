@@ -564,9 +564,9 @@ python "$PksRoot\pks.py" attach --workspace "$Workspace" `
 
 使用约束：
 
-- Workspace 必须是已有项目仓库之外的共同父目录，不能位于任何源码 Git Root 内。若当前项目目录本身就是 Git Root，请选择它之外的父目录作为 Workspace，再用相对路径关联源码仓库。
-- 每个 `--repo ID=PATH` 必须指向 Workspace 内部的独立 Git Root；相对路径以 Workspace 为基准。一个 Monorepo 只关联其 Git Root，不关联普通子目录。
-- Attach 不 Clone、不移动源码、不切换分支、不改写源码仓库 Git 配置或文件；它会在接入前后核对源码仓库的 HEAD、分支、工作区状态和 Remote。
+- Workspace 必须位于所有源码 Git Root 之外。源码仓库可以位于 Workspace 内部，也可以单独存放在 Workspace 外部；使用绝对路径时，Workspace 与源码仓库必须位于同一盘符/卷。若当前项目目录本身就是 Git Root，可在独立产品数据目录创建 PKS Workspace，再通过绝对路径关联原仓库。
+- 每个 `--repo ID=PATH` 必须指向一个独立 Git Root，可以在 Workspace 内部或外部；相对路径以 Workspace 为基准，也支持绝对路径。一个 Monorepo 只关联其 Git Root，不关联普通子目录；不允许多个注册仓库彼此嵌套。
+- Attach 不 Clone、不移动源码、不切换分支、不改写源码仓库 Git 配置或文件；它会在接入前后核对源码仓库的 HEAD、分支、工作区状态和 Remote。Workspace 与源码仓库跨盘符/卷时，当前路径契约无法生成相对路径，会在写入前阻断。
 - 默认在 `<Workspace>/project-pks` 创建独立实例。已有 Instance、Workspace 指针或未完成的 init 状态会被阻断，不会自动覆盖或接管。
 - 默认尝试创建 Workspace `AGENTS.md` 薄入口；已有 `AGENTS.md` / `CLAUDE.md` 永不覆盖。已有文件没有 PKS 定位引用时，需要人工合并后 Agent 才能从 Workspace 根自动发现实例。
 - 接入完成后应确认初始化状态为 `ready_for_first_task`，并查看 Profile 中的 Repository、技术栈和 Unknown 项。不要为了消除 Unknown 而扩大扫描范围。
