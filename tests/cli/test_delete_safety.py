@@ -112,6 +112,17 @@ class DeleteSafetyCLITest(unittest.TestCase):
         self.assertEqual(result.returncode, 4)
         self.assertIn("磁盘根目录", payload["errors"][0])
 
+    def test_system_root_environment_directory_is_blocked(self):
+        from unittest import mock
+        from pks_delete_guard import _system_block_reason
+        protected = self.tmp / "mock-windows"
+        target = protected / "Windows" / "System32"
+        target.mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"SystemRoot": str(protected)}):
+            reason = _system_block_reason(target.resolve(), (self.tmp / "home").resolve())
+        self.assertIsNotNone(reason)
+        self.assertIn("受保护的操作系统目录", reason)
+
     def test_protected_dotenv_file_is_blocked(self):
         target = self.scope / ".env"
         target.write_text("SECRET=not-read\n", encoding="utf-8")
