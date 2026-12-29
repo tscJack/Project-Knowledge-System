@@ -82,6 +82,19 @@ python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend="D:\
 
 新实例自动把当前产品源码库位置写入 Instance 的本机文件 .pks/local-paths.yaml（字段 product_root）；该文件已被实例 Git 忽略。已有实例或产品目录移动后，可使用 python pks.py runtime bind --instance <Instance Path> --dry-run 预览，并在确认后加 --yes 完成绑定。多个 Instance 可以共用同一份产品安装目录，不需要在每个业务项目中重复 Clone 产品仓库。
 
+## Instance Upgrade（受控升级）
+
+已有 Instance 无需重新初始化即可升级 PKS 受管规则和模板。新 Instance 在 B0 自动记录受管文件安装基线；旧 Instance 可以直接运行只读预检。升级会先检查版本/协议兼容性与文件差异，默认保护人工修改和项目自有数据，确认后才备份并应用更新，失败自动回滚。
+
+从当前产品仓库执行：
+
+```powershell
+python pks.py instance upgrade --instance <Instance Path>
+python pks.py instance upgrade --instance <Instance Path> --yes
+```
+
+缺少基线或本地修改的受管文件默认保留；逐文件确认覆盖使用 `--accept-managed <相对路径>`。详细规则见 [CLI 参考](docs/CLI-REFERENCE-zh-CN.md#11-instance-upgrade受控升级) 与 [Managed Files 映射](MANAGED-FILES.md)。
+
 ## 文档阅读路径
 
 | 你的目标 | 推荐文档 |

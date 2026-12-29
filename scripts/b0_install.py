@@ -440,6 +440,15 @@ def run(args: argparse.Namespace) -> int:
     print_zh(f"Git 已初始化：{'是' if git_root is not None else '否'}")
     print_zh(f"待处理项：{pending or '无'}")
     print_zh(f"B0 阶段状态：{stage_status}")
+    try:
+        from pks_instance_upgrade import initialize_managed_lock
+        if initialize_managed_lock(target, PRODUCT_ROOT, product_version):
+            _zh("done", "已记录 Instance 受管文件安装基线",
+                ".pks/managed-files.lock.yaml（不含绝对路径与项目数据）")
+    except Exception as exc:  # noqa: BLE001
+        # B0 仍可完成；升级器会把缺少基线的旧文件标为需人工审查，不会自动覆盖。
+        _zh("warning", "未能自动记录受管文件安装基线",
+            f"{exc.__class__.__name__}: {exc}；后续升级将要求逐文件确认")
     print_zh("下一步：生成项目最小画像 B1（python scripts/b1_profile.py --instance <实例根>）")
     return EXIT_OK
 

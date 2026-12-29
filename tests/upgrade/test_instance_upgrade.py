@@ -1,0 +1,419 @@
+# -*- coding: utf-8 -*-
+"""Instance Upgrade 回归测试：兼容性、基线保护、备份、回滚与用户数据边界。"""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import yaml
+
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PRODUCT_ROOT / "scripts"))
+from pks_instance_upgrade import (  # noqa: E402
+    EXIT_BLOCKED,
+    EXIT_OK,
+    initialize_managed_lock,
+    run_instance_upgrade,
+)
+
+PY = sys.executable
+FILES = {
+    "agent-system/CORE-RULES.md": "旧版核心规则\n",
+    "README.md": "旧版实例说明\n",
+}
+
+
+def git(path: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", "-C", str(path), *args],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        shell=False, check=False,
+    )
+
+
+class InstanceUpgradeTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = Path(tempfile.mkdtemp(prefix="pks-upgrade-test-"))
+        self.addCleanup(shutil.rmtree, self.temp, ignore_errors=True)
+        self.product = self.temp / "product"
+        self.instance = self.temp / "workspace" / "project-pks"
+        self._make_product()
+        self._make_instance()
+        self.assertTrue(initialize_managed_lock(self.instance, self.product, "0.1.0"))
+
+    def _make_product(self):
+        (self.product / "templates" / "instance" / "agent-system").mkdir(parents=True)
+        (self.product / "templates" / "instance" / "README.md").parent.mkdir(parents=True, exist_ok=True)
+        (self.product / "scripts").mkdir()
+        (self.product / "schemas").mkdir()
+        (self.product / "pks.py").write_text("# product cli\n", encoding="utf-8")
+        (self.product / "scripts" / "pks_check.py").write_text("# checker\n", encoding="utf-8")
+        (self.product / "scripts" / "pks_instance_upgrade.py").write_text("# upgrade\n", encoding="utf-8")
+        shutil.copyfile(PRODUCT_ROOT / "schemas" / "config.schema.json",
+                        self.product / "schemas" / "config.schema.json")
+        for rel, body in FILES.items():
+            source = self.product / "templates" / "instance" / rel
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text(body, encoding="utf-8")
+        manifest = {
+            "product_name": "PKS Test",
+            "product_version": "0.1.0",
+            "instance_upgrade": {
+                "protocol_version": 1,
+                "minimum_instance_version": "0.1.0-0",
+                "maximum_instance_version_exclusive": None,
+                "minimum_protocol_version": 1,
+            },
+            "instance_template": [
+                "templates/instance/agent-system/CORE-RULES.md",
+                "templates/instance/README.md",
+            ],
+        }
+        (self.product / "product-manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    def _manifest(self) -> dict:
+        path = self.product / "product-manifest.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def _write_manifest(self, value: dict):
+        (self.product / "product-manifest.json").write_text(
+            json.dumps(value, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    def _make_instance(self, *, with_files=True):
+        (self.instance / ".pks").mkdir(parents=True, exist_ok=True)
+        (self.instance / "agent-system").mkdir(parents=True, exist_ok=True)
+        (self.instance / ".gitignore").write_text(
+            ".pks/local-paths.yaml\n", encoding="utf-8"
+        )
+        config = {
+            "schema_version": 1,
+            "pks": {
+                "product_version": "0.1.0",
+                "instance_name": "project-pks",
+                "instance_root": ".",
+            },
+            "workspace": {"root": "..", "agent_entry_mode": "manual"},
+            "repositories": {},
+            "privacy": {
+                "never_store_secrets": True,
+                "never_store_personal_data": True,
+                "inspect_secret_file_contents": False,
+            },
+        }
+        (self.instance / ".pks" / "config.yaml").write_text(
+            yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        if with_files:
+            for rel in FILES:
+                target = self.instance / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(FILES[rel], encoding="utf-8")
+        init = git(self.instance, "init", "-b", "main")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        self.assertEqual(git(self.instance, "add", "-A").returncode, 0)
+        commit = git(self.instance, "-c", "user.name=pks-test",
+                     "-c", "user.email=pks-test@example.com",
+                     "commit", "-m", "fixture")
+        self.assertEqual(commit.returncode, 0, commit.stderr)
+
+    def _capture(self, *, apply=False, accept=None):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            result = run_instance_upgrade(
+                self.instance, self.product, apply=apply,
+                accept_managed=list(accept or []),
+            )
+        return result, output.getvalue()
+
+    def test_managed_update_detects_same_product_version_revision_and_backs_up(self):
+        source = self.product / "templates" / "instance" / "agent-system" / "CORE-RULES.md"
+        source.write_text("新版核心规则\n", encoding="utf-8")
+        result, output = self._capture()
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertIn("\n受管文件差异预览", output)
+        self.assertIn("新版核心规则", output)
+        self.assertEqual((self.instance / "agent-system" / "CORE-RULES.md").read_text(
+            encoding="utf-8"), FILES["agent-system/CORE-RULES.md"])
+
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertEqual((self.instance / "agent-system" / "CORE-RULES.md").read_text(
+            encoding="utf-8"), "新版核心规则\n")
+        config = yaml.safe_load((self.instance / ".pks" / "config.yaml").read_text(
+            encoding="utf-8"))
+        self.assertEqual(config["pks"]["product_version"], "0.1.0")
+        self.assertIn("[备份]", output)
+        lock = yaml.safe_load((self.instance / ".pks" / "managed-files.lock.yaml").read_text(
+            encoding="utf-8"))
+        self.assertEqual(lock["product_version"], "0.1.0")
+        self.assertEqual(lock["managed_files"]["agent-system/CORE-RULES.md"]["state"], "managed")
+
+    def test_legacy_instance_without_baseline_reports_upgrade_even_when_files_match(self):
+        lock_path = self.instance / ".pks" / "managed-files.lock.yaml"
+        lock_path.unlink()
+        result, output = self._capture()
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertIn("[只读预检] 检测到 Instance 需要同步", output)
+        self.assertNotIn("已与当前 Product Runtime 一致", output)
+        self.assertTrue(lock_path.is_file() is False)
+
+    def test_upgrade_preserves_existing_managed_file_permissions(self):
+        if os.name == "nt":
+            self.skipTest("Windows ACL/mode semantics are not equivalent to POSIX mode bits")
+        target = self.instance / "agent-system" / "CORE-RULES.md"
+        target.chmod(0o640)
+        source = self.product / "templates" / "instance" / "agent-system" / "CORE-RULES.md"
+        source.write_text("permission-preserving new rules\n", encoding="utf-8")
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o640)
+
+    def test_local_modification_is_preserved_then_can_be_explicitly_accepted(self):
+        target = self.instance / "agent-system" / "CORE-RULES.md"
+        target.write_text("项目人工补充规则\n", encoding="utf-8")
+        source = self.product / "templates" / "instance" / "agent-system" / "CORE-RULES.md"
+        source.write_text("产品第二版规则\n", encoding="utf-8")
+
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertEqual(target.read_text(encoding="utf-8"), "项目人工补充规则\n")
+        lock = yaml.safe_load((self.instance / ".pks" / "managed-files.lock.yaml").read_text(
+            encoding="utf-8"))
+        self.assertEqual(lock["managed_files"]["agent-system/CORE-RULES.md"]["state"],
+                         "preserved_local")
+
+        source.write_text("产品第三版规则\n", encoding="utf-8")
+        result, output = self._capture(
+            apply=True, accept=["agent-system/CORE-RULES.md"]
+        )
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertEqual(target.read_text(encoding="utf-8"), "产品第三版规则\n")
+        lock = yaml.safe_load((self.instance / ".pks" / "managed-files.lock.yaml").read_text(
+            encoding="utf-8"))
+        self.assertEqual(lock["managed_files"]["agent-system/CORE-RULES.md"]["state"], "managed")
+
+    def test_legacy_instance_without_baseline_is_not_silently_overwritten(self):
+        self.assertTrue((self.instance / ".pks" / "managed-files.lock.yaml").exists())
+        (self.instance / ".pks" / "managed-files.lock.yaml").unlink()
+        source = self.product / "templates" / "instance" / "agent-system" / "CORE-RULES.md"
+        source.write_text("当前产品规则\n", encoding="utf-8")
+
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertEqual((self.instance / "agent-system" / "CORE-RULES.md").read_text(
+            encoding="utf-8"), FILES["agent-system/CORE-RULES.md"])
+        self.assertIn("缺少基线", output)
+        lock = yaml.safe_load((self.instance / ".pks" / "managed-files.lock.yaml").read_text(
+            encoding="utf-8"))
+        self.assertEqual(lock["managed_files"]["agent-system/CORE-RULES.md"]["state"],
+                         "preserved_local")
+
+    def test_missing_managed_file_is_added_without_touching_user_data(self):
+        target = self.instance / "README.md"
+        target.unlink()
+        profile = self.instance / "project" / "PROFILE.yaml"
+        profile.parent.mkdir(parents=True)
+        profile.write_text("user-owned-profile: keep\n", encoding="utf-8")
+        knowledge = self.instance / "knowledge" / "notes.md"
+        knowledge.parent.mkdir(parents=True)
+        knowledge.write_text("user-owned-knowledge: keep\n", encoding="utf-8")
+
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertEqual(target.read_text(encoding="utf-8"), FILES["README.md"])
+        self.assertEqual(profile.read_text(encoding="utf-8"), "user-owned-profile: keep\n")
+        self.assertEqual(knowledge.read_text(encoding="utf-8"), "user-owned-knowledge: keep\n")
+
+    def test_removed_managed_source_is_reported_but_never_deleted(self):
+        retired_file = self.instance / "README.md"
+        manifest = self._manifest()
+        manifest["instance_template"].remove("templates/instance/README.md")
+        self._write_manifest(manifest)
+        source_deleted = self.product / "templates" / "instance" / "README.md"
+        source_deleted.unlink()
+
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertTrue(retired_file.exists())
+        self.assertIn("[保留] 已从新版本清单移除", output)
+
+    def test_incompatible_instance_version_is_blocked_without_writes(self):
+        cfg_path = self.instance / ".pks" / "config.yaml"
+        config = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+        config["pks"]["product_version"] = "0.0.9"
+        cfg_path.write_text(yaml.safe_dump(config, allow_unicode=True), encoding="utf-8")
+        source = self.product / "templates" / "instance" / "README.md"
+        source.write_text("must not apply\n", encoding="utf-8")
+
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_BLOCKED, output)
+        self.assertEqual((self.instance / "README.md").read_text(encoding="utf-8"),
+                         FILES["README.md"])
+        self.assertIn("低于当前产品支持的最低版本", output)
+
+    def test_invalid_instance_config_is_blocked(self):
+        cfg_path = self.instance / ".pks" / "config.yaml"
+        cfg_path.write_text("schema_version: 1\npks: invalid\n", encoding="utf-8")
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_BLOCKED, output)
+        self.assertIn("Schema 校验失败", output)
+
+    def test_write_failure_rolls_back_every_changed_file(self):
+        source = self.product / "templates" / "instance" / "agent-system" / "CORE-RULES.md"
+        source.write_text("transactional new rules\n", encoding="utf-8")
+        import pks_instance_upgrade as upgrade
+        original_atomic_write = upgrade._atomic_write
+        calls = {"count": 0}
+
+        def fail_second_write(path, data, mode=None):
+            calls["count"] += 1
+            if calls["count"] == 2:
+                raise OSError("injected write failure")
+            return original_atomic_write(path, data, mode)
+
+        with mock.patch.object(upgrade, "_atomic_write", side_effect=fail_second_write):
+            result, output = self._capture(apply=True)
+        self.assertNotEqual(result, EXIT_OK)
+        self.assertEqual((self.instance / "agent-system" / "CORE-RULES.md").read_text(
+            encoding="utf-8"), FILES["agent-system/CORE-RULES.md"])
+        config = yaml.safe_load((self.instance / ".pks" / "config.yaml").read_text(
+            encoding="utf-8"))
+        self.assertEqual(config["pks"]["product_version"], "0.1.0")
+        self.assertIn("已尝试回滚", output)
+
+    def test_up_to_date_instance_is_a_noop_without_new_backup(self):
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertIn("无需写入或创建备份", output)
+        self.assertNotIn("[备份]", output)
+
+    def test_minimum_upgrade_protocol_blocks_old_lock(self):
+        manifest = self._manifest()
+        manifest["instance_upgrade"]["protocol_version"] = 2
+        manifest["instance_upgrade"]["minimum_protocol_version"] = 2
+        self._write_manifest(manifest)
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_BLOCKED, output)
+        self.assertIn("低于当前产品支持的最低协议", output)
+
+    def test_semver_prerelease_is_older_than_its_release(self):
+        manifest = self._manifest()
+        manifest["product_version"] = "0.1.0-rc.1"
+        self._write_manifest(manifest)
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_BLOCKED, output)
+        self.assertIn("拒绝降级", output)
+
+    def test_semver_build_metadata_does_not_change_precedence(self):
+        manifest = self._manifest()
+        manifest["product_version"] = "0.1.0+build.2"
+        self._write_manifest(manifest)
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertNotIn("拒绝降级", output)
+
+    def test_legacy_dev_version_is_compatible_with_release(self):
+        cfg_path = self.instance / ".pks" / "config.yaml"
+        config = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+        config["pks"]["product_version"] = "0.1.0-dev"
+        cfg_path.write_text(yaml.safe_dump(config, allow_unicode=True), encoding="utf-8")
+        result, output = self._capture()
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertNotIn("低于当前产品支持的最低版本", output)
+        self.assertNotIn("拒绝降级", output)
+
+    def test_product_downgrade_is_blocked(self):
+        cfg_path = self.instance / ".pks" / "config.yaml"
+        config = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+        config["pks"]["product_version"] = "0.2.0"
+        cfg_path.write_text(yaml.safe_dump(config, allow_unicode=True), encoding="utf-8")
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_BLOCKED, output)
+        self.assertIn("拒绝降级", output)
+
+    def test_b0_creates_managed_file_baseline_for_new_instance(self):
+        workspace = self.temp / "b0-workspace"
+        backend = workspace / "backend"
+        backend.mkdir(parents=True)
+        (backend / "README.md").write_text("# backend\\n", encoding="utf-8")
+        git_init = git(backend, "init", "-b", "main")
+        self.assertEqual(git_init.returncode, 0, git_init.stderr)
+        self.assertEqual(git(backend, "add", "-A").returncode, 0)
+        git_commit = git(
+            backend, "-c", "user.name=pks-test", "-c",
+            "user.email=pks-test@example.com", "commit", "-m", "fixture"
+        )
+        self.assertEqual(git_commit.returncode, 0, git_commit.stderr)
+        result = subprocess.run(
+            [PY, str(PRODUCT_ROOT / "scripts" / "b0_install.py"),
+             "--workspace", str(workspace), "--repo", f"backend={backend}",
+             "--git", "--entry", "none"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            shell=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        instance = workspace / "project-pks"
+        lock_path = instance / ".pks" / "managed-files.lock.yaml"
+        self.assertTrue(lock_path.is_file(), result.stdout + result.stderr)
+        lock = yaml.safe_load(lock_path.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(lock["managed_files"]), 10)
+        self.assertEqual(lock["managed_files"]["agent-system/CORE-RULES.md"]["state"],
+                         "managed")
+        self.assertNotIn(str(workspace), lock_path.read_text(encoding="utf-8"))
+
+    def test_cli_exposes_instance_upgrade_subcommand(self):
+        result = subprocess.run(
+            [PY, str(PRODUCT_ROOT / "pks.py"), "instance", "upgrade", "--help"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            shell=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("--accept-managed", result.stdout)
+        self.assertIn("--instance", result.stdout)
+
+    def test_managed_target_symlink_is_blocked(self):
+        target = self.instance / "agent-system" / "CORE-RULES.md"
+        outside = self.temp / "outside.md"
+        outside.write_text("outside data\\n", encoding="utf-8")
+        target.unlink()
+        try:
+            target.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("当前运行环境不支持创建 Symbolic Link")
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_BLOCKED, output)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "outside data\\n")
+
+    def test_initializer_is_idempotent_and_never_replaces_existing_lock(self):
+        lock_path = self.instance / ".pks" / "managed-files.lock.yaml"
+        original = lock_path.read_bytes()
+        self.assertFalse(initialize_managed_lock(self.instance, self.product, "0.1.0"))
+        self.assertEqual(lock_path.read_bytes(), original)
+
+    def test_instance_must_be_an_independent_git_root(self):
+        nested = self.temp / "workspace"
+        nested.mkdir(exist_ok=True)
+        (self.instance / ".git").rename(self.instance / ".git.saved")
+        result, output = self._capture()
+        self.assertEqual(result, EXIT_BLOCKED, output)
+        self.assertIn("独立 Git Root", output)
+
+
+if __name__ == "__main__":
+    unittest.main()

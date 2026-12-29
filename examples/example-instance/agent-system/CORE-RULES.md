@@ -75,3 +75,11 @@
 2. 同一功能只保留一个权威 Schema / 模板 / 规则入口。
 3. 需要偏离设计时先提交偏差请求并暂停受影响实现，不得先写代码再解释。
 
+## 10. Instance Upgrade（受控升级）
+
+1. 用户明确要求升级 PKS Instance 时，才运行产品 CLI 的 `instance upgrade`；不在普通开发任务或每次会话启动时自动检查、下载或升级。
+2. 从本 Instance 的 `.pks/local-paths.yaml` 读取 `product_root`，并使用该 Product Runtime 执行只读预检：`python <product_root>/pks.py instance upgrade --instance <Instance Path>`。
+3. 预检会检查产品版本、升级协议、Config Schema、受管文件基线和文件差异。只有明确授权后才添加 `--yes` 执行。
+4. 受管文件缺少可信基线或已被本地修改时，默认保留；只有用户逐文件明确接受后，才可通过重复传入 `--accept-managed <相对路径>` 覆盖对应文件。
+5. 升级器不得删除旧受管文件，不得覆盖 PROFILE、Repository 配置、BUG、Feature、Task、Knowledge、Skill 或其他项目自有数据。升级前备份；写入或校验失败必须回滚。
+6. 版本或升级协议超出当前兼容范围、Config Schema 校验失败、Instance Git 边界不合法或路径不安全时，停止升级并报告原因；不得绕过阻断继续复制文件。

@@ -376,5 +376,51 @@ python "$PksRoot\pks.py" runtime bind --instance "$InstancePath" --yes
 
 Agent 只有在确实需要执行 PKS 自动化脚本或 Checker 时，才读取 product_root 并调用共享产品目录中的工具。普通任务仍以 Instance 规则和项目知识为主，不要求每次会话读取产品源码库。
 
-本阶段只建立运行时定位，不代表产品版本兼容性检查或自动升级已经实现。
+`runtime bind` 只负责建立共享 Product Runtime 的本机路径，不执行 Instance 升级；受控升级使用下方的 `instance upgrade`。
 
+
+## 11. Instance Upgrade（受控升级）
+
+Instance Upgrade 用于把已有 Project PKS Instance 中的 PKS 受管规则和模板升级到当前 Product Runtime。它不重新初始化 Instance，也不复制/覆盖整个实例。
+
+### 只读预检
+
+默认不写入文件：
+
+```powershell
+python "$PksRoot\pks.py" instance upgrade --instance "$InstancePath"
+```
+
+预检内容包括：
+
+- Instance Config Schema 与产品声明的最低/最高兼容版本；
+- Instance 升级协议版本；
+- 受管文件当前内容、安装基线 SHA-256 与产品版本差异；
+- 缺失文件、已被本地修改的文件及新版已移除的旧文件；
+- 可读取并且已被 Git 忽略的 local-paths 中的 Product Runtime 定位。
+
+### 确认执行
+
+检查预检报告和差异后，明确授权才写入：
+
+```powershell
+python "$PksRoot\pks.py" instance upgrade --instance "$InstancePath" --yes
+```
+
+缺少安装基线或与基线不一致的文件默认保留。确认要接受某个本地版本被产品版本替换时，必须逐文件指定 Instance 相对路径；可以重复指定：
+
+```powershell
+python "$PksRoot\pks.py" instance upgrade --instance "$InstancePath" --yes --accept-managed "agent-system/CORE-RULES.md" --accept-managed "retrieval/TASK-ROUTING.md"
+```
+
+### 数据保护与结果
+
+- 仅处理 `product-manifest.json` 中声明的 `instance_template`；缺失受管文件可新增，未修改且有可信基线的文件可自动更新。
+- 用户修改过或缺少基线的文件默认保留；已从新版清单移除的旧文件仅报告，不自动删除。
+- 不改写 `project/PROFILE.yaml`、业务 Repository 配置、BUG、Feature、Task、Knowledge、Skill 或业务源码；`.pks/config.yaml` 仅更新 `pks.product_version`。
+- 升级前在系统临时目录创建备份并打印位置；升级后校验受管文件哈希、Config 版本和锁文件。写入或验证失败时自动回滚。
+- `.pks/managed-files.lock.yaml` 由 B0 自动创建并随 Instance Git 管理，保存受管文件安装基线与协议版本，不包含绝对路径或业务数据。
+- 若旧 Instance 缺少基线，首次升级只会自动新增缺失文件；已有文件若无法证明未被修改，全部默认保留，需逐文件检查并显式接受。
+- 产品版本低于最低支持版本、升级协议不兼容、Config Schema 不通过或 Instance Git 边界无效时阻断升级，不提供强制绕过选项。
+
+本命令不是完整产品仓库升级器，也不更新 Agent Harness 本身；Product Runtime 仍由共享产品仓库统一提供。

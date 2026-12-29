@@ -78,6 +78,8 @@ REQUIRED_PRODUCT_FILES = [
     "scripts/pks_check.py",
     "scripts/pks_bootstrap_common.py",
     "scripts/pks_delete_guard.py",
+    "scripts/pks_instance_upgrade.py",
+    "schemas/managed-files-lock.schema.json",
     "schemas/config.schema.json",
     "schemas/project-profile.schema.json",
     "schemas/bootstrap-state.schema.json",
@@ -3991,6 +3993,20 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
     return EXIT_OK
 
 
+# ---------------------------------------------------------------- Instance Upgrade
+
+def cmd_instance_upgrade(args) -> int:
+    """预览或执行受控 Instance Upgrade。"""
+    ensure_runtime_imports()
+    from pks_instance_upgrade import run_instance_upgrade
+    return run_instance_upgrade(
+        Path(os.path.expandvars(str(args.instance))).expanduser(),
+        PRODUCT_ROOT,
+        apply=bool(args.yes),
+        accept_managed=list(args.accept_managed or []),
+    )
+
+
 # ---------------------------------------------------------------- Product Runtime 定位与绑定
 
 def cmd_runtime_bind(args) -> int:
@@ -5394,6 +5410,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_delete_check.add_argument("--json", action="store_true",
                                 help="输出机器可读 JSON；命令仍然只读")
     p_delete_check.set_defaults(func=cmd_safety_delete_check)
+
+    p_instance = sub.add_parser(
+        "instance", help="Project PKS Instance 管理（upgrade）"
+    )
+    instance_sub = p_instance.add_subparsers(dest="instance_command")
+    p_upgrade = instance_sub.add_parser(
+        "upgrade", help="受控升级 Instance 中的 PKS 受管文件（默认只读预检）"
+    )
+    p_upgrade.add_argument("--instance", required=True, metavar="PATH",
+                           help="Project PKS Instance 绝对或相对路径")
+    p_upgrade.add_argument("--yes", action="store_true",
+                           help="确认执行升级；不提供时只预览，不写入")
+    p_upgrade.add_argument("--accept-managed", action="append", default=[], metavar="PATH",
+                           help="逐文件明确接受覆盖本地修改或缺少历史基线的受管文件；可重复")
+    p_upgrade.set_defaults(func=cmd_instance_upgrade)
 
     p_runtime = sub.add_parser(
         "runtime", help="Product Runtime 管理（绑定共享产品源码库到 Project PKS Instance）"
