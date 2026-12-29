@@ -847,5 +847,131 @@ class TestBrownfieldAttach(BranchExecutionBase):
         self.assertFalse((ws / pks.INSTANCE_NAME).exists())
 
 
+    def _collect_local_repo_input(self, workspace: Path, answers: list[str]):
+        args = argparse.Namespace(workspace=str(workspace), local_repo=[])
+        prompts: list[str] = []
+        answer_iter = iter(answers)
+
+        def fake_ask(prompt, *a, **k):
+            prompts.append(prompt)
+            return next(answer_iter)
+
+        with mock.patch.object(pks, "ask_input", side_effect=fake_ask):
+            _, output = capture(
+                lambda: pks.collect_local_repository_specs_interactive(args)
+            )
+        return args.local_repo, output, prompts
+
+    def test_local_repo_wizard_accepts_multiple_repositories_and_paths_with_spaces(self):
+        workspace = self.tmp / "local input workspace"
+        workspace.mkdir()
+        backend = self.make_local_repo(workspace / "backend", {"pom.xml": POM})
+        frontend = self.make_local_repo(
+            workspace / "frontend service", {"package.json": PKG}
+        )
+        before = {
+            "backend": pks._attach_git_snapshot(backend),
+            "frontend": pks._attach_git_snapshot(frontend),
+        }
+
+        specs, output, prompts = self._collect_local_repo_input(
+            workspace,
+            ["backend=backend", "frontend=frontend service", ""],
+        )
+
+        self.assertEqual(specs, [
+            "backend=backend",
+            "frontend=frontend service",
+        ])
+        self.assertIn("仓库 ID=本地路径", output)
+        self.assertIn(r"backend=D:\Projects\MyApp\backend", output)
+        self.assertIn("输入完成后，直接回车或输入 n/N 结束", output)
+        self.assertIn("当前已登记：1 个仓库", output)
+        self.assertIn("当前已登记：2 个仓库", output)
+        self.assertEqual(prompts.count("请输入本地仓库 [回车或 n 结束]："), 3)
+        self.assertEqual(pks._attach_git_snapshot(backend), before["backend"])
+        self.assertEqual(pks._attach_git_snapshot(frontend), before["frontend"])
+
+    def test_local_repo_wizard_accepts_lowercase_and_uppercase_n_as_terminators(self):
+        for terminator in ("n", "N"):
+            with self.subTest(terminator=terminator):
+                workspace = self.tmp / f"workspace-{terminator}"
+                workspace.mkdir()
+                repo = self.make_local_repo(
+                    workspace / "backend", {"pom.xml": POM}
+                )
+                specs, output, _ = self._collect_local_repo_input(
+                    workspace, [f"backend={repo.name}", terminator]
+                )
+                self.assertEqual(specs, [f"backend={repo.name}"])
+                self.assertIn("已添加本地仓库：backend", output)
+
+    def test_local_repo_wizard_allows_n_as_a_repository_id(self):
+        workspace = self.tmp / "workspace-id-n"
+        workspace.mkdir()
+        repo = self.make_local_repo(workspace / "service", {"pom.xml": POM})
+        specs, output, _ = self._collect_local_repo_input(
+            workspace, [f"n={repo.name}", ""]
+        )
+        self.assertEqual(specs, [f"n={repo.name}"])
+        self.assertIn("已添加本地仓库：n", output)
+
+    def test_local_repo_wizard_explains_format_id_and_path_errors(self):
+        workspace = self.tmp / "workspace-input-errors"
+        workspace.mkdir()
+        backend = self.make_local_repo(workspace / "backend", {"pom.xml": POM})
+        frontend = self.make_local_repo(workspace / "frontend", {"package.json": PKG})
+
+        specs, output, _ = self._collect_local_repo_input(
+            workspace,
+            [
+                str(backend),                 # Missing ID= prefix
+                f"ID={backend}",              # Uppercase ID
+                "backend=",                  # Empty path
+                "backend=backend",           # First valid repository
+                "backend=frontend",          # Duplicate ID, different Git Root
+                f"other={backend}",           # Same Git Root via absolute path
+                "frontend=frontend",         # Second valid repository
+                "",
+            ],
+        )
+
+        self.assertEqual(specs, ["backend=backend", "frontend=frontend"])
+        self.assertIn("输入格式不完整：缺少仓库 ID 和等号", output)
+        self.assertIn(r"正确示例：backend=D:\Projects\MyApp\backend", output)
+        self.assertIn("仓库 ID 不符合命名规则：ID", output)
+        self.assertIn("只能使用小写字母、数字和连字符", output)
+        self.assertIn("仓库路径不能为空", output)
+        self.assertIn("仓库 ID 重复：backend", output)
+        self.assertIn("该 Git 仓库已经登记", output)
+        self.assertIn("已有 ID：backend", output)
+
+    def test_local_repo_wizard_detects_relative_and_absolute_paths_to_same_git_root(self):
+        workspace = self.tmp / "workspace-path-alias"
+        workspace.mkdir()
+        repo = self.make_local_repo(workspace / "backend", {"pom.xml": POM})
+
+        specs, output, _ = self._collect_local_repo_input(
+            workspace,
+            ["backend=backend", f"service={repo}", "frontend=backend", ""],
+        )
+
+        # 第一次登记使用相对路径；之后绝对路径、相同 ID 分别被正确拦截。
+        self.assertEqual(specs, ["backend=backend"])
+        self.assertEqual(output.count("该 Git 仓库已经登记"), 1)
+        self.assertIn("仓库 ID 重复：frontend", output)
+
+    def test_local_repo_wizard_requires_at_least_one_repository(self):
+        workspace = self.tmp / "workspace-no-repository"
+        workspace.mkdir()
+        args = argparse.Namespace(workspace=str(workspace), local_repo=[])
+        with mock.patch.object(pks, "ask_input", return_value="N"):
+            with contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(pks.SystemExitWithCode) as cm:
+                    pks.collect_local_repository_specs_interactive(args)
+        self.assertEqual(cm.exception.code, pks.EXIT_USAGE)
+        self.assertIn("至少需要关联一个 Git 仓库", cm.exception.message)
+
+
 if __name__ == "__main__":
     unittest.main()
