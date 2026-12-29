@@ -165,6 +165,14 @@ class DeleteSafetyCLITest(unittest.TestCase):
         self.assertIsNotNone(reason)
         self.assertIn("受保护的操作系统目录", reason)
 
+    def test_ssh_credential_directory_is_blocked(self):
+        ssh_dir = self.scope / ".ssh"
+        ssh_dir.mkdir()
+        (ssh_dir / "id_ed25519").write_text("PRIVATE KEY", encoding="utf-8")
+        result, payload = self.check(ssh_dir, recursive=True)
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("受保护", payload["errors"][0])
+
     def test_protected_dotenv_file_is_blocked(self):
         target = self.scope / ".env"
         target.write_text("SECRET=not-read\n", encoding="utf-8")
