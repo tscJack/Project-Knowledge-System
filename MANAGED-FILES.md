@@ -69,7 +69,13 @@
 | `state/ACTIVE-BUGS.md` | 索引生成器 | 只读投影；处理中与处置/重复引用分区 |
 | `state/ACTIVE-FEATURES.md` | 索引生成器 | 只读投影 |
 
-### 2.6 CLI 与运行状态（B09 起不进入实例安装映射）
+### 2.6 本机运行时定位文件
+
+| 位置 | 归属 | 规则 |
+|---|---|---|
+| .pks/local-paths.yaml | 本机运行时配置（Generated / Local-only） | 由 B0 创建，记录 workspace_root 与共享 Product Runtime 的 product_root；加入实例 .gitignore，不提交到 Project PKS Git。旧 Instance 可通过 pks.py runtime bind --instance <path> 显式补绑；命令仅更新此文件，不修改项目数据。 |
+
+### 2.7 CLI 与运行状态（B09 起不进入实例安装映射）
 
 | 位置 | 归属 | 规则 |
 |---|---|---|
@@ -82,4 +88,4 @@
 1. 升级前列出所有受影响的 Managed 文件及 diff，不静默覆盖。
 2. 实例内 Managed 副本与上游源不一致时，先报告差异，由用户决定接受升级或保留本地说明。
 3. User-owned 与 Generated 文件不参与 Managed 升级。
-4. 当前版本不提供自动升级 CLI；人工流程即可完成上述步骤。
+4. 当前版本不提供自动升级 CLI；人工流程即可完成上述步骤。Product Runtime 绑定（runtime bind）只建立本机路径，不执行 Managed 文件升级或版本迁移。

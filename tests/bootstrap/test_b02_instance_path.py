@@ -87,6 +87,7 @@ class B0InstancePathTest(unittest.TestCase):
                          os.path.relpath(self.repo, self.workspace).replace("\\", "/"))
         lp = load_yaml(inst / ".pks" / "local-paths.yaml")
         self.assertEqual(Path(lp["workspace_root"]).resolve(), self.workspace.resolve())
+        self.assertEqual(Path(lp["product_root"]).resolve(), PRODUCT_ROOT.resolve())
         # 本机运行时路径不进入实例 Git
         st = sh("git", "-C", inst, "status", "--porcelain").stdout
         self.assertNotIn("local-paths", st)

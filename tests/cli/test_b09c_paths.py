@@ -23,7 +23,7 @@ PRODUCT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PRODUCT_ROOT))
 import pks  # noqa: E402
 from pks_paths import (  # noqa: E402
-    PathResolveError, resolve_repo_path, resolve_workspace_root,
+    PathResolveError, resolve_product_root, resolve_repo_path, resolve_workspace_root,
 )
 
 PY = sys.executable
@@ -429,5 +429,87 @@ class TestReinitAndReconfigure(B09cBase):
         self.assertEqual(r.returncode, pks.EXIT_BLOCKED)
 
 
+class ProductRuntimeLocatorTest(B09cBase):
+    """共享 Product Runtime 定位：自动登记、旧实例补绑、dry-run 与 fail-closed。"""
+
+    def make_legacy_instance(self, name="runtime-ws", *, workspace_root="..",
+                             ignore_runtime_path=True):
+        import yaml
+        workspace = self.tmp / name
+        instance = workspace / "project-pks"
+        (instance / ".pks").mkdir(parents=True)
+        (instance / ".gitignore").write_text(
+            (".pks/local-paths.yaml\\n" if ignore_runtime_path else ".venv/\\n"),
+            encoding="utf-8",
+        )
+        config = {
+            "schema_version": 1,
+            "pks": {"product_version": "0.1.0", "instance_name": "project-pks",
+                    "instance_root": "."},
+            "workspace": {"root": workspace_root},
+            "repositories": {},
+            "privacy": {"never_store_secrets": True,
+                        "never_store_personal_data": True,
+                        "inspect_secret_file_contents": False},
+        }
+        (instance / ".pks" / "config.yaml").write_text(
+            yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        return workspace, instance
+
+    def test_runtime_bind_adds_product_root_and_preserves_workspace(self):
+        workspace, instance = self.make_legacy_instance()
+        result = self.run_cli("runtime", "bind", "--instance", instance, "--yes")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        import yaml
+        local_paths = yaml.safe_load(
+            (instance / ".pks" / "local-paths.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(Path(local_paths["workspace_root"]).resolve(), workspace.resolve())
+        self.assertEqual(Path(local_paths["product_root"]).resolve(), PRODUCT_ROOT.resolve())
+        self.assertEqual(resolve_product_root(instance), PRODUCT_ROOT.resolve())
+
+    def test_runtime_bind_dry_run_does_not_write(self):
+        _workspace, instance = self.make_legacy_instance("runtime-dry-run")
+        result = self.run_cli("runtime", "bind", "--instance", instance,
+                              "--dry-run", "--yes")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("dry-run", result.stdout)
+        self.assertFalse((instance / ".pks" / "local-paths.yaml").exists())
+
+    def test_runtime_bind_noninteractive_requires_explicit_yes(self):
+        _workspace, instance = self.make_legacy_instance("runtime-no-yes")
+        result = subprocess.run(
+            [PY, str(PRODUCT_ROOT / "pks.py"), "runtime", "bind",
+             "--instance", str(instance)],
+            input="", capture_output=True, text=True, encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(result.returncode, pks.EXIT_USAGE,
+                         result.stdout + result.stderr)
+        self.assertFalse((instance / ".pks" / "local-paths.yaml").exists())
+
+    def test_runtime_bind_refuses_to_write_unignored_local_paths(self):
+        _workspace, instance = self.make_legacy_instance(
+            "runtime-not-ignored", ignore_runtime_path=False)
+        result = self.run_cli("runtime", "bind", "--instance", instance, "--yes")
+        self.assertEqual(result.returncode, pks.EXIT_BLOCKED,
+                         result.stdout + result.stderr)
+        self.assertFalse((instance / ".pks" / "local-paths.yaml").exists())
+
+    def test_product_root_resolution_fails_closed_when_unbound_or_invalid(self):
+        with self.assertRaises(PathResolveError):
+            resolve_product_root(self.tmp / "not-used",
+                                 {"workspace_root": str(self.tmp)})
+        invalid_root = self.tmp / "not-a-product"
+        invalid_root.mkdir()
+        with self.assertRaises(PathResolveError):
+            resolve_product_root(self.tmp / "not-used",
+                                 {"workspace_root": str(self.tmp),
+                                  "product_root": str(invalid_root)})
+
+
+
+if __name__ == "__main__":
 if __name__ == "__main__":
     unittest.main()

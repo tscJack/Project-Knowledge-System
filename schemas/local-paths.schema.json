@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pks.dev/schemas/local-paths.schema.json",
   "title": "PKS Instance Local Paths",
-  "description": ".pks/local-paths.yaml 的机器结构契约：Instance → Workspace 的本机运行时路径（绝对路径）。加入实例 .gitignore，不提交到 Project PKS Git；不保存凭据。",
+  "description": ".pks/local-paths.yaml 的机器结构契约：Instance → Workspace 与共享 Product Runtime 的本机运行时绝对路径。加入实例 .gitignore，不提交到 Project PKS Git；不保存凭据。",
   "type": "object",
   "required": [
     "schema_version",
@@ -17,6 +17,11 @@
       "type": "string",
       "minLength": 1,
       "pattern": "^[A-Za-z]:[\\\\/]|^/|^//"
+    },
+    "product_root": {
+      "description": "共享 PKS Product Runtime 的本机绝对路径；旧 Instance 可暂缺，显式绑定后写入。",
+      "type": "string",
+      "minLength": 1
     },
     "created_at": {
       "type": "string",
