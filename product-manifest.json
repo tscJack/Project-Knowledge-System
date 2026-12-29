@@ -1,11 +1,11 @@
 {
   "product_name": "PKS - Project Knowledge System",
-  "product_version": "0.1.0-dev",
+  "product_version": "0.1.0",
   "release_status": "core-validated-pre-release",
   "repository_isolation": "B01.1",
   "default_language": "zh-CN",
   "machine_identifier_language": "en",
-  "license": "undecided-pre-release-decision",
+  "license": "Apache-2.0",
   "license_note": "docs/LICENSE-NOTE.md",
   "design_baseline": {
     "name": "PKS-Product-Design-Package-v0.6",
@@ -135,7 +135,11 @@
     "requirements.txt",
     "product-manifest.json",
     "scripts/README.md",
-    ".gitattributes"
+    ".gitattributes",
+    "LICENSE",
+    "CHANGELOG.md",
+    "docs/GETTING-STARTED-zh-CN.md",
+    "docs/DEVELOPER-GUIDE-zh-CN.md"
   ],
   "cli_entrypoints": [
     "pks.py"
@@ -162,5 +166,5 @@
     "scripts/route_task.py",
     "scripts/validate_instance.py"
   ],
-  "release_note": "核心产品资产、脚本、路由和真实项目核心流程已有验证；B08 Gate 8 未完全通过，GLM/部分模型探针及同 Harness A/B 仍受供应商资源或测试覆盖限制。当前为预发行开发版，不代表正式开源发行。"
+  "release_note": "v0.1.0 核心能力阶段性基线（预发行）：已具备项目初始化、多仓库与生命周期管理、最小上下文和任务路由、历史发现、BUG/Feature 工作流、Knowledge 生命周期与关键词检索、产品/实例检查及跨平台回归。main CI 与 Windows CLI 回归已通过。仍有 GLM、部分知识生命周期探针、更多 Harness 及同 Harness A/B 效果验证未完成；不得宣称全 Agent / 全模型兼容。采用 Apache-2.0。"
 }
