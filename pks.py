@@ -2201,7 +2201,7 @@ def local_init_workspace_default() -> Path:
     return root.parent / f".{root.name}-pks-workspace"
 
 
-def wizard_collect(args) -> None:
+def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
     """交互向导：就地填充 args 的项目名称 / 路径 / 仓库 / 分支 / Project ID 字段。
 
     顺序（B09 增量修正）：先问项目名称，再显示 Workspace 默认路径（回车接受默认
@@ -2224,7 +2224,7 @@ def wizard_collect(args) -> None:
     has_remote_input = bool(args.backend or args.frontend or args.app or args.repo)
     args.local_repo = list(getattr(args, "local_repo", None) or [])
     args.local_mode = bool(args.local_repo or getattr(args, "local_mode", False))
-    if not has_remote_input and not args.local_mode:
+    if prompt_source_mode and not has_remote_input and not args.local_mode:
         out("")
         out(ui.field_block("代码来源", "远端仓库会 Clone；本地仓库直接原地关联，不移动源码。",
                            stream=sys.stdout))
@@ -2943,7 +2943,7 @@ def cmd_init(args) -> int:
 
     # ---- 统一向导收集输入；本地仓库模式与远端 Clone 模式共用 init 入口 ----
     if interactive:
-        wizard_collect(args)
+        wizard_collect(args, prompt_source_mode=True)
 
     local_repos = list(getattr(args, "local_repo", None) or [])
     remote_repos = bool(args.backend or args.frontend or args.app or args.repo)
