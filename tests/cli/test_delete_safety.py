@@ -125,7 +125,7 @@ class DeleteSafetyCLITest(unittest.TestCase):
         self.assertEqual(payload["status"], "blocked")
 
     def test_repository_root_cannot_be_deleted(self):
-        result, payload = self.check(self.repo, recursive=True, scope=self.repo)
+        result, payload = self.check(self.repo, recursive=True, scope=self.scope)
         self.assertEqual(result.returncode, 4)
         self.assertIn("Repository 根目录", payload["errors"][0])
 
@@ -242,13 +242,15 @@ class DeleteSafetyCLITest(unittest.TestCase):
         self.assertTrue(target.exists())
 
     def test_git_metadata_is_protected(self):
-        target = self.repo / ".git"
-        result, payload = self.check(target, recursive=True, scope=self.repo)
+        target = self.repo / ".git" / "config"
+        result, payload = self.check(target, scope=self.repo / ".git")
         self.assertEqual(result.returncode, 4)
-        self.assertTrue(
-            "仓库外路径" in payload["errors"][0] or "关键路径" in payload["errors"][0],
-            payload["errors"][0],
-        )
+        self.assertIn("受保护的关键路径", payload["errors"][0])
+
+    def test_task_scope_cannot_be_protected_git_metadata(self):
+        result, payload = self.check(self.scope / "app.py", scope=self.repo / ".git")
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("任务 scope 包含受保护的关键路径", payload["errors"][0])
 
     def test_wildcard_target_is_rejected(self):
         result, payload = self.check(str(self.scope / "*.py"))
