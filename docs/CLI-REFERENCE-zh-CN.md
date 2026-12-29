@@ -91,7 +91,7 @@ python /path/to/Project-Knowledge-System/pks.py init `
   --workspace "D:\PKSData\MyApp-Workspace" `
   --local-repo backend="D:\Projects\MyApp\backend" `
   --local-repo frontend="D:\Projects\MyApp\frontend" `
-  --dry-run
+  --non-interactive --yes --dry-run
 
 # 计划检查无误后执行
 python /path/to/Project-Knowledge-System/pks.py init `
