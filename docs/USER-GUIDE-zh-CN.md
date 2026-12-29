@@ -669,7 +669,7 @@ PKS 将启动阶段读取的上下文划分为三类，定义以实例内 `agent
 
 | Primary Workflow | 对应 Task Type | 实际作用 |
 |---|---|---|
-| `quick-change` | `quick-change` | 直接实施必要的局部修改并做适当验证，不强制创建正式记录 |
+| `quick-change` | `quick-change` | 范围明确的局部修改：只读必要上下文、实施最小修改、运行贴近变更的验证；不强制创建正式记录或执行完整收尾 |
 | `bug-workflow` | `bug-incident` | 已确认的既有行为缺陷：正式 BUG 记录、回归证据、根因、状态门禁与知识收尾（操作见 §8.3） |
 | `feature-workflow` | `new-feature` / `continue-feature` | 新增能力或用户可见行为：维护 Feature、TASKS、AC、Scope Change 与必要的 Contract / Integration（操作见 §8.4） |
 | `refactoring-handoff` | `refactoring` | L2 行为保持重构及必要的跨会话 Handoff，必要时形成 ADR |
@@ -776,7 +776,15 @@ flowchart TD
 
 > 将用户详情页标题改成“账户详情”，不改变接口和业务行为。修改后运行相关前端检查。
 
-Agent 应识别为 `quick-change`，选择必要角色，检查受影响文件并运行适当验证。不要为了一个简单文案调整自动建立 Feature 或 Candidate。
+Agent 应识别为 `quick-change`。例如标题、文案、提示语、标签等局部文字调整，即使使用“改成 / 改为”的自然表达，也应识别为轻量修改。轻量路径只需：
+
+1. 定位目标文件及直接相关依赖，不做全量源码、Profile、工作记录或知识库扫描；
+2. 只在请求明确涉及历史任务 / 既有约定，或代码证据确有需要时检索历史记录与 Knowledge；
+3. 实施最小范围修改，不创建 Feature、BUG、Handoff、ADR、Integration、Candidate 或额外说明文档；
+4. 运行最贴近变更的必要验证；只有影响范围或风险证据要求时才扩大验证；
+5. 简要报告改动和真实验证结果。没有可复用知识时，不执行 Knowledge Closeout、全量 Checker、索引重建等完整收尾。
+
+发现业务行为、API / Schema / 数据结构、安全权限或跨仓库边界变化，或确认属于既有行为缺陷时，必须升级到对应完整工作流。详细边界见实例 `retrieval/TASK-ROUTING.md` §2.2。
 
 ### 8.3 BUG 处理
 
