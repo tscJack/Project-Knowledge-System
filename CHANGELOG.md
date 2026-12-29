@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- **轻量任务工作流：** 为局部文案、标签、样式等低风险修改明确 quick-change 路径，默认不创建 Feature / BUG / Handoff / ADR / Candidate，不执行完整知识收尾或全量 Checker；路由发现 API、数据、安全权限、外部集成、跨端或目标角色未决等信号时增加复核提示，要求升级到适用完整流程。
+
 - **Agent 入口诊断：** 新增只读命令 `pks.py agent check --workspace <PATH>`，检查 Workspace 指针 Schema、Instance Config Schema、Instance 固定入口文件及 Workspace `AGENTS.md` / `CLAUDE.md` 引用；明确区分磁盘配置检查与 Harness 实际加载验证，不自动修改用户入口文件。
 - **统一工作流 CLI：** 新增 `pks.py workflow` 薄转发入口，统一调用 BUG、Feature、Route、Knowledge 与 Checker 现有脚本，沿用原参数、退出码和业务门禁，不复制工作流实现。
 - **删除防护边界：** 补充 Harness 层最小文件权限、系统/凭据目录拒绝和危险命令人工审批建议；明确 PKS 预检不能代替 Harness 权限或操作系统沙箱。
