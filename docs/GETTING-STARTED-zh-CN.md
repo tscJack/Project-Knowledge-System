@@ -49,6 +49,29 @@ git clone https://github.com/tscJack/Project-Knowledge-System.git
 
 ## 5. 初始化一个项目
 
+### 5.0 已有本地项目：使用 Attach，不要重复 Clone
+
+如果项目源码已经在本机，并且包含一个或多个独立 Git 仓库，使用 `pks.py attach`。它会在已有 Workspace 中创建独立 Project PKS Instance，并原地关联本地仓库。
+
+例如：
+
+```powershell
+$PksRoot = "D:\tools\Project-Knowledge-System"
+$Workspace = "D:\Projects\MyApp"
+
+# 先检查，不写入
+python "$PksRoot\pks.py" attach --workspace "$Workspace" --repo backend=backend --repo frontend=frontend --dry-run
+
+# 检查计划无误后执行
+python "$PksRoot\pks.py" attach --workspace "$Workspace" --repo backend=backend --repo frontend=frontend --yes
+```
+
+Attach 要求 Workspace 是源码仓库之外的共同父目录；每个 `--repo ID=PATH` 必须指向 Workspace 内部一个独立 Git Root，相对路径以 Workspace 为基准。若 Workspace 本身就是 Git Root，请不要在该目录写入 PKS 指针；请选择源码仓库之外的父目录作为 Workspace，并按相对路径关联源码仓库。
+
+Attach 不 Clone、不移动源码、不切换分支、不修改源码 Git 配置或文件。已有入口文件（如 `AGENTS.md`）不会被覆盖；若现有入口尚未引用 `.pks-workspace.yaml`，需人工合并 PKS 定位引用。默认 Instance 目录必须不存在，已有 Instance 不会被覆盖。
+
+如果你要从远端 Clone 新项目，请继续使用下方 `pks.py init` 流程。
+
 ### 5.1 先确定 Workspace
 
 Workspace 是项目代码仓库和 Project PKS Instance 的共同工作区。首次初始化建议选择一个**尚不存在或为空的目录**。
