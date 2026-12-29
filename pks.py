@@ -3140,9 +3140,19 @@ def _resolve_attach_plan(args) -> tuple[InitPlan, list[tuple[str, Path, dict]]]:
         snapshots.append((rid, repo_path, facts))
         seen_paths.append(repo_path)
 
-    project_name = (getattr(args, "project_name", None) or workspace.name).strip()
-    if not project_name:
-        project_name = workspace.name or "project"
+    if getattr(args, "project_name", None):
+        project_name = str(args.project_name).strip()
+    elif len(snapshots) == 1:
+        project_name = snapshots[0][1].name
+    else:
+        try:
+            common = Path(os.path.commonpath([str(item[1]) for item in snapshots]))
+            if any(same_path(common, item[1]) for item in snapshots):
+                common = common.parent
+            project_name = common.name or workspace.name
+        except (ValueError, OSError):
+            project_name = workspace.name
+    project_name = project_name or workspace.name or "project"
     project_id = getattr(args, "project_id", None) or make_project_id(project_name)[0]
     if not REPO_ID_RE.fullmatch(project_id):
         raise SystemExitWithCode(
