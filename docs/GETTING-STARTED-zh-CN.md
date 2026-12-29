@@ -57,13 +57,13 @@ git clone https://github.com/tscJack/Project-Knowledge-System.git
 
 ```powershell
 $PksRoot = "D:\tools\Project-Knowledge-System"
-$Workspace = "D:\Projects\MyApp"
+$Workspace = "D:\PKSData\MyApp-Workspace"
 
-# 先检查，不写入
-python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend=backend --local-repo frontend=frontend --dry-run
+# 先检查，不写入；源码仓库可位于 Workspace 外部
+python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend="D:\Projects\MyApp\backend" --local-repo frontend="D:\Projects\MyApp\frontend" --dry-run
 
 # 检查计划无误后执行
-python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend=backend --local-repo frontend=frontend --non-interactive --yes
+python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend="D:\Projects\MyApp\backend" --local-repo frontend="D:\Projects\MyApp\frontend" --non-interactive --yes
 ```
 
 本地仓库模式要求 Workspace 位于所有源码 Git Root 之外；每个 `--local-repo ID=PATH` 必须指向一个独立 Git Root，可以位于 Workspace 内部，也可以位于 Workspace 外部。相对路径以 Workspace 为基准，绝对路径也可使用，但 Workspace 与源码仓库必须位于同一盘符/卷，以便保存可移植的相对路径。若 Workspace 本身就是 Git Root，请不要在该目录写入 PKS 指针；可在产品数据目录创建一个独立 Workspace，再用绝对路径关联原有源码仓库。
