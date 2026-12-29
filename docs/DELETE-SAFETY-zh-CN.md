@@ -42,6 +42,17 @@ python "$PksRoot/pks.py" safety delete-check --instance "$InstancePath" --scope 
 
 目录递归时另加 `--recursive`。该命令只读：`approval_required` 表示预检通过但仍需用户授权；`blocked` 表示禁止继续。
 
+## Harness 层必须配置的防护
+
+PKS 的只读预检只对遵循 PKS 流程的操作提供额外检查。实际防止误删系统盘，必须同时收紧 Agent 所在 Harness / 工具运行环境的权限：
+
+1. **最小文件访问范围：** 只授予当前 Workspace、已登记的 Active Source Repository、Project PKS Instance 所需的读写权限；PKS Product Repository 通常只需读取/执行权限。Brownfield 项目的源码仓库若位于 Workspace 外部，应单独授权其准确目录，不要因此开放整个磁盘。
+2. **明确拒绝系统和凭据目录：** 不授予磁盘根、文件系统根、操作系统目录、用户主目录及其上级、其他项目目录、SSH / Cloud 凭据目录的写入权限。不要以管理员 / root 身份运行日常 Agent。
+3. **危险命令审批：** 对递归删除、批量删除、磁盘/分区操作、`git clean -fdx`、`git reset --hard`、宽范围 `git restore` 等命令启用人工审批；不要配置成 Agent 可无确认执行任意 Shell。
+4. **验证限制：** 在临时测试目录验证 Harness 的拒绝/审批策略确实生效；不要用真实系统目录或真实项目数据做破坏性测试。
+
+不同 Harness 的权限与审批配置方式不同，PKS 不会自动修改 WorkBuddy、TRAE、Claude Code 或其他工具的账户权限。具体配置必须以所用 Harness 的当前版本和官方说明为准；未完成验证前，不得声称系统盘删除已被拦截。
+
 ## 技术边界
 
 PKS CLI 预检与 Core 规则不能替代操作系统级沙箱。Agent 若能绕过 PKS，直接调用任意 Shell 命令，PKS CLI 本身无法从操作系统层面拦截。因此，面向高风险环境还应为 Agent 工具配置最小目录权限、命令审批或容器/沙箱隔离；不得把本预检宣传成绝对防删除机制。

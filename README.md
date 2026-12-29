@@ -143,6 +143,29 @@ PKS 不依赖数据库、RAG、向量数据库、知识图谱、常驻服务或�
 PKS 使用 [Apache License 2.0](LICENSE)。使用、修改和分发时请遵守许可证条款。
 
 
+## Agent 入口检查与日常工作流
+
+初始化后可执行只读入口诊断，检查 Workspace 指针、Instance 固定规则文件和 Agent 入口引用：
+
+```powershell
+python pks.py agent check --workspace <Workspace Path>
+```
+
+该检查不会修改任何入口文件，也不能证明当前 Harness 已在运行时读取文件；具体 Agent 加载状态仍需在对应 Workspace 内实际验证。
+
+日常 BUG、Feature、Route、Knowledge 和 Checker 工具可通过统一薄入口调用：
+
+```powershell
+python pks.py workflow --help
+python pks.py workflow bug --help
+python pks.py workflow feature --help
+python pks.py workflow route --help
+python pks.py workflow knowledge --help
+python pks.py workflow check --help
+```
+
+底层脚本仍独立维护，统一入口只转发参数和退出码。
+
 ## 删除操作安全
 
 PKS 为 Agent 删除操作提供只读路径预检：`python pks.py safety delete-check`。它检查任务范围、Active Source Repository、系统与 PKS 受保护路径、递归目录内容及 Git 未提交状态。预检不执行删除；预检通过仍需用户授权。详细规则见 [删除操作安全约束](docs/DELETE-SAFETY-zh-CN.md)。

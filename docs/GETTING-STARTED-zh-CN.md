@@ -152,6 +152,15 @@ my-app/
 
 ## 6. 让 Agent 使用 PKS
 
+初始化后，先从 PKS 产品仓库执行一次只读入口检查：
+
+```powershell
+python "$PksRoot\pks.py" agent check --workspace "$Workspace"
+```
+
+该命令检查 Workspace 指针、Instance 配置 Schema、Instance Agent 入口和固定规则文件，以及 Workspace 级 `AGENTS.md` / `CLAUDE.md` 引用。它不会创建、修改或合并任何入口文件，也不能证明具体 Harness 已在运行时读取这些文件；通过后仍需在目标 Workspace 根目录打开 Agent 做一次真实任务验证。
+
+
 1. 使用受支持的 Agent / Harness 打开 Workspace，而不是只打开单个源码子目录。
 2. 确认 Agent 能发现 Workspace 的 PKS 入口（例如 `AGENTS.md`）并能通过 `.pks-workspace.yaml` 定位 Project PKS Instance。
 3. 如果 Workspace 已有自己的 `AGENTS.md` 或 `CLAUDE.md`，不要覆盖原内容；按使用手册的入口合并规则处理。
@@ -162,6 +171,23 @@ PKS 会按照现有规则进行任务路由和必要的历史 / 知识发现。�
 如果 Agent 没有读取入口，先检查 Agent 是否打开了 Workspace 根目录，以及当前 Harness 是否支持对应入口文件。兼容性证据和已知限制见[实测兼容性记录](AGENT-HARNESS-COMPATIBILITY.md)。
 
 ## 7. 日常如何使用
+
+日常工作流也可以统一从产品根目录的 `pks.py` 调用，不必记住每个底层脚本路径：
+
+```powershell
+# 查看工作流入口及各子命令参数
+python "$PksRoot\pks.py" workflow --help
+python "$PksRoot\pks.py" workflow bug --help
+python "$PksRoot\pks.py" workflow feature --help
+
+# 示例：路由预览、知识检索、实例检查
+python "$PksRoot\pks.py" workflow route --instance "$Workspace\project-pks" --request "任务描述"
+python "$PksRoot\pks.py" workflow knowledge --help
+python "$PksRoot\pks.py" workflow check all --instance "$Workspace\project-pks"
+```
+
+该入口只负责转发参数并返回底层脚本退出码；BUG、Feature、Route、Knowledge 和 Checker 的原有实现、门禁与结果语义保持不变。
+
 
 日常开发中，通常只需描述真实任务：
 
