@@ -1,13 +1,20 @@
 # PKS CLI 参考（pks.py — 简体中文）
 
-面向普通开发者的统一初始化入口。正文简体中文；参数、状态枚举、路径与命令保持英文。
+面向普通开发者的命令参考。正文简体中文；参数、状态枚举、路径与命令保持英文。
+
+## 执行位置与路径默认值
+
+- `pks.py` 可以通过绝对路径从任意目录调用。
+- `pks.py init` 未指定 `--workspace` 时，Workspace 默认取**启动命令时的当前终端目录**。
+- 推荐在准备作为 Workspace 的空目录中运行，或显式指定 `--workspace`。不要在 PKS 产品仓库根目录运行不带 `--workspace` 的初始化，否则产品仓库会被当作 Workspace 并触发安全阻断。
+- `doctor` 是只读环境检查；`repo` 子命令需要显式提供 `--workspace`。
 
 ## 1. 命令总览
 
 | 命令 | 用途 |
 |---|---|
 | `python pks.py init` | 交互式初始化：Git URL 验证 → Clone → Project PKS Instance（B0）→ 最小 Profile（B1）→ 校验 |
-| `python pks.py repo ...` | Repository 生命周期管理：list / inspect / remove / move / restore / reconcile |
+| `python /path/to/Project-Knowledge-System/pks.py repo ...` | Repository 生命周期管理：list / inspect / remove / move / restore / reconcile |
 | `python pks.py doctor` | 检查 Python 3.11+、Git、PyYAML / jsonschema 与产品必要文件（只读，不安装） |
 
 `pks.py init` 是编排层：内部复用 `scripts/b0_install.py`、`scripts/b1_profile.py`、`scripts/validate_instance.py`、`scripts/pks_check.py`，不复制其核心业务逻辑。底层脚本继续保留给维护者（见 [`../scripts/README.md`](../scripts/README.md)）。
@@ -90,8 +97,10 @@
 
 ### 4.1 单后端
 
+以下交互命令应在目标 Workspace 空目录中运行；如果产品仓库位于其他位置，请使用其绝对路径调用 `pks.py`。
+
 ```bash
-python pks.py init
+python /path/to/Project-Knowledge-System/pks.py init
 # 向导：项目名称回车 → 工作区路径回车（默认当前终端目录）→
 #       PKS 实例目录回车（默认 <工作区>/project-pks）→
 #       后端填 git@github.com:company/api.git → 前端回车 → 确认
@@ -118,7 +127,7 @@ python pks.py init
 ### 4.3 单仓库 / Monorepo
 
 ```bash
-python pks.py init --workspace "D:\Projects\my-tool" \
+python /path/to/Project-Knowledge-System/pks.py init --workspace "D:\Projects\my-tool" \
   --app "https://github.com/company/my-tool.git" --yes
 # 结果：workspace/{project-pks/, app/}
 ```
@@ -137,7 +146,7 @@ python pks.py init `
 ### 4.5 只看计划（不执行）
 
 ```bash
-python pks.py init --workspace "D:\Projects\demo" --backend "git@host:org/api.git" --dry-run
+python /path/to/Project-Knowledge-System/pks.py init --workspace "D:\Projects\demo" --backend "git@host:org/api.git" --dry-run
 ```
 
 ### 4.6 失败恢复
@@ -191,37 +200,37 @@ python pks.py doctor
 
 ```powershell
 # List：只读展示 Active / Pending Revalidation / Retired、ID、当前或最后已知路径
-python pks.py repo list --workspace C:\work\platform
+python /path/to/Project-Knowledge-System/pks.py repo list --workspace C:\work\platform
 
 # Inspect：只读查看路径、Git Root / Branch / 工作区、Profile 事实、历史引用、待处理 Task
-python pks.py repo inspect --workspace C:\work\platform --id backend
+python /path/to/Project-Knowledge-System/pks.py repo inspect --workspace C:\work\platform --id backend
 
 # Remove：解除关联（Retired）；不删除源码目录、Git 数据、历史记录或实例
-python pks.py repo remove --workspace C:\work\platform --id backend `
+python /path/to/Project-Knowledge-System/pks.py repo remove --workspace C:\work\platform --id backend `
   --reason "该服务已从当前项目拆分" --confirm-id backend --yes
 
 # 先看影响分析（不写入）
-python pks.py repo remove --workspace C:\work\platform --id backend --dry-run
+python /path/to/Project-Knowledge-System/pks.py repo remove --workspace C:\work\platform --id backend --dry-run
 
 # 最后一个 Active Repository 需显式允许空项目
-python pks.py repo remove --workspace C:\work\platform --id backend `
+python /path/to/Project-Knowledge-System/pks.py repo remove --workspace C:\work\platform --id backend `
   --reason "项目结束" --confirm-id backend --yes --allow-empty-project
 
 # Move / Rebind：用户/外部工具已完成目录移动后，更新路径映射并重新核验
-python pks.py repo move --workspace C:\work\platform --id backend `
+python /path/to/Project-Knowledge-System/pks.py repo move --workspace C:\work\platform --id backend `
   --path services/backend --base workspace --confirm-id backend --yes
 
 # 旧路径不可访问或无法比对 Remote 时，必须显式确认仍是同一 Repository
-python pks.py repo move --workspace C:\work\platform --id backend `
+python /path/to/Project-Knowledge-System/pks.py repo move --workspace C:\work\platform --id backend `
   --path services/backend --base workspace --confirm-id backend `
   --confirm-same-repo --yes
 
 # Restore：使用原 Repository ID 重新加入，先 pending_revalidation，B1 核验通过后 Active
-python pks.py repo restore --workspace C:\work\platform --id backend `
+python /path/to/Project-Knowledge-System/pks.py repo restore --workspace C:\work\platform --id backend `
   --path backend --base workspace --confirm-id backend --yes
 
 # Reconcile：只读检查 Config/Profile 生命周期、路径、Git Root、重复注册与历史引用
-python pks.py repo reconcile --workspace C:\work\platform
+python /path/to/Project-Knowledge-System/pks.py repo reconcile --workspace C:\work\platform
 ```
 
 ### 9.2 规则摘要
