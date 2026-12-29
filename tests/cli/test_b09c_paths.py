@@ -456,6 +456,11 @@ class ProductRuntimeLocatorTest(B09cBase):
             yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
             encoding="utf-8",
         )
+        sh("git", "-C", instance, "init", "-b", "main", check=True)
+        sh("git", "-C", instance, "add", "-A", check=True)
+        sh("git", "-C", instance, "-c", "user.name=pks-test",
+           "-c", "user.email=pks-test@example.com", "commit", "-m", "fixture",
+           check=True)
         return workspace, instance
 
     def test_runtime_bind_adds_product_root_and_preserves_workspace(self):
@@ -497,6 +502,31 @@ class ProductRuntimeLocatorTest(B09cBase):
                          result.stdout + result.stderr)
         self.assertFalse((instance / ".pks" / "local-paths.yaml").exists())
 
+
+    def test_runtime_bind_refuses_instance_without_own_git_root(self):
+        _workspace, instance = self.make_legacy_instance("runtime-no-own-git")
+        shutil.rmtree(instance / ".git")
+        result = self.run_cli("runtime", "bind", "--instance", instance, "--yes")
+        self.assertEqual(result.returncode, pks.EXIT_BLOCKED,
+                         result.stdout + result.stderr)
+        self.assertFalse((instance / ".pks" / "local-paths.yaml").exists())
+
+    def test_runtime_bind_refuses_tracked_local_paths_file(self):
+        _workspace, instance = self.make_legacy_instance("runtime-tracked")
+        local_paths = instance / ".pks" / "local-paths.yaml"
+        local_paths.write_text(
+            String.raw`schema_version: 1\nworkspace_root: ".."\ncreated_at: "2026-12-29"\n`,
+            encoding="utf-8",
+        )
+        sh("git", "-C", instance, "add", "-f", ".pks/local-paths.yaml", check=True)
+        sh("git", "-C", instance, "-c", "user.name=pks-test",
+           "-c", "user.email=pks-test@example.com", "commit", "-m", "track local paths",
+           check=True)
+        original = local_paths.read_text(encoding="utf-8")
+        result = self.run_cli("runtime", "bind", "--instance", instance, "--yes")
+        self.assertEqual(result.returncode, pks.EXIT_BLOCKED,
+                         result.stdout + result.stderr)
+        self.assertEqual(local_paths.read_text(encoding="utf-8"), original)
 
     def test_product_root_schema_rejects_relative_paths(self):
         import json
