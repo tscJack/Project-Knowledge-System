@@ -2358,6 +2358,7 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
     # 2) Workspace：默认路径也必须通过与显式输入相同的安全检查。
     ws_default = (local_init_workspace_default() if args.local_mode
                   else Path(wizard_default_paths(args)[0]))
+    workspace_was_default = False
     if args.workspace:
         chosen_ws = Path(os.path.expandvars(str(args.workspace))).expanduser().absolute()
     else:
@@ -2370,6 +2371,7 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
                            default=str(ws_default), mark="有默认值",
                            stream=sys.stdout))
         ws_raw = ask_input(ws_prompt).strip()
+        workspace_was_default = not bool(ws_raw)
         chosen_ws = (Path(os.path.expandvars(ws_raw)).expanduser().absolute()
                      if ws_raw else ws_default.absolute())
 
@@ -2388,8 +2390,10 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
         ws_raw = ask_input("请输入其他 Workspace 路径 [回车取消]：").strip()
         if not ws_raw:
             raise SystemExitWithCode(EXIT_USAGE, "[取消] Workspace 路径未通过安全检查。")
+        workspace_was_default = False
         chosen_ws = Path(os.path.expandvars(ws_raw)).expanduser().absolute()
     args.workspace = str(chosen_ws)
+    args._workspace_was_default = workspace_was_default
 
     # 3) PKS Instance：默认路径同样必须通过完整的只读安全检查。
     _, inst_default = wizard_default_paths(args)
@@ -2683,7 +2687,9 @@ def build_init_plan(args, interactive: bool) -> tuple[InitPlan, str]:
         raise SystemExitWithCode(
             EXIT_USAGE, "[参数错误] 至少提供一个仓库（--backend/--frontend/--app/--repo）。")
 
-    explicit_ws = args.workspace
+    workspace_value = getattr(args, "workspace", None)
+    workspace_was_default = bool(getattr(args, "_workspace_was_default", False))
+    explicit_ws = None if workspace_was_default else workspace_value
     explicit_id = getattr(args, "project_id", None)
     explicit_name = getattr(args, "project_name", None)
 
@@ -2710,8 +2716,11 @@ def build_init_plan(args, interactive: bool) -> tuple[InitPlan, str]:
     if explicit_ws:
         ws = Path(os.path.expandvars(str(explicit_ws))).expanduser()
         ws_abs = str(Path(os.path.abspath(str(ws))))
+    elif workspace_value:
+        # 用户接受了安全默认目录：实际路径用于执行，但不改变 Project ID 的仓库名推导规则。
+        ws_abs = str(Path(os.path.expandvars(str(workspace_value))).expanduser().absolute())
     else:
-        # 新规则：默认 Workspace = 本次初始化启动时的当前终端目录（非 Home/Projects）
+        # 非向导调用的默认 Workspace = 本次初始化启动时的当前终端目录。
         ws_abs = str(init_cwd().absolute())
 
     project_name = explicit_name or seed_source
