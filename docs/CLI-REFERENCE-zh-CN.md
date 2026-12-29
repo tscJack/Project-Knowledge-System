@@ -66,6 +66,24 @@
 
 附加规则：`.git` 后缀可选；任意层级 Group / 反向代理子路径均可；合法 URL 编码路径原样保留（不改写、不转大小写）；不限制 Git 服务品牌；`git://` 明文协议默认不支持并给出明确原因；`file://` 与本地路径不是 Git URL（本地已有仓库请使用统一入口 `pks.py init --local-repo ID=PATH`）。
 
+### 2.2 访问错误分类（三层验证的第二层）
+
+语法校验通过后，用 `git ls-remote --heads <url>`（参数数组、shell=False、180 秒超时）验证真实可达性，失败时按 git 输出分类并以中文说明原因，不与"URL 无效"混为一谈：
+
+| 错误类别 | 典型原因 / 建议 |
+|---|---|
+| `dns_failure` | 无法解析主机名：检查内网 DNS / VPN / 代理 |
+| `timeout` | 连接超时：检查网络可达性、防火墙 |
+| `connection_refused` | 端口未开放或服务未监听 |
+| `tls_error` | TLS 证书校验失败：导入企业 CA（不关闭 sslVerify） |
+| `auth_failure` | 认证失败：检查凭据管理器 / SSH Key / Token 权限 |
+| `ssh_host_key` | 首次连接请在终端确认 known_hosts |
+| `ssh_connect` | SSH 连接中断：检查 SSH 服务与端口 |
+| `repo_not_found` | 仓库不存在或无权限（部分服务对无权限仓库同样返回不存在） |
+| 空仓库 | rc=0 且无分支输出：合法情况，单独提示后正常接入 |
+
+
+
 ### 2.3 `init --local-repo`：已有本地项目接入
 
 ```powershell
@@ -104,22 +122,6 @@ python /path/to/Project-Knowledge-System/pks.py init `
 - 默认 Instance 目标必须不存在；Workspace 已有 `.pks-workspace.yaml`、初始化状态或目标 Instance 时阻断，不自动接管。
 - 已存在的 `AGENTS.md` / `CLAUDE.md` 保留原样。没有 PKS 定位引用时，需人工合并后 Agent 才能从 Workspace 根自动发现实例。
 
-
-### 2.2 访问错误分类（三层验证的第二层）
-
-语法校验通过后，用 `git ls-remote --heads <url>`（参数数组、shell=False、180 秒超时）验证真实可达性，失败时按 git 输出分类并以中文说明原因，不与"URL 无效"混为一谈：
-
-| 错误类别 | 典型原因 / 建议 |
-|---|---|
-| `dns_failure` | 无法解析主机名：检查内网 DNS / VPN / 代理 |
-| `timeout` | 连接超时：检查网络可达性、防火墙 |
-| `connection_refused` | 端口未开放或服务未监听 |
-| `tls_error` | TLS 证书校验失败：导入企业 CA（不关闭 sslVerify） |
-| `auth_failure` | 认证失败：检查凭据管理器 / SSH Key / Token 权限 |
-| `ssh_host_key` | 首次连接请在终端确认 known_hosts |
-| `ssh_connect` | SSH 连接中断：检查 SSH 服务与端口 |
-| `repo_not_found` | 仓库不存在或无权限（部分服务对无权限仓库同样返回不存在） |
-| 空仓库 | rc=0 且无分支输出：合法情况，单独提示后正常接入 |
 
 ## 3. 退出码
 
