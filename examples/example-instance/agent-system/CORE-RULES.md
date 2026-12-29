@@ -2,7 +2,7 @@
 
 > 本文件是 Project PKS Instance 的通用执行边界，属于固定启动集。正文简体中文；机器字段、状态枚举、ID、路径和命令保持英文。语言规则见 `LANGUAGE-POLICY.md`；任务路由见 `retrieval/TASK-ROUTING.md`；上下文加载见 `CONTEXT-POLICY.md`。
 >
-> 权威顺序：运行时规则以本文件与各工作流执行入口、JSON Schema、模板、Checker 和工具为准——Schema / 模板 / Checker 负责机器结构与自动化契约校验，语义规则以规则文件为权威，二者互补、不互替。本文件只声明边界，不复制各工作流的详细规则。
+> 权威顺序：产品 `PRODUCT-DECISIONS.md` > 跨领域实施基线 > 六份功能设计 > 对应 JSON Schema / 模板 / 验收用例。本文件只声明边界，不复制各工作流的详细规则。
 
 ## 1. 单一事实来源
 
@@ -25,7 +25,7 @@
 规则：
 
 1. 一个事实只有一个权威文件；其他文件通过 ID 和路径引用，不复制第二份权威正文。
-2. 正式工作记录只写入 `work/`；不在 `docs/` 下另建平行记录目录。正式工作记录（BUG / Feature / ADR / Knowledge 等）是所属工作流的必要产出，不属于"普通文档"；文档创建限制只约束额外说明性或重复性文件，不得用于跳过正式记录。
+2. 正式工作记录只写入 `work/`；不在 `docs/` 下另建平行记录目录。
 3. ID 统一由 `project.id` 派生 PROJECT-CODE（去连字符、大写、首字符非 `A`–`Z` 加 `P`、不截断），形状 `^<TYPE>-[A-Z][A-Z0-9]*-[0-9]{3,}$`；序号只增不复用，创建采用独占创建。
 4. `task_id` 在所属 Feature 的 `TASKS.md` Frontmatter 内唯一；跨 Feature 引用使用 `(feature_id, task_id)`。
 
@@ -74,27 +74,3 @@
 1. 不擅自增加状态、Task Type、角色、知识域或 ID 前缀；发现设计缺口先报告，不自行绕过。
 2. 同一功能只保留一个权威 Schema / 模板 / 规则入口。
 3. 需要偏离设计时先提交偏差请求并暂停受影响实现，不得先写代码再解释。
-
-## 7. 收尾 Profile Impact Check
-
-Feature / BUG 收尾（Knowledge Closeout 之后）执行一次轻量检查：本次任务是否改变了 `project/PROFILE.yaml` 记录的项目级事实。这是收尾判断步骤，不是独立工作流：不重新执行 B1，不重建 Profile，不新增脚本、Schema 或状态。
-
-三种结果与处理：
-
-1. **No Impact**（普通任务最常见）：不修改 PROFILE.yaml，不更新 `meta.updated_at`，不创建额外 Profile 记录，正常完成收尾。
-2. **Impact Detected**：只更新受影响字段——保留其余字段；更新对应 Evidence（kind/path/observed_at 按 `schemas/project-profile.schema.json`）；Status 按证据设置（仅用户明确确认用 `user_confirmed`，真实配置/源码观察用 `observed`，证据不足保持 `unknown`，不把推断写成已确认）；关闭已解决的对应 Unknown（不新增临时疑问）；更新 `meta.updated_at`；用现有 Schema / Checker 验证。禁止整文件重建。
-3. **Uncertain**：保留原值与原有状态，不静默覆盖 `user_confirmed` 内容；必要时按 Schema 更新相应 Unknown 并向用户报告待确认项，不为消除 Unknown 数量而推测补全。
-
-应更新的项目级事实（仅限长期事实）：仓库增减、仓库长期职责变化、`project.shape` 演进、主要语言/框架引入或移除、Build/Test/Lint 命令长期变化、新的项目级能力、全局约束变化、用户确认的用途/生命周期、原有事实被证实错误。分支只在长期跟踪分支语义实际变化且有证据时更新，临时 Feature/修复分支不更新。
-
-不更新（按既有机制记入 Feature / BUG / Knowledge 即可）：普通页面、组件、CRUD 接口、局部字段或样式修改、临时脚本、一次性技术实现。功能新增不等于 Capability 变化：只有形成项目级、长期有效且已有证据的通用能力才更新 `capabilities`。
-
-边界：本检查只判断项目级事实变化；不为记录 Profile 修改创建 Candidate、Feature 或 BUG；Profile 不是开发日志，也不替代 Canonical Knowledge。Quick Change 不强制走完整流程，但实际改变项目级命令、全局框架配置等事实时仍应更新受影响字段。
-
-## 8. Repository 生命周期边界
-
-1. `repository_id` 是稳定身份，`path` 是可变位置：Move / Restore 不改变 Repository ID，Retired Repository ID 不得被其他 Repository 复用。
-2. Retired Repository 仅供历史追溯：历史 BUG / Feature / Task / Knowledge 引用继续有效；不得把 Retired Repository 作为新开发任务的目标仓库，也不因历史记录引用 Retired Repository 而否定历史记录有效性。
-3. Pending Revalidation Repository 尚未完成 B1 核验，不得用于正常代码修改、构建和部署；仅可被解析与核验。
-4. 使用 Profile 中的 Components、Technology、Commands 和 Capability 时，必须检查其 Repository Scope 与失效标记：仅属于 Retired / Pending Repository 或最近 B1 核验未再观察到的条目不得推荐为当前可用；多仓库共享事实保留其仍然有效的 Active Scope。
-5. Remove 只解除 Repository 与当前 Project PKS Instance 的关联，不删除源码目录、Git 数据、历史记录或实例；路径暂时不可解析不等于用户移除。
