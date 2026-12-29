@@ -691,6 +691,12 @@ def _apply(plan: dict) -> str:
             "product_revision": plan["revision"],
             "files": backup_index,
         }
+        # 任何 Instance 写入前先逐项验证备份副本。
+        for entry in backup_index:
+            backup_file = backup_root / entry["backup_path"]
+            if not backup_file.is_file() or _sha256(backup_file.read_bytes()) != entry["sha256"]:
+                raise OSError(f"升级前备份完整性校验失败：{entry['instance_path']}")
+        metadata["backup_integrity"] = "passed"
         (backup_root / "BACKUP-MANIFEST.json").write_text(
             json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
@@ -708,9 +714,26 @@ def _apply(plan: dict) -> str:
             config = _read_yaml(instance / CONFIG_REL, str(CONFIG_REL))
             if (config.get("pks") or {}).get("product_version") != plan["target_version"]:
                 raise OSError("升级后 config.yaml product_version 复核失败")
+            _validate_config_schema(config, plan["product_root"])
             lock = _read_yaml(instance / LOCK_REL, str(LOCK_REL))
+            _validate_lock_schema(lock)
             if lock.get("product_revision") != plan["revision"]:
-                raise OSError("升级后 managed-files.lock.yaml 复核失败")
+                raise OSError("升级后 managed-files.lock.yaml product_revision 复核失败")
+            if lock.get("product_version") != plan["target_version"]:
+                raise OSError("升级后 managed-files.lock.yaml product_version 复核失败")
+            lock_files = lock.get("managed_files") or {}
+            for item in plan["actions"]:
+                target = instance / item["destination"]
+                if not target.is_file():
+                    raise OSError(f"升级后受管文件缺失：{item['destination']}")
+                actual_hash = _sha256(target.read_bytes())
+                recorded = lock_files.get(item["destination"]) or {}
+                if recorded.get("sha256") != actual_hash:
+                    raise OSError(f"升级后受管文件锁哈希不匹配：{item['destination']}")
+                if item["action"] in ("update", "add", "accept") and actual_hash != item["sha256"]:
+                    raise OSError(f"升级后产品模板哈希不匹配：{item['destination']}")
+                if item["action"] == "preserve" and recorded.get("state") != "preserved_local":
+                    raise OSError(f"本地保留状态丢失：{item['destination']}")
         except Exception:
             for target, original, original_mode in reversed(snapshots):
                 if original is None:
@@ -720,6 +743,41 @@ def _apply(plan: dict) -> str:
             raise
     except Exception:
         # Keep the backup directory for diagnosis/recovery even if the write rolled back.
+        raise
+        report_lines = [
+            "# PKS Instance Upgrade 执行报告", "",
+            f"- 执行时间（UTC）：{metadata['created_at']}",
+            f"- Instance：{instance}",
+            f"- 产品版本：{plan['installed_version']} -> {plan['target_version']}",
+            f"- Product Revision：{plan['revision']}",
+            f"- 备份完整性：{metadata['backup_integrity']}",
+            "- 升级后完整性：通过（受管文件哈希、Lock Schema、Lock 哈希、Config Schema 与产品版本均已复核）",
+            "", "## 文件处理结果", "",
+            "| Instance 相对路径 | 处理结果 | 原因 | 最终 SHA-256 |",
+            "|---|---|---|---|",
+        ]
+        for item in plan["actions"]:
+            target = instance / item["destination"]
+            final_hash = _sha256(target.read_bytes()) if target.is_file() else "MISSING"
+            reason = item["reason"].replace("|", "\\\\|")
+            report_lines.append(
+                f"| {item['destination']} | {item['action']} | {reason} | {final_hash} |"
+            )
+        report_lines.extend(["", "## 未自动删除的旧受管文件", ""])
+        report_lines.extend(f"- {path}" for path in plan["retired"])
+        if not plan["retired"]:
+            report_lines.append("- 无")
+        report_lines.extend([
+            "", "## 备份证据", "",
+            "- BACKUP-MANIFEST.json 记录备份文件路径与 SHA-256；备份副本在 Instance 写入前已逐项校验。",
+            "- 本报告与备份清单位于同一备份目录。请保留整个目录，直到升级验收完成。",
+            "", "## 保护边界", "",
+            "- 未删除旧受管文件；未覆盖项目自有数据。",
+            "- 本报告仅覆盖本次升级器实际处理的受管文件、配置版本字段和本机运行时定位。",
+            "",
+        ])
+        (backup_root / "UPGRADE-REPORT.md").write_text("\n".join(report_lines), encoding="utf-8")
+    except Exception:
         raise
     return str(backup_root)
 
@@ -753,6 +811,7 @@ def run_instance_upgrade(instance_root: Path, product_root: Path, *,
         print("")
         print("[完成] Instance Upgrade 已完成。")
         print(f"[备份] 升级前文件备份：{backup}")
+        print("[报告] Instance Upgrade 执行报告：" + str(Path(backup) / "UPGRADE-REPORT.md"))
         if review:
             print("[保留] 有本地修改或缺少基线的文件未覆盖；已记录为 preserved_local。")
         print("[说明] 未删除文件；未修改项目画像、仓库配置、工作记录、知识和 Skill。")
