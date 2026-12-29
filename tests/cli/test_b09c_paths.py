@@ -515,7 +515,10 @@ class ProductRuntimeLocatorTest(B09cBase):
         _workspace, instance = self.make_legacy_instance("runtime-tracked")
         local_paths = instance / ".pks" / "local-paths.yaml"
         local_paths.write_text(
-            String.raw`schema_version: 1\nworkspace_root: ".."\ncreated_at: "2026-12-29"\n`,
+            """schema_version: 1
+workspace_root: ..
+created_at: 2026-12-29
+""",
             encoding="utf-8",
         )
         sh("git", "-C", instance, "add", "-f", ".pks/local-paths.yaml", check=True)
