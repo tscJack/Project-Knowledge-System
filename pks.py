@@ -2881,6 +2881,11 @@ def cmd_init(args) -> int:
     deps = dep_status()
     deps_missing = [name for name, module in RUNTIME_DEPS if not deps[name]]
 
+    if getattr(args, "local_repo", None) and (args.resume or getattr(args, "reconfigure", False)):
+        _status("failed", "参数组合无效",
+                "--local-repo 仅用于首次接入；恢复请使用 --resume，已初始化项目请使用现有仓库生命周期命令。")
+        return EXIT_USAGE
+
     # ---- resume 分支 ----
     if args.resume:
         plan, state, entry = prepare_resume_plan(args, interactive)
@@ -2902,7 +2907,8 @@ def cmd_init(args) -> int:
 
     # ---- 已初始化项目模式：发现 .pks-workspace.yaml → 不再询问 / Clone / B0 / B1 ----
     if getattr(args, "workspace", None) and not getattr(args, "reconfigure", False) \
-            and not (args.backend or args.frontend or args.app or args.repo):
+            and not (args.backend or args.frontend or args.app or args.repo
+                     or getattr(args, "local_repo", None)):
         ws = Path(args.workspace).expanduser()
         pointer = load_pointer(ws)
         if pointer is not None:
@@ -2921,8 +2927,9 @@ def cmd_init(args) -> int:
         problems = []
         if not args.workspace:
             problems.append("缺少 --workspace")
-        if not (args.backend or args.frontend or args.app or args.repo):
-            problems.append("缺少至少一个仓库 URL（--backend/--frontend/--app/--repo）")
+        if not (args.backend or args.frontend or args.app or args.repo
+                or getattr(args, "local_repo", None)):
+            problems.append("缺少仓库来源（远端 URL 或 --local-repo ID=PATH）")
         if not args.yes:
             problems.append("非交互模式必须显式提供 --yes（不隐式授权）")
         if problems:
@@ -2932,8 +2939,20 @@ def cmd_init(args) -> int:
         if args.dry_run and args.yes:
             pass  # dry-run 不执行任何写操作，--yes 无副作用
 
-    # ---- 构建 InitPlan（交互模式在此收集输入）----
-    plan, entry = build_init_plan(args, interactive)
+    # ---- 统一向导收集输入；本地仓库模式与远端 Clone 模式共用 init 入口 ----
+    if interactive:
+        wizard_collect(args)
+
+    local_repos = list(getattr(args, "local_repo", None) or [])
+    remote_repos = bool(args.backend or args.frontend or args.app or args.repo)
+    if local_repos or getattr(args, "local_mode", False):
+        if remote_repos:
+            _status("failed", "仓库来源冲突",
+                    "一次 init 只能选择远端 Clone 或已有本地仓库；请移除其中一组参数。")
+            return EXIT_USAGE
+        return _run_local_repository_init(args, interactive, deps_missing)
+
+    plan, entry = build_init_plan(args, interactive=False)
     entry_status = decide_agent_entry(Path(plan.workspace))[1]
 
     # ---- Phase 1：本地预检（无网络、无写入）----
@@ -3003,8 +3022,11 @@ def _resolve_attach_plan(args) -> tuple[InitPlan, list[tuple[str, Path, dict]]]:
     if not getattr(args, "workspace", None):
         raise SystemExitWithCode(EXIT_USAGE, "[参数错误] attach 必须提供 --workspace。")
     workspace = Path(os.path.expandvars(str(args.workspace))).expanduser().resolve()
-    if not workspace.is_dir():
-        raise SystemExitWithCode(EXIT_BLOCKED, f"[阻断] 已有项目 Workspace 不存在：{workspace}")
+    if workspace.exists() and not workspace.is_dir():
+        raise SystemExitWithCode(EXIT_BLOCKED, f"[阻断] Workspace 路径已存在但不是目录：{workspace}")
+    if not workspace.parent.exists():
+        raise SystemExitWithCode(
+            EXIT_BLOCKED, f"[阻断] Workspace 的父目录不存在：{workspace.parent}；请先确认目标路径。")
     if workspace == Path(workspace.anchor) or workspace == Path.home().resolve():
         raise SystemExitWithCode(EXIT_BLOCKED, "[阻断] Workspace 不能是磁盘根目录或用户主目录本身。")
     product_root = PRODUCT_ROOT.resolve()
@@ -3137,8 +3159,8 @@ def _resolve_attach_plan(args) -> tuple[InitPlan, list[tuple[str, Path, dict]]]:
     return plan, snapshots
 
 
-def cmd_attach(args) -> int:
-    """在已有 Workspace 中原地关联本地 Git 仓库；不 Clone、不移动、不改业务仓库。"""
+def _run_local_repository_init(args, interactive: bool, deps_missing: list[str]) -> int:
+    """统一 init 内部的本地仓库模式；不是独立用户命令。"""
     missing = check_product_files()
     if missing:
         _status("blocked", "产品仓库缺少必要文件：" + ", ".join(missing))
@@ -3173,9 +3195,22 @@ def cmd_attach(args) -> int:
     if getattr(args, "dry_run", False):
         _status("info", "dry-run", "仅完成本地路径与 Git 身份检查；未写入任何文件")
         return EXIT_OK
-    if not getattr(args, "yes", False):
-        _status("warning", "尚未执行", "执行前请检查上方计划；确认后添加 --yes")
+    if interactive and not getattr(args, "yes", False) \
+            and os.environ.get(CONFIRMED_MARK) != "1":
+        if not ask_confirm("确认开始初始化？[y/N]："):
+            out("已取消；本次未执行任何写入。")
+            return EXIT_USAGE
+    elif not interactive and not getattr(args, "yes", False):
+        _status("warning", "非交互模式必须显式提供 --yes；本次未写入。")
         return EXIT_USAGE
+
+    if deps_missing:
+        if os.environ.get(VENV_RELAUNCH_MARK) == "1":
+            _status("blocked", ".venv 环境仍缺少依赖：" + ", ".join(deps_missing))
+            return EXIT_BLOCKED
+        # 本地模式确认已覆盖依赖安装与实例创建；依赖安装后使用相同 init 参数继续。
+        return install_deps_and_relaunch(
+            args, plan, entry, "will_create")
 
     ensure_runtime_imports()
     before = {rid: facts for rid, _path, facts in snapshots}
@@ -4444,6 +4479,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="单仓库 / Monorepo 目标代码分支（默认：远端默认分支）")
     p_init.add_argument("--repo", metavar="ID=URL", action="append", default=[],
                         help="附加仓库（可多次，如 --repo docs=https://host/org/docs.git）")
+    p_init.add_argument("--local-repo", metavar="ID=PATH", action="append", default=[],
+                        help="已有本地 Git 仓库（可多次，如 --local-repo backend=D:\\Projects\\App\\backend）；"
+                             "与远端 URL 参数互斥，不 Clone、不移动源码")
     p_init.add_argument("--repo-branch", metavar="ID=BRANCH", action="append", default=[],
                         help="附加仓库目标代码分支（可多次，如 --repo-branch docs=develop）")
     p_init.add_argument("--verbose", action="store_true",
@@ -4463,32 +4501,6 @@ def build_parser() -> argparse.ArgumentParser:
                         help="对已初始化 Workspace 修改配置：展示差异计划并重新确认"
                              "（首版仅自动应用新增仓库；路径移动仅展示人工计划）")
     p_init.set_defaults(func=cmd_init)
-
-    p_attach = sub.add_parser(
-        "attach",
-        help="接入已有本地项目：原地关联 Git 仓库，不 Clone、不移动源码",
-        description="在已存在且位于源码 Git Root 之外的 Workspace 中创建独立 Project PKS Instance，"
-                    "原地关联一个或多个本地 Git 仓库，并复用 B0 / B1 与实例检查。",
-    )
-    p_attach.add_argument("--workspace", required=True, metavar="PATH",
-                          help="已有项目 Workspace；必须位于所有源码 Git Root 之外")
-    p_attach.add_argument("--repo", action="append", default=[], metavar="ID=PATH",
-                          help="本地 Git 仓库（可重复）；相对 PATH 以 Workspace 为基准，例如 backend=backend")
-    p_attach.add_argument("--instance-path", metavar="PATH",
-                          help="PKS Instance 目录；相对路径以 Workspace 为基准，默认 <Workspace>/project-pks")
-    p_attach.add_argument("--project-name", help="项目展示名称（默认使用 Workspace 目录名）")
-    p_attach.add_argument("--project-id", metavar="SLUG",
-                          help="稳定 Project ID（默认根据项目名称自动生成）")
-    p_attach.add_argument("--entry", default="AGENTS.md",
-                          choices=["AGENTS.md", "CLAUDE.md", "pks-root", "none"],
-                          help="Agent 入口策略；已有入口文件只检查、不覆盖（默认 AGENTS.md）")
-    p_attach.add_argument("--dry-run", action="store_true",
-                          help="只读检查 Workspace、本地 Git Root 和路径计划，不写入任何文件")
-    p_attach.add_argument("--yes", action="store_true",
-                          help="明确授权执行 B0 / B1 与实例创建；非 dry-run 必须提供")
-    p_attach.add_argument("--verbose", action="store_true",
-                          help="显示 B0 / B1 子脚本的详细技术输出")
-    p_attach.set_defaults(func=cmd_attach)
 
     p_doc = sub.add_parser(
         "doctor", help="检查 Python / Git / PyYAML / jsonschema 与产品必要文件（只读，不安装）",
