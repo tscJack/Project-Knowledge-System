@@ -37,7 +37,7 @@
 | `--project-name NAME` | 项目展示名称；缺省从 Workspace / 仓库名推导 |
 | `--project-id SLUG` | 稳定项目 ID；缺省自动推导，纯中文名等无 ASCII slug 时使用 `project-<稳定哈希>` 后备并提示 |
 | `--dry-run` | 只做本地输入与路径计划检查；不访问网络、不创建 `.venv`、不安装依赖、不写入任何文件 |
-| `--non-interactive` | 非交互模式；必须同时提供 `--workspace`、至少一个仓库 URL 和 `--non-interactive --yes` |
+| `--non-interactive` | 非交互模式；必须提供 `--workspace`、至少一个远端仓库 URL 或 `--local-repo`，并同时提供 `--yes` |
 | `--yes` | 显式授权计划执行（非交互模式必需；交互模式用于跳过确认提问） |
 | `--resume` | 从 `<workspace>/.pks-init/state.json` 恢复未完成的初始化 |
 | `--reconfigure` | 对已初始化 Workspace 修改配置：展示差异计划并重新确认（首版仅自动应用新增仓库） |
@@ -45,12 +45,12 @@
 
 规则：
 
-- 至少提供一个仓库（`--backend` / `--frontend` / `--app` / `--repo`）；
+- 必须选择一种仓库来源：至少一个远端仓库（`--backend` / `--frontend` / `--app` / `--repo`），或一个/多个已有本地仓库（`--local-repo ID=PATH`）；两种来源不能混用。
 - Workspace 与 PKS Instance 是两个独立路径：Workspace 默认为启动 `init` 命令时的当前终端工作目录（不是 PKS 脚本所在目录、用户 Home 目录，也不按 Project ID / 项目名拼接）；PKS Instance 默认为 `<Workspace>/project-pks`，修改 Workspace 后默认 Instance 路径随之重新计算；不允许二者相等、Instance 为 Workspace 祖先、Instance 落入任何源码 Git Root；
 - 已初始化项目（存在 `.pks-workspace.yaml`）再次 `init --workspace` → `already_initialized`（只读展示，不重复 Clone / B0 / B1）；
 - 仓库 ID 不得重复；相同 Git URL 不得无提示重复注册；
 - 默认完整历史 Clone，跟随远端默认分支；空仓库合法（无分支亦可完成接入）；
-- 每个仓库（`backend` / `frontend` / `app` / 附加仓库）可独立指定代码分支：交互向导在填写 URL 后询问（留空 = 远端默认分支），非交互使用对应 `--*-branch` / `--repo-branch`；分支名先经 `git check-ref-format --branch` 校验，执行前经 `git ls-remote --heads` 确认远端存在；Clone 使用 `--branch <branch>`（不启用 `--single-branch`），并校验实际检出分支与指定一致后才放置；分支不存在时明确失败，不自动回退默认分支；B1 在 Profile 中记录实际检出分支；
+- 远端仓库（`backend` / `frontend` / `app` / 附加仓库）可独立指定目标分支：交互向导在填写 URL 后询问（留空 = 远端默认分支），非交互使用对应 `--*-branch` / `--repo-branch`；本地仓库保持现有检出分支，不切换分支；分支名先经 `git check-ref-format --branch` 校验，执行前经 `git ls-remote --heads` 确认远端存在；Clone 使用 `--branch <branch>`（不启用 `--single-branch`），并校验实际检出分支与指定一致后才放置；分支不存在时明确失败，不自动回退默认分支；B1 在 Profile 中记录实际检出分支；
 - 初始化输出为简体中文（统一 Banner / 计划 / 进度 / 结果 / 失败摘要），状态同时使用中文文字与 `[完成]` 等标签；颜色仅在交互终端启用并遵循 `NO_COLOR`；终端不支持 Unicode 时降级为 ASCII 框线（亦可用 `PKS_ASCII=1` 强制）；
 - 普通流程不询问模型、Harness、Role、用途、生命周期或技术栈；
 - 非交互模式缺少任一要素时返回参数错误（退出码 2）。
@@ -88,16 +88,16 @@
 
 ```powershell
 python /path/to/Project-Knowledge-System/pks.py init `
-  --workspace "D:\Projects\MyApp" `
-  --local-repo backend=backend `
-  --local-repo frontend=frontend `
+  --workspace "D:\PKSData\MyApp-Workspace" `
+  --local-repo backend="D:\Projects\MyApp\backend" `
+  --local-repo frontend="D:\Projects\MyApp\frontend" `
   --dry-run
 
 # 计划检查无误后执行
 python /path/to/Project-Knowledge-System/pks.py init `
-  --workspace "D:\Projects\MyApp" `
-  --local-repo backend=backend `
-  --local-repo frontend=frontend `
+  --workspace "D:\PKSData\MyApp-Workspace" `
+  --local-repo backend="D:\Projects\MyApp\backend" `
+  --local-repo frontend="D:\Projects\MyApp\frontend" `
   --non-interactive --yes
 ```
 
