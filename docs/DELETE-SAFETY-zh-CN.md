@@ -25,10 +25,10 @@
 - 操作系统根目录、任意磁盘根目录、Windows SystemRoot / Program Files / ProgramData 等系统目录。
 - 用户主目录本身及其上级目录。
 - PKS Product Repository、Project PKS Instance、Workspace Root 和 Source Repository 根目录。
-- `.git/`、`.pks/`、`.pks-workspace.yaml`、`.pks-init/`、`.gitignore`。
+- `.git/`、`.pks/`、`.pks-workspace.yaml`、`.pks-init/`、`.gitignore`、`.ssh/`、`.aws/`、`.azure/`、`.kube/`、`.gnupg/`、`.docker/`。
 - `AGENTS.md`、`CLAUDE.md`、`.env` / `.env.*`、SSH 私钥、证书私钥、KeyStore、凭据文件。
 
-目录递归检查会拒绝包含上述受保护对象、Symbolic Link / Junction 的目录；超出 5000 个目录项的扫描上限也会阻断，而不是放宽检查。
+目录递归检查会拒绝包含上述受保护对象、Symbolic Link / Junction、FIFO / Socket / 设备文件等非普通对象的目录；超出 5000 个目录项的扫描上限或无法完整读取内容时也会阻断，而不是放宽检查。
 
 ## 禁止的绕过方式
 
