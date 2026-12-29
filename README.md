@@ -1,128 +1,109 @@
 # PKS — Project Knowledge System
 
-面向 AI Coding Agent 的轻量级项目上下文与工程知识连续性框架。帮助开发者把项目背景、工程约束、决策、历史问题与可复用经验组织为可检索、可验证、可持续演进的项目知识，使不同会话、不同 Agent 能恢复当前任务需要的工程上下文。
+PKS 是面向 AI Coding Agent 的轻量级项目上下文与工程知识连续性系统。它将项目背景、工程约束、历史任务和可复用知识保存在独立的 Project PKS Instance 中，让不同会话和 Agent 在需要时恢复关键上下文，减少重复调查与无效上下文消耗。
 
-> **版本：** `v0.5.1`（预发行开发版）
-> **默认语言：** 简体中文（`zh-CN`）；机器标识、字段、状态、ID 和命令使用英文。
-> **许可证：** 尚未确定，当前不应作为已授权开源版本再分发。详见 [`docs/LICENSE-NOTE.md`](docs/LICENSE-NOTE.md)。
+> **当前版本：** `v0.1.0`（核心能力阶段性基线，预发行版本）
+> **许可证：** [Apache-2.0](LICENSE)
+> **默认语言：** 简体中文；机器字段、状态、ID、路径和命令使用英文。
 
-## 核心价值
+## 核心能力
 
-1. 新项目通过 B0/B1 最小初始化即可准备开始真实任务；
-2. 知识随 BUG、Feature 和其他真实工作逐步建立，不要求接入前全量扫描；
-3. 每次任务只读取必要的角色视角、工作流和项目知识；
-4. BUG / Feature / API Contract / ADR / Integration / Knowledge 各有单一权威来源；
-5. 通过 Candidate、Validation、Promotion 和 Evolution 控制知识可信度；
-6. 简体中文规则 + 稳定英文机器标识，避免维护模型专属的重复规则；
-7. Project PKS Instance 独立存放，不污染业务源码仓库。
+- **项目接入：** 统一 CLI 完成仓库接入、Instance 创建、最小 Profile 生成和校验。
+- **多仓库管理：** 支持 Backend、Frontend、Monorepo、附加仓库，以及 Repository 移除、移动、恢复和核对。
+- **Agent 上下文：** 小型固定启动集、渐进式加载、Frontend / Backend / Full-stack 角色视角。
+- **任务与历史：** 任务路由、历史 Feature / BUG / API Contract 发现、Feature 续作和 BUG 复发识别。
+- **工程工作流：** BUG、Feature、TASKS、验收、API Contract、ADR、Integration 和 Handoff。
+- **知识生命周期：** Candidate、Validation、Promotion、Canonical Knowledge 检查和 Evolution。
+- **知识检索：** 多关键词、文本规范化、确定性排序、匹配原因和适用性线索。
+- **质量保障：** 产品 / 实例 Checker、路由金标准、单元测试和跨平台回归。
 
-产品目标与设计原则见 [`docs/PRODUCT-VISION.md`](docs/PRODUCT-VISION.md)。
-
-## 按需阅读
-
-按当前需要选择，不必从头到尾阅读全部文档：
-
-| 你的目标 | 阅读 |
-|---|---|
-| 第一次使用、完整安装与日常操作 | [`docs/USER-GUIDE-zh-CN.md`](docs/USER-GUIDE-zh-CN.md) |
-| 查询 `init` / `doctor` 的参数、默认值、退出码 | [`docs/CLI-REFERENCE-zh-CN.md`](docs/CLI-REFERENCE-zh-CN.md) |
-| 了解产品目标、做功能取舍或设计评审 | [`docs/PRODUCT-VISION.md`](docs/PRODUCT-VISION.md) |
-| 维护 PKS、理解脚本与文件所有权 | [`scripts/README.md`](scripts/README.md)、[`MANAGED-FILES.md`](MANAGED-FILES.md) |
-| 查看 Agent / 模型实测兼容性 | [`docs/AGENT-HARNESS-COMPATIBILITY.md`](docs/AGENT-HARNESS-COMPATIBILITY.md) |
-
-所有文档入口见本页末尾「更多文档」。
-
-## 产品仓库结构
-
-| 目录 | 内容 |
-|---|---|
-| `core/` | Agent 通用规则、上下文策略、知识生命周期、检索和任务路由唯一源 |
-| `adapters/` | Agent 薄入口模板；只引用，不复制 Core 正文 |
-| `roles/` | Frontend / Backend / Full-stack 角色 Profile |
-| `schemas/` | 机器结构契约（当前 11 个，以目录实际文件为准） |
-| `templates/` | BUG / Feature / Knowledge 等记录模板及空白实例模板 |
-| `scripts/` | B0/B1/B2、路由、Knowledge、BUG、Feature、索引与 Checker 脚本 |
-| `tests/` | 路由金标准、工作流验收用例和自动化测试（含 CLI 测试 `tests/cli/`） |
-| `pks.py` | 简化项目接入 CLI：`python pks.py init` / `python pks.py doctor` |
-| `requirements.txt` | Python 运行依赖清单（仅 PyYAML / jsonschema） |
-| `examples/` | 空白阶段示例实例及合成演示项目 |
-| `docs/` | 中文使用手册、Harness 兼容性、许可证和设计基线说明 |
-| `MANAGED-FILES.md` | 产品源文件到实例文件的唯一映射及文件所有权规则 |
-| `product-manifest.json` | 发行资产完整清单和产品元信息 |
+以上是已实现能力概览，不代表所有 Agent、模型或操作系统均已完成兼容性验证。
 
 ## 快速开始
 
-### 1. 一条命令初始化项目（推荐）
-
-Clone 本仓库后，在仓库根目录执行：
+先 Clone 产品仓库：
 
 ```bash
-python pks.py init
+git clone https://github.com/tscJack/Project-Knowledge-System.git
 ```
 
-按简体中文向导依次填写项目名称、Workspace 路径（默认为启动 `init` 命令时的当前终端工作目录，回车接受）、PKS 实例目录（默认 `<Workspace>/project-pks`，可独立自定义——允许在 Workspace 外部或不同盘符）和一个或多个源码 Git URL，确认初始化计划后，PKS 自动完成：远端验证 → 源码 Clone → Project PKS Instance 创建（B0）→ 最小 Project Profile 生成（B1）→ 实例校验。Workspace 已存在且非空时 PKS 不会自动接管；仓库目标目录与 PKS 实例保持 Workspace 下彼此平级的独立子目录。
+**重要：** `pks.py init` 默认把启动命令时的当前终端目录作为 Workspace。请在目标 Workspace 中调用产品仓库内的 `pks.py`，不要在 PKS 产品仓库根目录直接运行不带 `--workspace` 的初始化。
 
-**支持的 Git URL 格式**：`http(s)://host[:port]/group/subgroup/repo.git`（HTTP 会提示传输未加密并需确认，适合内网 GitLab）、`ssh://git@host[:port]/path`、`git@host:path`（SSH SCP，支持 `~/.ssh/config` Host Alias）、IPv6 标准形式；`.git` 后缀可选，多级 Group 与反向代理子路径均可。认证使用系统 SSH Key / SSH Agent / Git Credential Manager，凭据不进入 PKS 配置与日志。缺少 `PyYAML` / `jsonschema` 时，确认后自动在产品仓库创建隔离 `.venv` 安装依赖并继续；不写入全局环境。
-
-**已初始化项目自动识别**：对已存在 `.pks-workspace.yaml` 的 Workspace 再次运行 `python pks.py init --workspace <workspace>`，直接展示现有配置与检查结果（`already_initialized`），不再询问、不重复 Clone / B0 / B1；需要变更时显式使用 `--reconfigure`（展示差异计划并重新确认）。
-
-也可以直接用参数模式（需要显式 `--yes` 授权）：
+PowerShell：
 
 ```powershell
-python pks.py init `
-  --workspace "C:\work\my-project" `
-  --backend "git@github.com:company/my-api.git" `
-  --frontend "https://github.com/company/my-web.git" `
-  --non-interactive --yes
+$PksRoot = "D:\tools\Project-Knowledge-System"
+$Workspace = "D:\work\my-project"
+New-Item -ItemType Directory -Force $Workspace | Out-Null
+Set-Location $Workspace
+python "$PksRoot\pks.py" doctor
+python "$PksRoot\pks.py" init
 ```
 
-单仓库 / Monorepo 用 `--app`，额外仓库用可重复的 `--repo id=url`。完整参数、失败恢复（`--resume`）与环境检查见 [`docs/CLI-REFERENCE-zh-CN.md`](docs/CLI-REFERENCE-zh-CN.md)。
-
-先检查环境：
+Bash：
 
 ```bash
-python pks.py doctor
+PKS_ROOT="/opt/Project-Knowledge-System"
+WORKSPACE="$HOME/work/my-project"
+mkdir -p "$WORKSPACE"
+cd "$WORKSPACE"
+python "$PKS_ROOT/pks.py" doctor
+python "$PKS_ROOT/pks.py" init
 ```
 
-### 2. 检查产品仓库（维护者）
+依赖缺失时，初始化会提示在产品仓库隔离 `.venv` 中安装所需包。第一次使用请按[首次使用指南](docs/GETTING-STARTED-zh-CN.md)操作。
 
-```bash
-python scripts/pks_check.py product
-```
+## 三个必须区分的目录
 
-`pks.py init` 内部编排 B0 / B1 / 校验脚本；只有需要精细控制或诊断时才手动调用底层脚本（`b0_install.py` / `b1_profile.py` / `b2_first_task.py`），其职责、参数与示例见 [`scripts/README.md`](scripts/README.md) 和 [`docs/USER-GUIDE-zh-CN.md`](docs/USER-GUIDE-zh-CN.md) §6。
+- **PKS Product Repository：** 本仓库，保存通用规则、模板、Schema、脚本、测试和产品文档。
+- **Project PKS Instance：** 某个具体项目的知识与工程记录，独立于业务源码仓库。
+- **Source Repository：** 实际业务代码仓库，保持原有 Git 管理方式。
 
-环境要求：Git 与 Python 3.11+；`PyYAML`、`jsonschema` 可由 `python pks.py init` 自动安装到产品仓库隔离 `.venv`，或手动执行 `python -m pip install -r requirements.txt`。
+推荐将 Project PKS Instance 与源码仓库放在 Workspace 下彼此平级的独立目录。不要把 PKS 管理文件写入业务源码仓库，也不要把 Workspace 放进 PKS 产品仓库或已有源码 Git 仓库内部。
 
-## 产品检查与实例检查
+## 文档阅读路径
 
-```bash
-# 检查 PKS 产品资产、Schema、Manifest 和 Role Profile
-python scripts/pks_check.py product
+| 你的目标 | 推荐文档 |
+|---|---|
+| 第一次使用、初始化并运行首个任务 | [首次使用指南](docs/GETTING-STARTED-zh-CN.md) |
+| 日常开发、BUG、Feature、知识与故障处理 | [完整使用手册](docs/USER-GUIDE-zh-CN.md) |
+| CLI 参数、默认值、退出码和 Repository 命令 | [CLI 参考](docs/CLI-REFERENCE-zh-CN.md) |
+| 第一次参与 PKS 产品开发 | [产品开发者指南](docs/DEVELOPER-GUIDE-zh-CN.md) |
+| 底层脚本职责 | [脚本目录说明](scripts/README.md) |
+| 产品目标与设计取舍 | [产品目标与设计原则](docs/PRODUCT-VISION.md) |
+| Agent / 模型实测情况 | [兼容性记录](docs/AGENT-HARNESS-COMPATIBILITY.md) |
+| 产品文件与实例文件映射 | [Managed Files 映射](MANAGED-FILES.md) |
 
-# 检查某个 Project PKS Instance
-python scripts/pks_check.py all --instance /path/to/project-pks
-```
+## 仓库目录
 
-`--fast` 会显式跳过较重检查，不等于完整检查。结果中的 `Skipped` / `Blocked` 不可当作 `Passed`。
+| 路径 | 主要职责 |
+|---|---|
+| `core/` | Agent 通用规则、上下文策略、知识生命周期、检索与任务路由 |
+| `adapters/` | Agent 薄入口模板，只负责发现和引用 Core |
+| `roles/` | Frontend / Backend / Full-stack 角色 Profile |
+| `schemas/` | 配置、Profile、工作记录和路由结果的机器契约 |
+| `templates/` | 工作记录模板与 Project PKS Instance 模板 |
+| `scripts/` | 初始化、路由、BUG / Feature、Knowledge、索引和检查工具 |
+| `tests/` | 单元测试、行为验收和路由金标准 |
+| `examples/` | 合成示例项目与示例实例 |
+| `docs/` | 用户指南、开发者文档、兼容性与产品决策 |
 
-## 当前能力状态
+## 环境要求
 
-核心脚本与测试资产已就绪。已在真实 Brownfield Spring Boot 项目上验证完整初始化接入和一次 BUG 修复、回归与知识收尾；前端项目完成接入和路由/门禁验证。
+- Git；
+- Python 3.11 或更高版本；
+- `PyYAML`、`jsonschema`（初始化可按确认提示安装到产品仓库隔离环境）。
 
-**尚未全面验证：** GLM 组合受供应商资源限制阻断，部分扩展模型探针、同 Harness A/B 和不同角色的端到端代码任务覆盖未完成。具体组合及范围见 [`docs/AGENT-HARNESS-COMPATIBILITY.md`](docs/AGENT-HARNESS-COMPATIBILITY.md)。不得宣称全 Agent / 全模型兼容。
+PKS 不依赖数据库、RAG、向量数据库、知识图谱、常驻服务或云端知识服务。
 
-当前版本为预发行开发版，不代表已正式开源发布。许可证待决定，详见 [`docs/LICENSE-NOTE.md`](docs/LICENSE-NOTE.md)。
+## 当前阶段与已知边界
 
-## 更多文档
+`v0.1.0` 是 PKS 核心能力的阶段性基线，不代表 `1.0` 稳定版，也不宣称全 Agent / 全模型兼容。
 
-- [产品目标与设计原则](docs/PRODUCT-VISION.md)
-- [完整使用手册（简体中文）](docs/USER-GUIDE-zh-CN.md)
-- [CLI 参考（pks.py init / doctor）](docs/CLI-REFERENCE-zh-CN.md)
-- [脚本职责与运行约束](scripts/README.md)
-- [Managed / User-owned / Generated 文件映射](MANAGED-FILES.md)
-- [Agent / Harness 兼容性实测](docs/AGENT-HARNESS-COMPATIBILITY.md)
-- [设计基线说明（产品维护者历史追溯）](docs/DESIGN-BASELINE.md)
-- [许可证待决说明](docs/LICENSE-NOTE.md)
-- [贡献说明](CONTRIBUTING.md)
-- [安全问题报告](.github/SECURITY.md)
+目前已有 WorkBuddy / DeepSeek、Claude Code / DeepSeek、Codex / DeepSeek 的部分真实使用记录；GLM、部分扩展规则探针、同一 Harness 下有 PKS / 无 PKS 对照及更多 Harness 仍有未验证项。具体范围以[兼容性记录](docs/AGENT-HARNESS-COMPATIBILITY.md)为准。
+
+阶段功能清单见 [CHANGELOG.md](CHANGELOG.md)，产品原则见 [PRODUCT-VISION.md](docs/PRODUCT-VISION.md)。
+
+## 许可证
+
+PKS 使用 [Apache License 2.0](LICENSE)。使用、修改和分发时请遵守许可证条款。
