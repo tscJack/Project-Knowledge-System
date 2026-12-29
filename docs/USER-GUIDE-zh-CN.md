@@ -539,6 +539,42 @@ B2 是可选的首任务发现步骤：可以执行以记录 `first_task_discove
 
 ---
 
+### 6.7 已有本地项目接入（Brownfield Attach）
+
+已有代码仓库不需要重新 Clone。普通开发者可以使用产品 CLI 的 `attach` 子命令，在已有 Workspace 中创建独立 PKS Instance 并关联本地 Git 仓库。
+
+PowerShell 示例：
+
+```powershell
+$PksRoot = "D:\tools\Project-Knowledge-System"
+$Workspace = "D:\Projects\MyApp"
+
+# 先做只读计划
+python "$PksRoot\pks.py" attach --workspace "$Workspace" `
+  --repo backend=backend `
+  --repo frontend=frontend `
+  --dry-run
+
+# 检查无误后执行
+python "$PksRoot\pks.py" attach --workspace "$Workspace" `
+  --repo backend=backend `
+  --repo frontend=frontend `
+  --yes
+```
+
+使用约束：
+
+- Workspace 必须是已有项目仓库之外的共同父目录，不能位于任何源码 Git Root 内。若当前项目目录本身就是 Git Root，请选择它之外的父目录作为 Workspace，再用相对路径关联源码仓库。
+- 每个 `--repo ID=PATH` 必须指向 Workspace 内部的独立 Git Root；相对路径以 Workspace 为基准。一个 Monorepo 只关联其 Git Root，不关联普通子目录。
+- Attach 不 Clone、不移动源码、不切换分支、不改写源码仓库 Git 配置或文件；它会在接入前后核对源码仓库的 HEAD、分支、工作区状态和 Remote。
+- 默认在 `<Workspace>/project-pks` 创建独立实例。已有 Instance、Workspace 指针或未完成的 init 状态会被阻断，不会自动覆盖或接管。
+- 默认尝试创建 Workspace `AGENTS.md` 薄入口；已有 `AGENTS.md` / `CLAUDE.md` 永不覆盖。已有文件没有 PKS 定位引用时，需要人工合并后 Agent 才能从 Workspace 根自动发现实例。
+- 接入完成后应确认初始化状态为 `ready_for_first_task`，并查看 Profile 中的 Repository、技术栈和 Unknown 项。不要为了消除 Unknown 而扩大扫描范围。
+
+`attach` 复用 B0 / B1，不是第二套初始化或知识治理流程。新项目仍使用 `pks.py init`；已有 Instance 的仓库增删、移动和恢复仍使用 `pks.py repo` / `--reconfigure`。
+
+---
+
 ## 7. PKS 在实际项目中如何工作
 
 > 本章是整本用户手册的总体运行机制说明：帮助首次使用 PKS 的开发者理解 PKS 在真实项目中由哪些部分组成、Agent 如何加载项目上下文并完成一次任务，以及验证证据和知识如何被保留并跨会话复用。具体操作命令见 §6、§8 及后续章节。
