@@ -1,14 +1,14 @@
-# PKS 首次使用指南
+# Evertrail 首次使用指南
 
 > 产品版本：`v0.1.0`
-> 适用对象：第一次接触 PKS、希望将它用于真实软件项目的开发者。
+> 适用对象：第一次接触 Evertrail（原 PKS）、希望将它用于真实软件项目的开发者。
 > 目标：完成产品准备、项目初始化，并让 Agent 开始处理第一个真实任务。
 
 本指南只介绍第一次使用所需的步骤。日常任务、BUG / Feature / Knowledge 工作流和全部参数见[完整使用手册](USER-GUIDE-zh-CN.md)与[CLI 参考](CLI-REFERENCE-zh-CN.md)。
 
-## 1. 先理解 PKS
+## 1. 先理解 Evertrail
 
-PKS 是一个帮助 AI Coding Agent 跨会话复用项目上下文和工程知识的轻量级系统。
+Evertrail（原 Project Knowledge System，简称 PKS）是一个帮助 AI Coding Agent 跨会话复用项目上下文和工程知识的轻量级系统。
 
 它把项目档案、工程约束、历史 BUG / Feature、接口契约和可复用知识保存在独立的 Project PKS Instance 中。Agent 开始任务时，按任务需要加载相应内容，而不是每次从头扫描整个项目。
 
