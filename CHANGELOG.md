@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- **删除操作安全约束：** Core Rules 与实例模板新增删除保护边界；新增只读 CLI `pks safety delete-check`，校验 Active Source Repository / 任务 scope、系统与 PKS 关键路径、敏感文件、递归目录内容、Symbolic Link / Junction 和 Git 未提交状态。预检不执行删除，且不替代用户授权或操作系统沙箱。
+
 - **共享 Product Runtime 定位：** 新 Instance 在 B0 阶段把当前产品源码库路径记录到被 Git 忽略的 .pks/local-paths.yaml；新增 pks.py runtime bind，供旧 Instance 或产品目录移动后显式、安全地补绑。Agent 仅在调用 PKS 自动化工具时读取该定位，不复制产品脚本，不自动扫描磁盘猜测路径。
 - **仓库结构选择：** 交互式远端初始化在录入仓库前支持选择单仓库 / Monorepo、前后端分离或自定义多仓库；向导按所选结构收集必要信息，避免通过连续留空字段来表达项目结构；已有命令行仓库参数保持兼容。
 - **非交互模式提示：** IDE / Agent / 自动化环境显式使用或自动检测进入非交互模式时，CLI 明确提示模式原因、必填参数和安全授权边界；参数不完整时给出远端 / 本地可改写命令模板与 dry-run 预览指引。
@@ -51,3 +53,4 @@
 ### 许可证
 
 自本版本起采用 Apache License 2.0，详见根目录 `LICENSE`。
+

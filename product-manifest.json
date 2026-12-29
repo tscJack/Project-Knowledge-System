@@ -84,6 +84,7 @@
     "tests/cli/test_b09_resume_bug.py",
     "tests/cli/test_b09_windows_compat.py",
     "tests/cli/test_b09c_paths.py",
+    "tests/cli/test_delete_safety.py",
     "tests/cli/test_git_url.py",
     "tests/cli/test_b09_init_ux.py",
     "tests/config.example.yaml",
@@ -127,6 +128,7 @@
     "README.md",
     "docs/AGENT-HARNESS-COMPATIBILITY.md",
     "docs/CLI-REFERENCE-zh-CN.md",
+    "docs/DELETE-SAFETY-zh-CN.md",
     "docs/DESIGN-BASELINE.md",
     "docs/PRODUCT-VISION.md",
     "docs/LICENSE-NOTE.md",
@@ -161,6 +163,7 @@
     "scripts/pks_check.py",
     "scripts/pks_index.py",
     "scripts/pks_paths.py",
+    "scripts/pks_delete_guard.py",
     "scripts/pks_ui.py",
     "scripts/promote_candidate.py",
     "scripts/route_task.py",
@@ -168,3 +171,4 @@
   ],
   "release_note": "v0.1.0 核心能力阶段性基线（预发行）：已具备项目初始化、多仓库与生命周期管理、最小上下文和任务路由、历史发现、BUG/Feature 工作流、Knowledge 生命周期与关键词检索、产品/实例检查及跨平台回归。main CI 与 Windows CLI 回归已通过。仍有 GLM、部分知识生命周期探针、更多 Harness 及同 Harness A/B 效果验证未完成；不得宣称全 Agent / 全模型兼容。采用 Apache-2.0。"
 }
+

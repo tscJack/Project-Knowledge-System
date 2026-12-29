@@ -25,6 +25,8 @@
 
 ## 2. 按需加载上下文（Progressive Context）
 
+涉及文件或目录删除的任务仍使用既有固定规则上下文，不增加固定启动文件数量。执行删除前必须遵守 `CORE-RULES.md` §5 中的删除操作约束，并按需调用产品 CLI 的 `safety delete-check`；不得因为任务被路由为 Quick Change 就跳过删除安全检查。
+
 1. 每个非平凡任务先按 `retrieval/TASK-ROUTING.md` 路由，再按 `retrieval/RETRIEVAL-POLICY.md` 的次序加载必要内容。
 2. Role Profile 只加载本次选中的角色；Full-stack 任务仅在端内深查需要时补充对应单端文件。
 3. 大文件只读取相关章节；优先用精确 ID、路径、符号定位，禁止默认全量读取或批量加载目录。
@@ -50,3 +52,4 @@
 | D. 正式模板缺失 | 从产品受管资产（`templates/`）获取正式模板；不得自造竞争性模板 |
 | E. `work/` 目录不存在 | 具备写入权限时按需创建 Canonical Path（如 `work/bugs/`）；不作为阻断理由 |
 | F. 规范、模板与工具全部不可用 | 不自造新状态机或记录规范；报告缺失资产清单与恢复步骤，标记 `Blocked` |
+

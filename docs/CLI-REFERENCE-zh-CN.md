@@ -16,6 +16,7 @@
 | `python /path/to/Project-Knowledge-System/pks.py init` | 交互式初始化：Git URL 验证 → Clone → Project PKS Instance（B0）→ 最小 Profile（B1）→ 校验 |
 | `python /path/to/Project-Knowledge-System/pks.py repo ...` | Repository 生命周期管理：list / inspect / remove / move / restore / reconcile |
 | `python /path/to/Project-Knowledge-System/pks.py doctor` | 检查 Python 3.11+、Git、PyYAML / jsonschema 与产品必要文件（只读，不安装） |
+| `python /path/to/Project-Knowledge-System/pks.py safety delete-check ...` | 删除操作只读安全预检；仅评估路径与影响，不执行删除 |
 | `python /path/to/Project-Knowledge-System/pks.py init --local-repo ID=PATH ...` | 在统一 init 流程中原地关联已有本地 Git 仓库；不 Clone、不移动源码 |
 
 `pks.py init` 是编排层：内部复用 `scripts/b0_install.py`、`scripts/b1_profile.py`、`scripts/validate_instance.py`、`scripts/pks_check.py`，不复制其核心业务逻辑。底层脚本继续保留给维护者（见 [`../scripts/README.md`](../scripts/README.md)）。
@@ -331,6 +332,31 @@ python /path/to/Project-Knowledge-System/pks.py repo reconcile --workspace C:\wo
 - Retired Repository 仍为有效历史身份：历史 BUG / Feature / Task / Knowledge 引用继续有效；但不得作为新开发任务目标；Retired 命令 / Capability 不作为当前可用能力推荐。
 - Restore 并执行 B1 后，旧 Commands / Capabilities 若在最近一次 B1 核验中未再被观察到，保留历史记录但标记为失效（`revalidation_status: stale` / `stale_repository_ids`），不再进入当前可用命令与能力；共享 Capability 保留仍然有效的 Active Scope。
 
+ 
+## 删除操作安全预检
+
+`safety delete-check` 用于在 Agent 执行删除前检查任务范围、Active Source Repository、受保护路径、递归目录内容及 Git 未提交状态。**它只读，不会删除文件，也不授予删除权限。**
+
+```powershell
+python "$PksRoot/pks.py" safety delete-check --instance "$InstancePath" --scope "$TaskScope" --target "$TargetFile" --json
+```
+
+目录目标必须额外提供 `--recursive`。可重复提供 `--target`，但每个目标都必须是绝对路径且不能使用通配符。
+
+参数规则：
+
+- `--instance`：有效 Project PKS Instance 的绝对路径。
+- `--scope`：本次任务允许操作的具体目录，必须位于当前 Instance 中处于 `active` 状态的独立 Source Repository 内部（不能等于仓库根），且不能落入未单独注册的嵌套 Git 仓库。
+- `--target`：明确的绝对路径，可重复；目标必须严格位于 `--scope` 内，不允许删除 scope 本身或整个仓库根目录。
+- `--recursive`：目录删除必须显式提供；预检会扫描目录项（最多 5000 项），但不会跟随 Symbolic Link / Junction；遇到 FIFO、Socket、设备文件等非普通文件系统对象会阻断。
+- `--json`：输出机器可读结果。退出码 `0` 表示预检未发现阻断项，但仍需用户授权；退出码 `4` 表示阻断。
+
+以下情况直接阻断：系统/磁盘根目录、操作系统目录、用户主目录本身、Workspace / Instance / Product Repository、Source Repository 根、Git 元数据、PKS 元数据、Agent 入口、环境变量文件、SSH / Cloud 凭据目录、私钥/凭据文件、嵌套 Git 仓库、Symbolic Link / Junction、FIFO / Socket / 设备文件、目标超出任务范围，以及无法可靠核验的路径。
+
+若结果为 `approval_required`，Agent 必须展示精确目标、文件数量、总大小和 Git 未提交状态，并取得用户授权后才可执行删除。结果为 `blocked` 或命令不可用时，不得换用 `rm -rf`、PowerShell `Remove-Item -Recurse -Force`、`rmdir /s /q`、`git clean`、`git reset --hard` 等方式绕过。
+
+**技术边界：** 该命令提供 PKS 规则与路径预检，不是操作系统级文件系统沙箱，不能拦截绕过 PKS 直接调用的外部 Shell 命令。真正的系统级防护仍需由 Agent Harness 工具权限、容器/沙箱或操作系统权限共同提供。
+
 
 ## 10. 共享 Product Runtime 定位与绑定
 
@@ -351,3 +377,4 @@ python "$PksRoot\pks.py" runtime bind --instance "$InstancePath" --yes
 Agent 只有在确实需要执行 PKS 自动化脚本或 Checker 时，才读取 product_root 并调用共享产品目录中的工具。普通任务仍以 Instance 规则和项目知识为主，不要求每次会话读取产品源码库。
 
 本阶段只建立运行时定位，不代表产品版本兼容性检查或自动升级已经实现。
+

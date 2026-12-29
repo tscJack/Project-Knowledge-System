@@ -77,6 +77,7 @@ REQUIRED_PRODUCT_FILES = [
     "scripts/validate_instance.py",
     "scripts/pks_check.py",
     "scripts/pks_bootstrap_common.py",
+    "scripts/pks_delete_guard.py",
     "schemas/config.schema.json",
     "schemas/project-profile.schema.json",
     "schemas/bootstrap-state.schema.json",
@@ -4143,6 +4144,52 @@ def cmd_runtime_bind(args) -> int:
 
 # ---------------------------------------------------------------- doctor
 
+
+# ---------------------------------------------------------------- 删除操作安全预检
+
+def cmd_safety_delete_check(args) -> int:
+    """只读评估删除目标；绝不执行删除。"""
+    try:
+        from pks_delete_guard import inspect_delete_plan
+        result = inspect_delete_plan(
+            instance_root=Path(args.instance),
+            scope_raw=args.scope,
+            target_raws=list(args.target or []),
+            recursive=bool(args.recursive),
+            product_root=PRODUCT_ROOT,
+        )
+    except Exception as exc:  # noqa: BLE001
+        result = {
+            "status": "blocked",
+            "deletion_executed": False,
+            "approval_required": True,
+            "targets": [],
+            "errors": [f"{exc.__class__.__name__}: {exc}"],
+            "message": "删除预检无法完成；不要改用其他删除命令绕过检查。",
+            "notice": "此命令只做只读预检，不会删除、移动或修改任何文件。",
+        }
+
+    if args.json:
+        out(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        out(ui.section("删除操作安全预检", stream=sys.stdout))
+        out(result.get("message", ""))
+        for error in result.get("errors", []):
+            _status("blocked", error)
+        for item in result.get("targets", []):
+            _status(
+                "warning",
+                f"{item['type']}：{item['path']}",
+                f"{item['file_count']} 个文件，{item['directory_count']} 个目录，"
+                f"{item['total_bytes']} 字节；Git 未提交状态 {item['git_change_count']} 项",
+            )
+        out(result.get("notice", ""))
+        if result.get("status") == "approval_required":
+            out("注意：预检通过不等于授权。必须先取得用户对这些精确路径的明确授权。")
+
+    return EXIT_BLOCKED if result.get("status") == "blocked" else EXIT_OK
+
+
 def cmd_doctor(args) -> int:
     out(ui.section("PKS doctor：本机与产品检查", stream=sys.stdout))
     failures = 0
@@ -5329,6 +5376,25 @@ def build_parser() -> argparse.ArgumentParser:
         description="诊断本机环境与产品仓库完整性；不更改任何用户环境。")
     p_doc.set_defaults(func=cmd_doctor)
 
+    p_safety = sub.add_parser(
+        "safety", help="文件删除安全检查（只读预检，不执行删除）"
+    )
+    safety_sub = p_safety.add_subparsers(dest="safety_command")
+    p_delete_check = safety_sub.add_parser(
+        "delete-check", help="检查删除路径、任务范围、关键文件、递归内容与 Git 状态"
+    )
+    p_delete_check.add_argument("--instance", required=True, metavar="PATH",
+                                help="Project PKS Instance 绝对路径")
+    p_delete_check.add_argument("--scope", required=True, metavar="PATH",
+                                help="本次任务允许操作的具体目录，必须位于 Active Source Repository")
+    p_delete_check.add_argument("--target", required=True, action="append", metavar="PATH",
+                                help="精确删除目标绝对路径；可重复，不接受通配符")
+    p_delete_check.add_argument("--recursive", action="store_true",
+                                help="明确表示目标包含目录递归删除；仍需用户授权")
+    p_delete_check.add_argument("--json", action="store_true",
+                                help="输出机器可读 JSON；命令仍然只读")
+    p_delete_check.set_defaults(func=cmd_safety_delete_check)
+
     p_runtime = sub.add_parser(
         "runtime", help="Product Runtime 管理（绑定共享产品源码库到 Project PKS Instance）"
     )
@@ -5448,3 +5514,4 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

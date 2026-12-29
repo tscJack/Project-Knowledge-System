@@ -30,6 +30,10 @@
 2. **B1（Minimal Project Profile）：** 有限只读检查后生成 `project/PROFILE.yaml`；未知事实标 `unknown` / `pending`；完成后 `overall_status: ready_for_first_task`。
 3. **Workspace Root 薄入口（可选）：** 参照产品仓库 `adapters/`；只有用户明确同意后才创建。
 
+## 删除操作安全
+
+Agent 删除文件前必须先执行产品 CLI 的 `safety delete-check`，并按实例 `agent-system/CORE-RULES.md` 的授权和保护规则执行。该检查只读，不会替 Agent 删除文件。
+
 ## 共享 Product Runtime
 
 每个开发环境可以维护一份 PKS Product Repository，供多个 Project PKS Instance 共用。新实例在 B0 阶段自动记录当前产品目录；旧实例可从产品仓库运行 python pks.py runtime bind --instance <Instance Path> --dry-run 预览，再加 --yes 完成绑定。Instance 不复制产品脚本。
@@ -37,3 +41,4 @@
 ## 受管文件升级
 
 `agent-system/`、`retrieval/`、`roles/` 下的文件是产品仓库受管内容的副本；升级时按产品仓库 `MANAGED-FILES.md` 的源→目的地映射处理，不覆盖用户自有内容。
+
