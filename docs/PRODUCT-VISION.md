@@ -1,8 +1,11 @@
-# PKS 产品目标与设计原则
+# Evertrail 产品目标与设计原则
+
+> 对外品牌：**Evertrail（续迹）** · *Project Knowledge Continuity*
+> 历史名称：Project Knowledge System（PKS）。为保持既有工程兼容性，仓库、命令、Schema 和工作流中的 PKS 标识暂不改变。
 
 ## 1. 产品定位
 
-PKS（Project Knowledge System）是一个面向 AI Coding Agent 的轻量级项目上下文与工程知识连续性系统。
+Evertrail（原 Project Knowledge System，简称 PKS）是一个面向 AI Coding Agent 的轻量级项目上下文与工程知识连续性系统。
 
 它通过渐进式建立项目知识、按任务精准检索和激活知识、持续复用已验证的工程经验，帮助 Agent 在更低的上下文消耗和维护成本下，完成可靠的工程任务。
 
