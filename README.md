@@ -55,8 +55,8 @@ python "$PKS_ROOT/pks.py" init
 
 ```powershell
 $Workspace = "D:\Projects\MyApp"
-python "$PksRoot\pks.py" attach --workspace "$Workspace" --repo backend=backend --repo frontend=frontend --dry-run
-python "$PksRoot\pks.py" attach --workspace "$Workspace" --repo backend=backend --repo frontend=frontend --yes
+python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend=backend --local-repo frontend=frontend --dry-run
+python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend=backend --local-repo frontend=frontend --non-interactive --yes
 ```
 
 先检查 dry-run 计划，再去掉 `--dry-run` 并添加 `--yes` 执行。Attach 不 Clone、不移动源码、不改源码 Git 分支或配置；已有 `AGENTS.md` 不会被覆盖。
