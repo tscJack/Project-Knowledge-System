@@ -3039,7 +3039,7 @@ def _resolve_attach_plan(args) -> tuple[InitPlan, list[tuple[str, Path, dict]]]:
         try:
             # 路径契约允许 Workspace 外部的同卷源码仓库（例如 ../MyApp）；
             # 跨盘符无法生成可移植相对路径，必须在写入前阻断。
-            relative_path = os.path.relpath(repo_path, workspace).replace("\\\\", "/")
+            relative_path = os.path.relpath(repo_path, workspace).replace(os.sep, "/")
         except (ValueError, OSError) as e:
             raise SystemExitWithCode(
                 EXIT_BLOCKED,
