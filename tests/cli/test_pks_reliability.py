@@ -118,6 +118,136 @@ class TestExceptionHandling(unittest.TestCase):
         self.assertIn("Traceback", err_buf.getvalue())
 
 
+
+class TestAgentEntryReliability(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="pks-agent-entry-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def test_product_workspace_adapter_has_explicit_locator_chain(self):
+        adapter = (PRODUCT_ROOT / "adapters" / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertTrue(pks.agent_entry_is_linked(adapter))
+
+    def test_plain_project_directory_mention_is_not_a_link(self):
+        text = "# Existing instructions\\nThe project-pks directory stores PKS data.\\n"
+        self.assertFalse(pks.agent_entry_is_linked(text))
+
+    def test_pointer_filename_alone_is_not_a_link(self):
+        self.assertFalse(pks.agent_entry_is_linked(
+            "The file .pks-workspace.yaml may exist in the workspace."
+        ))
+
+    def test_code_example_is_not_treated_as_active_locator(self):
+        text = (
+            "```md\\n"
+            "- 读取 .pks-workspace.yaml 并解析 pks_instance_path；\\n"
+            "- 进入实例根后读取 <pks_instance_path>/AGENTS.md；\\n"
+            "```\\n"
+        )
+        self.assertFalse(pks.agent_entry_is_linked(text))
+
+    def test_explicit_legacy_instance_entry_is_accepted(self):
+        self.assertTrue(pks.agent_entry_is_linked(
+            "启动时读取 project-pks/AGENTS.md 作为项目入口。"
+        ))
+
+    def test_decide_agent_entry_does_not_accept_directory_name_mention(self):
+        workspace = self.tmp / "workspace"
+        workspace.mkdir()
+        (workspace / "AGENTS.md").write_text(
+            "# User rules\\nThe project-pks folder contains project notes.\\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            pks.decide_agent_entry(workspace),
+            ("none", "needs_manual_merge"),
+        )
+
+    def test_b0_preserves_existing_unlinked_agent_file(self):
+        import b0_install
+        workspace = self.tmp / "workspace"
+        workspace.mkdir()
+        content = "# User rules\\nThe project-pks folder is reserved for PKS data.\\n"
+        entry = workspace / "AGENTS.md"
+        entry.write_text(content, encoding="utf-8")
+        before = entry.read_bytes()
+
+        status, note = b0_install.check_entry(workspace, "AGENTS.md")
+
+        self.assertEqual(status, "exists_suggestion")
+        self.assertIn("未做任何修改", note)
+        self.assertEqual(entry.read_bytes(), before)
+
+    def _make_workspace_fixture(self, linked=True):
+        import yaml
+        workspace = self.tmp / ("workspace-linked" if linked else "workspace-unlinked")
+        instance = self.tmp / ("instance-linked" if linked else "instance-unlinked")
+        workspace.mkdir()
+        instance.mkdir()
+        if linked:
+            adapter = (PRODUCT_ROOT / "adapters" / "AGENTS.md").read_text(encoding="utf-8")
+        else:
+            adapter = "# User rules\\nThe project-pks directory is mentioned only as data.\\n"
+        (workspace / "AGENTS.md").write_text(adapter, encoding="utf-8")
+        (workspace / ".pks-workspace.yaml").write_text(
+            yaml.safe_dump({
+                "schema_version": 1,
+                "workspace_root": ".",
+                "pks_instance_path": str(instance.resolve()),
+                "agent_entry_status": "created",
+                "created_at": "2026-12-29",
+            }, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        (instance / ".pks").mkdir()
+        (instance / ".pks" / "config.yaml").write_text("schema_version: 1\\n", encoding="utf-8")
+        files = (
+            "AGENTS.md",
+            "agent-system/CORE-RULES.md",
+            "agent-system/CONTEXT-POLICY.md",
+            "retrieval/TASK-ROUTING.md",
+        )
+        for rel in files:
+            target = instance / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if rel == "AGENTS.md":
+                content = (
+                    "- agent-system/CORE-RULES.md\\n"
+                    "- agent-system/CONTEXT-POLICY.md\\n"
+                    "- retrieval/TASK-ROUTING.md\\n"
+                )
+            else:
+                content = "# fixture\\n"
+            target.write_text(content, encoding="utf-8")
+        return workspace, instance
+
+    def test_doctor_workspace_checks_local_entry_chain_and_rules(self):
+        workspace, _instance = self._make_workspace_fixture(linked=True)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            rc = pks.main(["doctor", "--workspace", str(workspace)])
+        self.assertEqual(rc, pks.EXIT_OK, output.getvalue())
+        rendered = output.getvalue()
+        for phrase in (
+            "Workspace AGENTS.md 显式定位链",
+            "Workspace 指针 Schema",
+            "Workspace → Instance 路径",
+            "Instance 启动文件：agent-system/CORE-RULES.md",
+            "Instance 启动文件：agent-system/CONTEXT-POLICY.md",
+            "Instance 启动文件：retrieval/TASK-ROUTING.md",
+            "不能证明当前 Agent / Harness 会话实际读取",
+        ):
+            self.assertIn(phrase, rendered)
+
+    def test_doctor_workspace_rejects_false_positive_entry_text(self):
+        workspace, _instance = self._make_workspace_fixture(linked=False)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            rc = pks.main(["doctor", "--workspace", str(workspace)])
+        self.assertEqual(rc, pks.EXIT_ERROR, output.getvalue())
+        self.assertIn("未识别到完整定位链", output.getvalue())
+
+
 class TestProjectIdAndPrompts(unittest.TestCase):
     def test_chinese_name_hash_fallback(self):
         pid, used_hash = pks.make_project_id("测试项目")

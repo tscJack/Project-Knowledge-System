@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agent_entry import agent_entry_is_linked  # noqa: E402
 from pks_bootstrap_common import (  # noqa: E402
     ADAPTER_DIR, EXIT_BLOCKED, EXIT_ERROR, EXIT_OK, EXIT_PAUSED, PRODUCT_ROOT,
     TEMPLATE_DIR, dump_yaml, exclusive_write_text, exclusive_write_yaml,
@@ -97,14 +98,14 @@ def check_entry(workspace: Path, entry_name: str) -> tuple[str, str | None]:
     """B0-05：返回 (状态, 说明)。绝不覆盖已有入口文件。
 
     状态：created（新建薄入口）/ exists_suggestion（已存在，输出合并建议）/ skipped。
-    有效引用判定（B09 增量增强）：入口包含 Workspace 指针 `.pks-workspace.yaml`
-    或经典 `project-pks` 实例引用，均视为已接入。
+    有效引用判定：必须包含完整的 Workspace 指针 → Instance AGENTS.md 定位链；
+    仅出现目录名、注释或代码示例不视为已接入。
     """
     entry_path = workspace / entry_name
     if entry_path.exists():
         current = entry_path.read_text(encoding="utf-8", errors="replace")
-        if ".pks-workspace.yaml" in current or "project-pks" in current:
-            return "exists_ok", "已有入口已包含 PKS 实例引用（指针或经典路径）"
+        if agent_entry_is_linked(current):
+            return "exists_ok", "已有入口包含完整 PKS 定位链（未覆盖原文件）"
         suggestion = (
             f"[B0-05] Workspace Root 已存在 {entry_name}，未做任何修改。\n"
             f"  建议最小合并片段（由你确认后自行加入）：\n"

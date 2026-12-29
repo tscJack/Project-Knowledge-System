@@ -16,10 +16,21 @@
 | `python /path/to/Project-Knowledge-System/pks.py init` | 交互式初始化：Git URL 验证 → Clone → Project PKS Instance（B0）→ 最小 Profile（B1）→ 校验 |
 | `python /path/to/Project-Knowledge-System/pks.py repo ...` | Repository 生命周期管理：list / inspect / remove / move / restore / reconcile |
 | `python /path/to/Project-Knowledge-System/pks.py doctor` | 检查 Python 3.11+、Git、PyYAML / jsonschema 与产品必要文件（只读，不安装） |
+| `python /path/to/Project-Knowledge-System/pks.py doctor --workspace PATH` | 额外只读检查 Workspace → Instance Agent 定位链、指针 Schema 和固定启动文件 |
 | `python /path/to/Project-Knowledge-System/pks.py safety delete-check ...` | 删除操作只读安全预检；仅评估路径与影响，不执行删除 |
 | `python /path/to/Project-Knowledge-System/pks.py init --local-repo ID=PATH ...` | 在统一 init 流程中原地关联已有本地 Git 仓库；不 Clone、不移动源码 |
 
 `pks.py init` 是编排层：内部复用 `scripts/b0_install.py`、`scripts/b1_profile.py`、`scripts/validate_instance.py`、`scripts/pks_check.py`，不复制其核心业务逻辑。底层脚本继续保留给维护者（见 [`../scripts/README.md`](../scripts/README.md)）。
+
+### `doctor --workspace PATH`
+
+```powershell
+python "D:\\tools\\Project-Knowledge-System\\pks.py" doctor --workspace "D:\\work\\my-app"
+```
+
+在原有本机环境检查外，增加只读链路检查：Workspace `AGENTS.md` 是否明确定位 `.pks-workspace.yaml` 和 `pks_instance_path`、指针是否通过 Schema、Instance 是否存在，以及 `.pks/config.yaml`、Instance `AGENTS.md` 和三个固定规则文件是否存在并被入口引用。该命令不会修改文件。
+
+此检查不能证明 Agent / Harness 运行时真正加载了文件。首次使用或切换 Harness 后，应在新会话中让 Agent 报告实际读取的 Workspace、Instance 路径及三个固定规则文件，并与本地检查结果核对。
 
 ## 2. `init` 参数
 

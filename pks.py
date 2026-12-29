@@ -77,12 +77,14 @@ REQUIRED_PRODUCT_FILES = [
     "scripts/validate_instance.py",
     "scripts/pks_check.py",
     "scripts/pks_bootstrap_common.py",
+    "scripts/agent_entry.py",
     "scripts/pks_delete_guard.py",
     "scripts/pks_instance_upgrade.py",
     "schemas/managed-files-lock.schema.json",
     "schemas/config.schema.json",
     "schemas/project-profile.schema.json",
     "schemas/bootstrap-state.schema.json",
+    "schemas/workspace-pointer.schema.json",
     "templates/instance/AGENTS.md",
     "adapters/AGENTS.md",
     "adapters/CLAUDE.md",
@@ -137,6 +139,7 @@ def err(*args) -> None:
 # 本文件仅保留兼容包装与编排层专用逻辑。
 
 sys.path.insert(0, str(PRODUCT_ROOT / "scripts"))
+from agent_entry import agent_entry_is_linked  # noqa: E402
 from git_url import (  # noqa: E402  标准库实现，无第三方依赖
     classify_git_failure as _git_classify_failure,
     redact_git_url,
@@ -756,7 +759,7 @@ def decide_agent_entry(workspace: Path) -> tuple[str, str]:
         text = ag.read_text(encoding="utf-8", errors="replace")
     except Exception:
         text = ""
-    if "project-pks" in text:
+    if agent_entry_is_linked(text):
         return "AGENTS.md", "already_linked"
     return "none", "needs_manual_merge"
 
@@ -1475,7 +1478,7 @@ def final_verification(plan: InitPlan,
         ok_ag = False
         if ag.exists():
             text = ag.read_text(encoding="utf-8", errors="replace")
-            ok_ag = ".pks-workspace.yaml" in text or "project-pks" in text
+            ok_ag = agent_entry_is_linked(text)
         row("Workspace AGENTS.md 引用实例定位（指针 / 经典路径）", ok_ag,
             "" if ok_ag else "入口文件不存在或未引用实例")
 
@@ -2085,7 +2088,7 @@ def finalize_agent_entry(plan: InitPlan, state: dict, verbose: bool = False) -> 
     ag = workspace / "AGENTS.md"
     if ag.exists():
         text = ag.read_text(encoding="utf-8", errors="replace")
-        linked = ".pks-workspace.yaml" in text or "project-pks" in text
+        linked = agent_entry_is_linked(text)
         if linked:
             if entry_status == "will_create":
                 entry_status = "created"
@@ -3934,8 +3937,8 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
         local_agent_text = local_agent_file.read_text(
             encoding="utf-8", errors="replace")
         local_agent_status = (
-            "linked" if ".pks-workspace.yaml" in local_agent_text
-            or "project-pks" in local_agent_text else "needs_manual_merge"
+            "linked" if agent_entry_is_linked(local_agent_text)
+            else "needs_manual_merge"
         )
     else:
         local_agent_status = "not_created" if entry == "AGENTS.md" else "not_selected"
@@ -4206,6 +4209,129 @@ def cmd_safety_delete_check(args) -> int:
     return EXIT_BLOCKED if result.get("status") == "blocked" else EXIT_OK
 
 
+def _doctor_workspace_entry(workspace_raw: str, deps: dict, row) -> None:
+    """只读检查 Workspace → PKS Instance → 固定规则文件的本地定位链。"""
+    out(ui.section("Workspace Agent 入口检查（只读）", stream=sys.stdout))
+    try:
+        workspace = Path(os.path.expandvars(str(workspace_raw))).expanduser().resolve()
+    except (OSError, RuntimeError, ValueError) as exc:
+        row("Workspace 路径可解析", False, f"{exc.__class__.__name__}: {exc}")
+        return
+    if not workspace.is_dir():
+        row("Workspace 目录存在", False, str(workspace))
+        return
+    row("Workspace 目录存在", True, str(workspace))
+
+    entry_path = workspace / "AGENTS.md"
+    try:
+        entry_text = entry_path.read_text(encoding="utf-8", errors="replace")
+        linked = agent_entry_is_linked(entry_text)
+        row(
+            "Workspace AGENTS.md 显式定位链",
+            linked,
+            "已识别 Workspace 指针 → Instance AGENTS.md"
+            if linked else "未识别到完整定位链；普通目录名、注释或代码示例不算接入",
+        )
+    except OSError as exc:
+        linked = False
+        row("Workspace AGENTS.md 可读取", False, f"{entry_path}：{exc}")
+    if not entry_path.is_file():
+        row("Workspace AGENTS.md 存在", False, str(entry_path))
+
+    pointer_path = workspace / ".pks-workspace.yaml"
+    instance: Path | None = None
+    if not pointer_path.is_file():
+        row("Workspace 定位指针", False, f"缺少 {pointer_path}")
+    elif not deps.get("PyYAML"):
+        row("Workspace 定位指针", False, "缺少 PyYAML，无法安全解析 YAML")
+    else:
+        try:
+            import yaml
+            pointer = yaml.safe_load(pointer_path.read_text(encoding="utf-8"))
+            if not isinstance(pointer, dict):
+                raise ValueError("指针顶层必须是 YAML 对象")
+            if deps.get("jsonschema"):
+                schema_errors = validate_against(pointer, "workspace-pointer.schema.json")
+            else:
+                schema_errors = ["缺少 jsonschema，无法执行指针 Schema 校验"]
+            row(
+                "Workspace 指针 Schema",
+                not schema_errors,
+                "; ".join(schema_errors[:3]) if schema_errors else "通过",
+            )
+            raw_instance = pointer.get("pks_instance_path")
+            if not isinstance(raw_instance, str) or not raw_instance.strip():
+                row("Workspace → Instance 路径", False, "pks_instance_path 缺失或为空")
+            else:
+                candidate = Path(os.path.expandvars(raw_instance)).expanduser()
+                if not candidate.is_absolute():
+                    row(
+                        "Workspace → Instance 路径",
+                        False,
+                        "pks_instance_path 必须是绝对路径；请修复本机 Workspace 指针",
+                    )
+                else:
+                    instance = candidate.resolve()
+                    row(
+                        "Workspace → Instance 路径",
+                        instance.is_dir(),
+                        str(instance) if instance.is_dir() else f"实例目录不存在：{instance}",
+                    )
+            status = pointer.get("agent_entry_status")
+            row(
+                "Workspace Agent 接入状态",
+                status in ("created", "already_linked") and linked,
+                f"agent_entry_status={status or '缺失'}",
+            )
+        except Exception as exc:  # noqa: BLE001
+            row(
+                "Workspace 定位指针可解析",
+                False,
+                f"{exc.__class__.__name__}: {exc}",
+            )
+
+    if instance and instance.is_dir():
+        required = (
+            ".pks/config.yaml",
+            "AGENTS.md",
+            "agent-system/CORE-RULES.md",
+            "agent-system/CONTEXT-POLICY.md",
+            "retrieval/TASK-ROUTING.md",
+        )
+        for rel in required:
+            target = instance / rel
+            row(f"Instance 启动文件：{rel}", target.is_file(),
+                str(target) if not target.is_file() else "存在")
+        instance_entry = instance / "AGENTS.md"
+        if instance_entry.is_file():
+            try:
+                instance_text = instance_entry.read_text(encoding="utf-8", errors="replace")
+                rule_refs = (
+                    "agent-system/CORE-RULES.md",
+                    "agent-system/CONTEXT-POLICY.md",
+                    "retrieval/TASK-ROUTING.md",
+                )
+                missing_refs = [name for name in rule_refs if name not in instance_text]
+                row(
+                    "Instance AGENTS.md 固定规则引用",
+                    not missing_refs,
+                    "缺少引用：" + ", ".join(missing_refs) if missing_refs else "三项固定规则均有引用",
+                )
+            except OSError as exc:
+                row("Instance AGENTS.md 可读取", False, str(exc))
+
+    out("")
+    out(ui.format_status(
+        "info",
+        "运行时边界：此检查只能验证本地入口文本、指针和文件存在性，不能证明当前 Agent / Harness 会话实际读取了这些文件。",
+        sys.stdout,
+    ))
+    out("建议在一个全新 Agent 会话中，让 Agent 报告实际读取的 Workspace 路径、PKS Instance 绝对路径，"
+        "以及 CORE-RULES.md、CONTEXT-POLICY.md、TASK-ROUTING.md；再与本检查结果逐项核对。")
+    out("")
+
+
+
 def cmd_doctor(args) -> int:
     out(ui.section("PKS doctor：本机与产品检查", stream=sys.stdout))
     failures = 0
@@ -4238,6 +4364,9 @@ def cmd_doctor(args) -> int:
                             else '不存在（首次 init 缺依赖时自动创建）'), sys.stdout))
     pg = product_git_root()
     out(ui.format_status("info", f"产品 Git Root：{pg or '（未检测到 .git）'}", sys.stdout))
+
+    if getattr(args, "workspace", None):
+        _doctor_workspace_entry(args.workspace, deps, row)
 
     out("")
     out("SUMMARY: " + ("全部通过" if failures == 0 else f"{failures} 项失败"))
@@ -5390,6 +5519,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_doc = sub.add_parser(
         "doctor", help="检查 Python / Git / PyYAML / jsonschema 与产品必要文件（只读，不安装）",
         description="诊断本机环境与产品仓库完整性；不更改任何用户环境。")
+    p_doc.add_argument(
+        "--workspace", metavar="PATH",
+        help="只读检查 Workspace → PKS Instance 的 Agent 入口链及固定规则文件",
+    )
     p_doc.set_defaults(func=cmd_doctor)
 
     p_safety = sub.add_parser(
