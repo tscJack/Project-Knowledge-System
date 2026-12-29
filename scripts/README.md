@@ -2,9 +2,9 @@
 
 本目录提供轻量本地 Python 工具，用于把初始化、路由、记录校验、状态门禁、索引生成和知识生命周期中的确定性步骤自动化。它们不是常驻服务，也不是要求开发者学习的一套大型 CLI 平台。
 
-> **普通开发者入口：** 产品仓库根目录的 `pks.py`（`python pks.py init` / `python pks.py doctor`）是面向普通用户的统一初始化 CLI；它编排并复用本目录的 B0 / B1 / 校验器脚本，不复制其核心逻辑。参数与恢复语义见 [`../docs/CLI-REFERENCE-zh-CN.md`](../docs/CLI-REFERENCE-zh-CN.md)。本文件聚焦脚本职责和维护者视角。
+> **普通使用者入口：** 请先阅读 [`../docs/GETTING-STARTED-zh-CN.md`](../docs/GETTING-STARTED-zh-CN.md)。面向用户的 CLI 入口是产品仓库根目录的 `pks.py`；它编排并复用本目录的 B0 / B1 / 校验器脚本，不复制其核心逻辑。注意：`pks.py init` 默认把当前终端目录作为 Workspace，首次初始化应在目标 Workspace 中调用产品仓库内的 `pks.py`，或显式传入 `--workspace`。
 
-完整的开发者操作流程、参数解释和 PowerShell 示例见 [`../docs/USER-GUIDE-zh-CN.md`](../docs/USER-GUIDE-zh-CN.md)。本文件聚焦脚本职责和维护者视角。
+本文件面向 PKS 产品维护者，介绍底层脚本职责。首次参与产品开发请先阅读 [`../docs/DEVELOPER-GUIDE-zh-CN.md`](../docs/DEVELOPER-GUIDE-zh-CN.md)；普通日常操作请阅读 [`../docs/USER-GUIDE-zh-CN.md`](../docs/USER-GUIDE-zh-CN.md)。
 
 ## 1. 运行依赖
 
