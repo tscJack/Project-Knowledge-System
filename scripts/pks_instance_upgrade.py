@@ -51,12 +51,33 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _version(value: Any, label: str) -> tuple[int, int, int]:
+def _version(value: Any, label: str) -> tuple:
+    """解析 SemVer 优先级；Build metadata 不参与比较。"""
     text = str(value or "").strip()
-    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?", text)
+    match = re.fullmatch(
+        r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+        r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+        r"(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?",
+        text,
+    )
     if not match:
-        raise UpgradeBlocked(f"{label} 不是受支持的语义版本号：{text or '（缺失）'}")
-    return tuple(int(part) for part in match.groups())
+        raise UpgradeBlocked(f"{label} 不是受支持的 SemVer：{text or '（缺失）'}")
+    major, minor, patch = (int(match.group(i)) for i in (1, 2, 3))
+    prerelease = match.group(4)
+    if prerelease is None:
+        precedence = (1, ())  # 正式版高于相同 MAJOR.MINOR.PATCH 的任何预发行版
+    else:
+        identifiers = prerelease.split(".")
+        if any(part.isdigit() and len(part) > 1 and part.startswith("0")
+               for part in identifiers):
+            raise UpgradeBlocked(f"{label} 含有不符合 SemVer 的前导零预发行标识：{text}")
+        # SemVer：数字标识低于非数字标识；标识逐项比较，较短前缀优先级较低。
+        ordered = tuple(
+            (0, int(part)) if part.isdigit() else (1, part)
+            for part in identifiers
+        )
+        precedence = (0, ordered)
+    return major, minor, patch, precedence
 
 
 def _safe_relative(value: Any, label: str) -> Path:
@@ -208,6 +229,8 @@ def _validate_compatibility(config: dict, manifest: dict, lock: dict | None) -> 
     minimum = _version(policy.get("minimum_instance_version"), "minimum_instance_version")
     maximum_raw = policy.get("maximum_instance_version_exclusive")
     maximum = _version(maximum_raw, "maximum_instance_version_exclusive") if maximum_raw else None
+    if maximum is not None and maximum <= minimum:
+        raise UpgradeBlocked("产品 maximum_instance_version_exclusive 必须高于 minimum_instance_version")
 
     if config.get("schema_version") != 1:
         raise UpgradeBlocked(

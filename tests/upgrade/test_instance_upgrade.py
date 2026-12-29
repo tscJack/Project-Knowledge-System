@@ -299,6 +299,32 @@ class InstanceUpgradeTest(unittest.TestCase):
         self.assertEqual(result, EXIT_BLOCKED, output)
         self.assertIn("低于当前产品支持的最低协议", output)
 
+    def test_semver_prerelease_is_older_than_its_release(self):
+        manifest = self._manifest()
+        manifest["product_version"] = "0.1.0-rc.1"
+        self._write_manifest(manifest)
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_BLOCKED, output)
+        self.assertIn("拒绝降级", output)
+
+    def test_semver_build_metadata_does_not_change_precedence(self):
+        manifest = self._manifest()
+        manifest["product_version"] = "0.1.0+build.2"
+        self._write_manifest(manifest)
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertNotIn("拒绝降级", output)
+
+    def test_legacy_dev_version_is_compatible_with_release(self):
+        cfg_path = self.instance / ".pks" / "config.yaml"
+        config = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+        config["pks"]["product_version"] = "0.1.0-dev"
+        cfg_path.write_text(yaml.safe_dump(config, allow_unicode=True), encoding="utf-8")
+        result, output = self._capture()
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertNotIn("低于当前产品支持的最低版本", output)
+        self.assertNotIn("拒绝降级", output)
+
     def test_product_downgrade_is_blocked(self):
         cfg_path = self.instance / ".pks" / "config.yaml"
         config = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))

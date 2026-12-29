@@ -7,7 +7,7 @@
   "required": ["schema_version", "product_version", "product_revision", "upgrade_protocol", "managed_files", "updated_at"],
   "properties": {
     "schema_version": { "const": 1 },
-    "product_version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$" },
+    "product_version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$" },
     "product_revision": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "upgrade_protocol": { "type": "integer", "minimum": 1 },
     "updated_at": { "type": "string", "minLength": 1 },

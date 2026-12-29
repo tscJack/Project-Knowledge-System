@@ -815,7 +815,7 @@ def check_product(col: Collector):
         minimum_protocol = upgrade.get("minimum_protocol_version", protocol)
         minimum_version = upgrade.get("minimum_instance_version")
         maximum_version = upgrade.get("maximum_instance_version_exclusive")
-        semver = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
+        semver = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$")
         upgrade_valid = (
             isinstance(protocol, int) and not isinstance(protocol, bool) and protocol >= 1
             and isinstance(minimum_protocol, int) and not isinstance(minimum_protocol, bool)
