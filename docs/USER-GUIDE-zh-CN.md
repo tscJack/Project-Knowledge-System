@@ -296,12 +296,12 @@ python scripts/pks_check.py product
 PowerShell 示例（先修改两个路径）：
 
 ```powershell
-$PksRoot = "D:\\tools\\Project-Knowledge-System"
-$Workspace = "D:\\work\\my-project"
+$PksRoot = "D:\tools\Project-Knowledge-System"
+$Workspace = "D:\work\my-project"
 New-Item -ItemType Directory -Force $Workspace | Out-Null
 Set-Location $Workspace
-python "$PksRoot\\pks.py" doctor
-python "$PksRoot\\pks.py" init
+python "$PksRoot\pks.py" doctor
+python "$PksRoot\pks.py" init
 ```
 
 Bash 示例：
