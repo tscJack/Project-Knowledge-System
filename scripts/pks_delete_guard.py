@@ -27,6 +27,15 @@ PROTECTED_FILE_NAMES = {
     ".pks-workspace.yaml",
     "local-paths.yaml",
     ".gitignore",
+    ".envrc",
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    "auth.json",
+    "credentials.json",
+    "secrets.json",
+    "secrets.yaml",
+    "secrets.yml",
     "agents.md",
     "claude.md",
 }
@@ -114,11 +123,7 @@ def _system_roots() -> list[Path]:
         raw = os.environ.get(key)
         if raw:
             values.append(Path(os.path.expandvars(raw)).expanduser())
-    if os.name == "nt":
-        drive = os.environ.get("SystemDrive")
-        if drive:
-            values.append(Path(drive + "\\"))
-    else:
+    if os.name != "nt":
         values.extend(Path(p) for p in (
             "/etc", "/usr", "/var", "/bin", "/sbin", "/boot",
             "/dev", "/proc", "/sys", "/root", "/lib", "/lib64", "/run",
@@ -182,7 +187,12 @@ def _scan_directory(target: Path) -> dict:
     directories = 0
     total_bytes = 0
     visited = 0
-    for current, dir_names, file_names in os.walk(target, topdown=True, followlinks=False):
+    def fail_closed(exc):
+        raise ValueError(f"无法完整读取待检查目录：{exc}") from exc
+
+    for current, dir_names, file_names in os.walk(
+        target, topdown=True, followlinks=False, onerror=fail_closed
+    ):
         current_path = Path(current)
         next_dirs = []
         for name in dir_names:
