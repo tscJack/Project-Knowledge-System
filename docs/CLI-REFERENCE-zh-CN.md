@@ -76,11 +76,11 @@ python /path/to/Project-Knowledge-System/pks.py init `
   --dry-run
 
 # 计划检查无误后执行
-python /path/to/Project-Knowledge-System/pks.py attach `
+python /path/to/Project-Knowledge-System/pks.py init `
   --workspace "D:\Projects\MyApp" `
-  --repo backend=backend `
-  --repo frontend=frontend `
-  --yes
+  --local-repo backend=backend `
+  --local-repo frontend=frontend `
+  --non-interactive --yes
 ```
 
 参数：
