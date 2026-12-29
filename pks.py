@@ -4027,7 +4027,7 @@ def cmd_runtime_bind(args) -> int:
     gitignore = instance / ".gitignore"
     try:
         ignore_lines = {
-            line.strip().replace("\\", "/")
+            line.strip().replace("\\\\", "/")
             for line in gitignore.read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.lstrip().startswith("#")
         } if gitignore.is_file() else set()
@@ -4037,6 +4037,24 @@ def cmd_runtime_bind(args) -> int:
     if ".pks/local-paths.yaml" not in ignore_lines:
         _status("blocked", "Instance 未排除本机路径文件，拒绝写入绝对路径",
                 "请先在 Instance .gitignore 中加入 .pks/local-paths.yaml，再重新执行绑定。")
+        return EXIT_BLOCKED
+
+    # 必须是独立 Git Root；不能把本机路径写进上层业务仓库。
+    instance_git_root = git_root_of(instance)
+    if instance_git_root is None or not same_path(Path(instance_git_root), instance):
+        _status("blocked", "目标 Instance 没有独立 Git 边界",
+                "请先确认该目录是独立 Project PKS Instance，不要在业务源码仓库内部绑定。")
+        return EXIT_BLOCKED
+
+    # .gitignore 不会停止跟踪已经纳入 Git 的文件；Git check-ignore 默认会排除已跟踪文件。
+    ignore_check = subprocess.run(
+        ["git", "-C", str(instance), "check-ignore", "-q", "--",
+         ".pks/local-paths.yaml"],
+        capture_output=True, shell=False, encoding="utf-8", errors="replace",
+    )
+    if ignore_check.returncode != 0:
+        _status("blocked", "本机路径文件未被 Git 实际忽略或已处于跟踪状态",
+                "拒绝写入绝对路径；请先确认 .gitignore 规则并解除该文件的 Git 跟踪。")
         return EXIT_BLOCKED
 
     saved_workspace = local_paths.get("workspace_root")
