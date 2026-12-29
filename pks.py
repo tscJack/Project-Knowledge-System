@@ -2201,6 +2201,103 @@ def local_init_workspace_default() -> Path:
     return root.parent / f".{root.name}-pks-workspace"
 
 
+def collect_local_repository_specs_interactive(args) -> None:
+    """交互收集本地仓库；只读校验输入，不修改源码仓库。"""
+    args.local_repo = list(getattr(args, "local_repo", None) or [])
+    if args.local_repo:
+        return
+
+    out("关联已有本地 Git 仓库；不 Clone、不移动源码、不切换分支。")
+    out("请输入仓库 ID=本地路径，每个仓库单独输入一行。")
+    out("示例：")
+    out(r"  backend=D:\Projects\MyApp\backend")
+    out(r"  frontend=D:\Projects\MyApp\frontend")
+    out("ID 只能使用小写字母、数字和连字符；backend、frontend 是示例 ID。")
+    out("输入完成后，直接回车或输入 n/N 结束。")
+
+    base = Path(os.path.expandvars(str(args.workspace))).expanduser().resolve()
+    while True:
+        raw = ask_input("请输入本地仓库 [回车或 n 结束]：").strip()
+        if not raw or raw.lower() == "n":
+            break
+
+        rid, sep, repo_path = raw.partition("=")
+        rid, repo_path = rid.strip(), repo_path.strip()
+        example = r"正确示例：backend=D:\Projects\MyApp\backend"
+
+        if not sep:
+            _status("warning", "输入格式不完整：缺少仓库 ID 和等号", example)
+            continue
+        if not rid:
+            _status("warning", "仓库 ID 不能为空", example)
+            continue
+        if not repo_path:
+            _status("warning", "仓库路径不能为空", example)
+            continue
+        if not REPO_ID_RE.fullmatch(rid):
+            _status(
+                "warning",
+                f"仓库 ID 不符合命名规则：{rid}",
+                "只能使用小写字母、数字和连字符；示例：backend、frontend、api-service",
+            )
+            continue
+        if any(x.partition("=")[0].strip() == rid for x in args.local_repo):
+            _status("warning", f"仓库 ID 重复：{rid}", "请为不同仓库使用不同 ID。")
+            continue
+
+        candidate = Path(os.path.expandvars(repo_path)).expanduser()
+        candidate = (candidate if candidate.is_absolute() else base / candidate).resolve()
+        root = git_root_of(candidate) if candidate.is_dir() else None
+        if root is None or not same_path(Path(root), candidate):
+            _status(
+                "warning",
+                f"该路径不是独立 Git Root：{candidate}",
+                "请填写包含 .git 的仓库根目录，不要填写普通子目录。",
+            )
+            continue
+
+        duplicate = None
+        for existing_spec in args.local_repo:
+            existing_id, existing_sep, existing_path = existing_spec.partition("=")
+            if not existing_sep or not existing_path.strip():
+                continue
+            existing_candidate = Path(
+                os.path.expandvars(existing_path.strip())
+            ).expanduser()
+            existing_candidate = (
+                existing_candidate if existing_candidate.is_absolute()
+                else base / existing_candidate
+            ).resolve()
+            existing_root = (
+                git_root_of(existing_candidate) if existing_candidate.is_dir() else None
+            )
+            if existing_root and same_path(Path(existing_root), Path(root)):
+                duplicate = (existing_id.strip(), Path(existing_root))
+                break
+
+        if duplicate:
+            existing_id, existing_root = duplicate
+            _status(
+                "warning",
+                "该 Git 仓库已经登记",
+                f"已有 ID：{existing_id}；仓库路径：{existing_root}。无需重复录入。",
+            )
+            continue
+
+        args.local_repo.append(f"{rid}={repo_path}")
+        _status(
+            "done",
+            f"已添加本地仓库：{rid}",
+            f"路径：{candidate}；当前已登记：{len(args.local_repo)} 个仓库",
+        )
+
+    if not args.local_repo:
+        raise SystemExitWithCode(
+            EXIT_USAGE,
+            "[参数错误] 本地模式至少需要关联一个 Git 仓库；请先录入仓库，再按回车或 n/N 结束。",
+        )
+
+
 def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
     """交互向导：就地填充 args 的项目名称 / 路径 / 仓库 / 分支 / Project ID 字段。
 
@@ -2317,35 +2414,7 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
     _step(2)
     _section("代码仓库配置")
     if args.local_mode:
-        out("关联已有本地 Git 仓库；不 Clone、不移动源码、不切换分支。")
-        args.local_repo = list(getattr(args, "local_repo", None) or [])
-        if not args.local_repo:
-            while True:
-                raw = ask_input("请输入本地仓库 ID=路径 [回车结束]：").strip()
-                if not raw:
-                    break
-                rid, sep, repo_path = raw.partition("=")
-                rid, repo_path = rid.strip(), repo_path.strip()
-                if not sep or not rid or not repo_path:
-                    _status("warning", "格式错误：需要 ID=路径 形式")
-                    continue
-                if not REPO_ID_RE.fullmatch(rid):
-                    _status("warning", "仓库 ID 必须是小写字母 / 数字 / 连字符 slug")
-                    continue
-                base = Path(os.path.expandvars(str(args.workspace))).expanduser()
-                candidate = Path(os.path.expandvars(repo_path)).expanduser()
-                candidate = (candidate if candidate.is_absolute() else base / candidate).resolve()
-                root = git_root_of(candidate) if candidate.is_dir() else None
-                if root is None or not same_path(Path(root), candidate):
-                    _status("warning", f"该路径不是独立 Git Root：{candidate}")
-                    continue
-                if any(x.partition("=")[0].strip() == rid for x in args.local_repo):
-                    _status("warning", f"仓库 ID 重复：{rid}")
-                    continue
-                args.local_repo.append(f"{rid}={repo_path}")
-        if not args.local_repo:
-            raise SystemExitWithCode(
-                EXIT_USAGE, "[参数错误] 本地模式至少需要关联一个 Git 仓库。")
+        collect_local_repository_specs_interactive(args)
     else:
         out("可以分别配置后端和前端仓库；两者都不配置时，需要提供一个完整的项目仓库。")
         args.repo_branch = list(getattr(args, "repo_branch", None) or [])
