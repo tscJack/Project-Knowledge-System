@@ -44,6 +44,17 @@ SECRET_PATTERNS = [
 ]
 ROW_RE = re.compile(r"^\|\s*(Passed|Failed|Not Run|Blocked)\s*\|")
 
+def _configure_output_encoding() -> None:
+    """管道输出固定为 UTF-8；真实终端保留平台原生 Unicode 输出。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream is not None and not stream.isatty():
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            # StringIO、受限终端包装器等不支持 reconfigure 时保持原行为。
+            pass
+
+
 
 class Collector:
     def __init__(self):
@@ -821,6 +832,7 @@ def check_product(col: Collector):
 
 
 def main(argv: list[str] | None = None) -> int:
+    _configure_output_encoding()
     ap = argparse.ArgumentParser(description="PKS 统一检查器（离线）")
     ap.add_argument("command", choices=CHECK_ORDER + ["all", "index-rebuild"]
                     if False else CHECK_ORDER + ["all", "product"])
