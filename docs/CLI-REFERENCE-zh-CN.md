@@ -64,7 +64,7 @@
 | SSH URI | `ssh://git@host/group/repo.git`、`ssh://git@host:2222/...` | 复用系统 SSH Key / SSH Agent / `~/.ssh/config` |
 | SSH SCP | `git@host:group/repo.git`、`git@192.168.1.100:group/repo.git`、`alias:group/repo.git` | Host Alias 可省略 user@；IPv6 请使用 `ssh://` 标准形式 |
 
-附加规则：`.git` 后缀可选；任意层级 Group / 反向代理子路径均可；合法 URL 编码路径原样保留（不改写、不转大小写）；不限制 Git 服务品牌；`git://` 明文协议默认不支持并给出明确原因；`file://` 与本地路径不是 Git URL（本地已有仓库请直接用 `b0_install.py --repo id=本地路径`）。
+附加规则：`.git` 后缀可选；任意层级 Group / 反向代理子路径均可；合法 URL 编码路径原样保留（不改写、不转大小写）；不限制 Git 服务品牌；`git://` 明文协议默认不支持并给出明确原因；`file://` 与本地路径不是 Git URL（本地已有仓库请使用统一入口 `pks.py init --local-repo ID=PATH`）。
 
 ### 2.3 `init --local-repo`：已有本地项目接入
 
@@ -88,13 +88,12 @@ python /path/to/Project-Knowledge-System/pks.py init `
 | 参数 | 说明 |
 |---|---|
 | `--workspace PATH` | 已有 Workspace，必须存在且位于所有源码 Git Root 之外 |
-| `--repo ID=PATH` | 本地 Git 仓库，可重复；相对路径以 Workspace 为基准，也可传绝对路径；必须指向独立 Git Root |
+| `--local-repo ID=PATH` | 本地 Git 仓库，可重复；相对路径以 Workspace 为基准，也可传绝对路径；必须指向独立 Git Root |
 | `--instance-path PATH` | 独立 PKS Instance 目录；相对路径以 Workspace 为基准，默认 `<Workspace>/project-pks` |
 | `--project-name NAME` | 项目展示名称（缺省使用 Workspace 目录名） |
 | `--project-id SLUG` | 稳定 Project ID（缺省自动生成） |
-| `--entry MODE` | `AGENTS.md` / `CLAUDE.md` / `pks-root` / `none`；已有入口文件绝不覆盖 |
 | `--dry-run` | 只读验证路径和 Git Root，不创建文件、不运行 B0/B1 |
-| `--yes` | 明确授权创建独立 Instance 并执行 B0/B1；非 dry-run 必需 |
+| `--non-interactive --yes` | 非交互执行时明确授权创建独立 Instance 并执行 B0/B1 |
 | `--verbose` | 展示 B0/B1 子脚本的详细输出 |
 
 安全边界：
