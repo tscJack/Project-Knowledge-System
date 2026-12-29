@@ -12,11 +12,11 @@ Evertrail（原 Project Knowledge System，简称 PKS）是一个帮助 AI Codin
 
 它把项目档案、工程约束、历史 BUG / Feature、接口契约和可复用知识保存在独立的 Project PKS Instance 中。Agent 开始任务时，按任务需要加载相应内容，而不是每次从头扫描整个项目。
 
-PKS 不替代 Agent、Git 或开发者的决策，也不会自动扫描并理解整个代码库。
+Evertrail 不替代 Agent、Git 或开发者的决策，也不会自动扫描并理解整个代码库。
 
 ## 2. 认识三个目录
 
-使用 PKS 时要区分以下目录：
+使用 Evertrail 时要区分以下目录：
 
 | 名称 | 用途 | 示例 |
 |---|---|---|
@@ -37,7 +37,7 @@ Workspace 内的业务源码仓库（例如 `backend/`、`frontend/`）与 `proj
 
 `PyYAML` 和 `jsonschema` 是 PKS 脚本依赖。若尚未安装，`pks.py init` 会在你确认初始化计划后，提示在 PKS 产品仓库内建立隔离 `.venv` 并安装依赖，不会写入全局 Python 环境。也可以按提示手动安装。
 
-## 4. 获取 PKS 产品仓库
+## 4. 获取 Evertrail 产品仓库
 
 在工具目录中 Clone 产品仓库。不要把它放到业务源码仓库内部：
 
@@ -53,7 +53,7 @@ git clone https://github.com/tscJack/Project-Knowledge-System.git
 
 Workspace 是项目代码仓库和 Project PKS Instance 的共同工作区。首次初始化建议选择一个**尚不存在或为空的目录**。
 
-PKS 默认使用启动命令时的当前终端目录作为 Workspace。因此，必须在目标 Workspace 中运行命令，或显式传入 `--workspace`。不要在 PKS 产品仓库根目录运行不带 `--workspace` 的初始化命令。
+Evertrail 默认使用启动命令时的当前终端目录作为 Workspace。因此，必须在目标 Workspace 中运行命令，或显式传入 `--workspace`。不要在 PKS 产品仓库根目录运行不带 `--workspace` 的初始化命令。
 
 ### 5.2 Windows PowerShell
 
@@ -115,16 +115,16 @@ my-app/
 └── frontend/                 # 业务源码仓库，保留自己的 Git
 ```
 
-实际文件会随项目结构和初始化选项变化。PKS 不会为了看起来完整而预先创建所有知识目录。
+实际文件会随项目结构和初始化选项变化。Evertrail 不会为了看起来完整而预先创建所有知识目录。
 
-## 6. 让 Agent 使用 PKS
+## 6. 让 Agent 使用 Evertrail
 
 1. 使用受支持的 Agent / Harness 打开 Workspace，而不是只打开单个源码子目录。
 2. 确认 Agent 能发现 Workspace 的 PKS 入口（例如 `AGENTS.md`）并能通过 `.pks-workspace.yaml` 定位 Project PKS Instance。
 3. 如果 Workspace 已有自己的 `AGENTS.md` 或 `CLAUDE.md`，不要覆盖原内容；按使用手册的入口合并规则处理。
 4. 直接提出一个真实开发任务，例如：“请修复登录接口在无效 Token 下返回错误状态码的问题，并补充回归测试。”
 
-PKS 会按照现有规则进行任务路由和必要的历史 / 知识发现。不要把“全量理解项目”“初始化全部知识”作为每个新会话的固定前置步骤。
+Evertrail 会按照现有规则进行任务路由和必要的历史 / 知识发现。不要把“全量理解项目”“初始化全部知识”作为每个新会话的固定前置步骤。
 
 如果 Agent 没有读取入口，先检查 Agent 是否打开了 Workspace 根目录，以及当前 Harness 是否支持对应入口文件。兼容性证据和已知限制见[实测兼容性记录](AGENT-HARNESS-COMPATIBILITY.md)。
 
