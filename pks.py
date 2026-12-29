@@ -3076,7 +3076,7 @@ def _resolve_attach_plan(args) -> tuple[InitPlan, list[tuple[str, Path, dict]]]:
             f"[阻断] PKS Instance 位于现有 Git 仓库内部：{instance_git}；"
             "请将实例放在所有源码 Git Root 之外。")
 
-    raw_specs = list(getattr(args, "repo", None) or [])
+    raw_specs = list(getattr(args, "local_repo", None) or [])
     if not raw_specs:
         raise SystemExitWithCode(
             EXIT_USAGE,
