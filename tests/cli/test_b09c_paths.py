@@ -439,7 +439,7 @@ class ProductRuntimeLocatorTest(B09cBase):
         instance = workspace / "project-pks"
         (instance / ".pks").mkdir(parents=True)
         (instance / ".gitignore").write_text(
-            (".pks/local-paths.yaml\\n" if ignore_runtime_path else ".venv/\\n"),
+            (".pks/local-paths.yaml\n" if ignore_runtime_path else ".venv/\n"),
             encoding="utf-8",
         )
         config = {
