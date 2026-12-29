@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -207,6 +208,62 @@ class InstanceUpgradeTest(unittest.TestCase):
         lock = yaml.safe_load((self.instance / ".pks" / "managed-files.lock.yaml").read_text(
             encoding="utf-8"))
         self.assertEqual(lock["managed_files"]["agent-system/CORE-RULES.md"]["state"], "managed")
+
+    def test_preserved_local_identity_survives_matching_template_and_future_template_change(self):
+        target = self.instance / "agent-system" / "CORE-RULES.md"
+        source = self.product / "templates" / "instance" / "agent-system" / "CORE-RULES.md"
+        lock_path = self.instance / ".pks" / "managed-files.lock.yaml"
+        lock = yaml.safe_load(lock_path.read_text(encoding="utf-8"))
+        lock["managed_files"]["agent-system/CORE-RULES.md"]["state"] = "preserved_local"
+        lock["managed_files"]["agent-system/CORE-RULES.md"]["sha256"] = hashlib.sha256(
+            target.read_bytes()
+        ).hexdigest()
+        lock_path.write_text(yaml.safe_dump(lock, allow_unicode=True, sort_keys=False),
+                             encoding="utf-8")
+
+        # 其他模板变化导致 Product Revision 变化，但本文件内容与模板相同。
+        other = self.product / "templates" / "instance" / "README.md"
+        other.write_text(other.read_text(encoding="utf-8") + "\nrevision change\n",
+                         encoding="utf-8")
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertEqual(target.read_bytes(), source.read_bytes())
+        lock = yaml.safe_load(lock_path.read_text(encoding="utf-8"))
+        self.assertEqual(lock["managed_files"]["agent-system/CORE-RULES.md"]["state"],
+                         "preserved_local")
+
+        # 后续本文件模板变化时，仍不得自动覆盖。
+        source.write_text("未来产品规则\n", encoding="utf-8")
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertEqual(target.read_text(encoding="utf-8"), FILES["agent-system/CORE-RULES.md"])
+        lock = yaml.safe_load(lock_path.read_text(encoding="utf-8"))
+        self.assertEqual(lock["managed_files"]["agent-system/CORE-RULES.md"]["state"],
+                         "preserved_local")
+
+        # 只有用户明确接受才解除保护。
+        result, output = self._capture(apply=True, accept=["agent-system/CORE-RULES.md"])
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertEqual(target.read_text(encoding="utf-8"), "未来产品规则\n")
+        lock = yaml.safe_load(lock_path.read_text(encoding="utf-8"))
+        self.assertEqual(lock["managed_files"]["agent-system/CORE-RULES.md"]["state"], "managed")
+
+    def test_upgrade_writes_backup_integrity_manifest_and_execution_report(self):
+        source = self.product / "templates" / "instance" / "agent-system" / "CORE-RULES.md"
+        source.write_text("升级后的规则\n", encoding="utf-8")
+        result, output = self._capture(apply=True)
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertIn("[报告]", output)
+        backup_line = next(line for line in output.splitlines() if "[备份]" in line)
+        backup_root = Path(backup_line.split("：", 1)[1])
+        manifest = json.loads((backup_root / "BACKUP-MANIFEST.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["backup_integrity"], "passed")
+        for entry in manifest["files"]:
+            backup_file = backup_root / entry["backup_path"]
+            self.assertEqual(hashlib.sha256(backup_file.read_bytes()).hexdigest(), entry["sha256"])
+        report = (backup_root / "UPGRADE-REPORT.md").read_text(encoding="utf-8")
+        self.assertIn("升级后完整性", report)
+        self.assertIn("agent-system/CORE-RULES.md", report)
 
     def test_legacy_instance_without_baseline_is_not_silently_overwritten(self):
         self.assertTrue((self.instance / ".pks" / "managed-files.lock.yaml").exists())
