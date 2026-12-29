@@ -810,6 +810,48 @@ class TestBrownfieldAttach(BranchExecutionBase):
         self.assertFalse((ws / ".pks-workspace.yaml").exists())
         self.assertEqual(pks._attach_git_snapshot(repo), before)
 
+    def test_interactive_local_init_shows_confirmation_step_before_plan_and_prompt(self):
+        ws = self.tmp / "confirmation-workspace"
+        source = self.make_local_repo(self.tmp / "confirmation-source", {
+            "pom.xml": POM,
+            "src/main/java/App.java": "public class App {}\\n",
+        })
+        instance = self.tmp / "confirmation-instance"
+        args = argparse.Namespace(
+            workspace=str(ws),
+            instance_path=str(instance),
+            local_repo=[f"backend={source}"],
+            project_name="confirmation-project",
+            project_id="confirmation-project",
+            entry="AGENTS.md",
+            dry_run=False,
+            yes=False,
+            verbose=False,
+        )
+        before = pks._attach_git_snapshot(source)
+
+        with mock.patch.object(pks, "ask_confirm", return_value=False) as confirm:
+            rc, output = capture(
+                lambda: pks._run_local_repository_init(
+                    args, interactive=True, deps_missing=[]
+                )
+            )
+
+        self.assertEqual(rc, pks.EXIT_USAGE)
+        self.assertIn("▶ 3 确认初始化", output)
+        self.assertLess(
+            output.index("▶ 3 确认初始化"),
+            output.index("已有项目接入计划（Brownfield Attach）"),
+        )
+        self.assertLess(
+            output.index("已有项目接入计划（Brownfield Attach）"),
+            output.index("确认开始初始化？[y/N]："),
+        )
+        confirm.assert_called_once_with("确认开始初始化？[y/N]：")
+        self.assertFalse(instance.exists())
+        self.assertFalse((ws / ".pks-workspace.yaml").exists())
+        self.assertEqual(pks._attach_git_snapshot(source), before)
+
     def test_attach_supports_source_repo_outside_workspace_on_same_volume(self):
         ws = self.tmp / "separate-pks-workspace"
         ws.mkdir()
