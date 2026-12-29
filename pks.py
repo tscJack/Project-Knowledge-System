@@ -2977,8 +2977,9 @@ def _resolve_attach_plan(args) -> tuple[InitPlan, list[tuple[str, Path, dict]]]:
     if instance.exists():
         raise SystemExitWithCode(
             EXIT_BLOCKED, f"[阻断] PKS Instance 目标已存在，不覆盖已有目录：{instance}")
-    if is_within(instance, product_root):
-        raise SystemExitWithCode(EXIT_BLOCKED, "[阻断] PKS Instance 不能位于 PKS 产品仓库内部。")
+    if is_within(instance, product_root) or is_within(product_root, instance):
+        raise SystemExitWithCode(
+            EXIT_BLOCKED, "[阻断] PKS Instance 不能与 PKS 产品仓库重叠或包含 PKS 产品仓库。")
     instance_git = nearest_existing_git_root(instance)
     if instance_git is not None:
         raise SystemExitWithCode(
