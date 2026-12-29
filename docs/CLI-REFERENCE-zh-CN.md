@@ -346,7 +346,7 @@ python "$PksRoot\pks.py" runtime bind --instance "$InstancePath" --dry-run
 python "$PksRoot\pks.py" runtime bind --instance "$InstancePath" --yes
 ```
 
-命令只更新目标 Instance 的 .pks/local-paths.yaml，保留 workspace_root 和项目数据；会检查目标实例、Workspace、.gitignore 与当前产品目录。非交互执行必须提供 --yes。如果旧配置使用 @workspace 但缺少本机 Workspace 路径，可通过 --workspace <PATH> 显式补充；不会自动扫描磁盘寻找产品仓库。
+命令只更新目标 Instance 的 .pks/local-paths.yaml，保留 workspace_root 和项目数据；会检查目标实例、Workspace 与当前产品目录，并要求目标是独立 Git Root、local-paths 已被实例 .gitignore 忽略且当前未被 Git 跟踪。任一条件不满足都会阻断写入。非交互执行必须提供 --yes。如果旧配置使用 @workspace 但缺少本机 Workspace 路径，可通过 --workspace <PATH> 显式补充；不会自动扫描磁盘寻找产品仓库。
 
 Agent 只有在确实需要执行 PKS 自动化脚本或 Checker 时，才读取 product_root 并调用共享产品目录中的工具。普通任务仍以 Instance 规则和项目知识为主，不要求每次会话读取产品源码库。
 
