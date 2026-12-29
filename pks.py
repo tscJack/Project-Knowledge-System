@@ -2615,11 +2615,19 @@ def edit_project_settings_interactive(args, plan: InitPlan, *, local_mode: bool)
             out(f"  {error}")
         raw = ask_input("请重新输入 Workspace 路径 [回车保持原值]：").strip()
 
-    current_instance = Path(args.instance_path).resolve()
-    raw = ask_input(f"PKS Instance 路径 [回车保持：{current_instance}]：").strip()
+    original_workspace = Path(plan.workspace).resolve()
+    current_instance = Path(plan.instance_dir()).resolve()
+    instance_was_default = same_path(
+        current_instance, original_workspace / INSTANCE_NAME
+    )
+    workspace_changed = not same_path(Path(args.workspace), original_workspace)
+    suggested_instance = (Path(args.workspace) / INSTANCE_NAME
+                          if workspace_changed and instance_was_default
+                          else current_instance)
+    raw = ask_input(f"PKS Instance 路径 [回车使用建议值：{suggested_instance}]：").strip()
     candidate = (interactive_instance_path(
         raw, Path(args.workspace), local_mode=local_mode
-    ) if raw else current_instance)
+    ) if raw else suggested_instance)
     while True:
         errors = instance_quick_check(Path(args.workspace), candidate)
         if not errors:
@@ -2628,17 +2636,16 @@ def edit_project_settings_interactive(args, plan: InitPlan, *, local_mode: bool)
         _status("warning", "PKS Instance 路径不可用")
         for error in errors:
             out(f"  {error}")
-        raw = ask_input("请重新输入 PKS Instance 路径 [回车保持原值]：").strip()
+        raw = ask_input("请重新输入 PKS Instance 路径 [回车恢复原 Workspace 与 Instance 路径]：").strip()
         if not raw:
+            # 原计划在进入编辑前已通过完整预检；恢复原路径是安全且可预期的退出方式。
+            args.workspace = str(original_workspace)
+            args.instance_path = str(current_instance)
             candidate = current_instance
-            if candidate == Path(args.instance_path).resolve():
-                # 原路径仍然无效时，不允许以回车绕过校验。
-                _status("warning", "当前 Instance 路径仍不可用", "请提供其他路径或取消本次编辑。")
-                continue
-        else:
-            candidate = interactive_instance_path(
-                raw, Path(args.workspace), local_mode=local_mode
-            )
+            break
+        candidate = interactive_instance_path(
+            raw, Path(args.workspace), local_mode=local_mode
+        )
 
 
 def edit_remote_repositories_interactive(args, plan: InitPlan) -> None:
