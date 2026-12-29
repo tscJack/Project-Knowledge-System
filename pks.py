@@ -2319,29 +2319,30 @@ def wizard_collect(args) -> None:
     if args.local_mode:
         out("关联已有本地 Git 仓库；不 Clone、不移动源码、不切换分支。")
         args.local_repo = list(getattr(args, "local_repo", None) or [])
-        while True:
-            raw = ask_input("请输入本地仓库 ID=路径 [回车结束]：").strip()
-            if not raw:
-                break
-            rid, sep, repo_path = raw.partition("=")
-            rid, repo_path = rid.strip(), repo_path.strip()
-            if not sep or not rid or not repo_path:
-                _status("warning", "格式错误：需要 ID=路径 形式")
-                continue
-            if not REPO_ID_RE.fullmatch(rid):
-                _status("warning", "仓库 ID 必须是小写字母 / 数字 / 连字符 slug")
-                continue
-            base = Path(os.path.expandvars(str(args.workspace))).expanduser()
-            candidate = Path(os.path.expandvars(repo_path)).expanduser()
-            candidate = (candidate if candidate.is_absolute() else base / candidate).resolve()
-            root = git_root_of(candidate) if candidate.is_dir() else None
-            if root is None or not same_path(Path(root), candidate):
-                _status("warning", f"该路径不是独立 Git Root：{candidate}")
-                continue
-            if any(x.partition("=")[0].strip() == rid for x in args.local_repo):
-                _status("warning", f"仓库 ID 重复：{rid}")
-                continue
-            args.local_repo.append(f"{rid}={repo_path}")
+        if not args.local_repo:
+            while True:
+                raw = ask_input("请输入本地仓库 ID=路径 [回车结束]：").strip()
+                if not raw:
+                    break
+                rid, sep, repo_path = raw.partition("=")
+                rid, repo_path = rid.strip(), repo_path.strip()
+                if not sep or not rid or not repo_path:
+                    _status("warning", "格式错误：需要 ID=路径 形式")
+                    continue
+                if not REPO_ID_RE.fullmatch(rid):
+                    _status("warning", "仓库 ID 必须是小写字母 / 数字 / 连字符 slug")
+                    continue
+                base = Path(os.path.expandvars(str(args.workspace))).expanduser()
+                candidate = Path(os.path.expandvars(repo_path)).expanduser()
+                candidate = (candidate if candidate.is_absolute() else base / candidate).resolve()
+                root = git_root_of(candidate) if candidate.is_dir() else None
+                if root is None or not same_path(Path(root), candidate):
+                    _status("warning", f"该路径不是独立 Git Root：{candidate}")
+                    continue
+                if any(x.partition("=")[0].strip() == rid for x in args.local_repo):
+                    _status("warning", f"仓库 ID 重复：{rid}")
+                    continue
+                args.local_repo.append(f"{rid}={repo_path}")
         if not args.local_repo:
             raise SystemExitWithCode(
                 EXIT_USAGE, "[参数错误] 本地模式至少需要关联一个 Git 仓库。")
