@@ -21,6 +21,26 @@
 
 `pks.py init` 是编排层：内部复用 `scripts/b0_install.py`、`scripts/b1_profile.py`、`scripts/validate_instance.py`、`scripts/pks_check.py`，不复制其核心业务逻辑。底层脚本继续保留给维护者（见 [`../scripts/README.md`](../scripts/README.md)）。
 
+### 1.1 Agent 入口检查与统一工作流入口
+
+```powershell
+# 只读检查 Workspace → Instance → 固定规则文件入口链
+python /path/to/Project-Knowledge-System/pks.py agent check --workspace "D:\\work\\my-app"
+python /path/to/Project-Knowledge-System/pks.py agent check --workspace "D:\\work\\my-app" --json
+
+# 统一工作流入口；子命令参数由原有脚本解析
+python /path/to/Project-Knowledge-System/pks.py workflow --help
+python /path/to/Project-Knowledge-System/pks.py workflow bug --help
+python /path/to/Project-Knowledge-System/pks.py workflow feature --help
+python /path/to/Project-Knowledge-System/pks.py workflow route --instance "D:\\work\\my-app\\project-pks" --request "任务描述"
+python /path/to/Project-Knowledge-System/pks.py workflow knowledge --help
+python /path/to/Project-Knowledge-System/pks.py workflow check all --instance "D:\\work\\my-app\\project-pks"
+```
+
+`agent check` 只读检查 Workspace 指针、Instance Config Schema、Instance 固定入口文件和 Workspace Agent 入口引用；不执行修复，不覆盖 `AGENTS.md` / `CLAUDE.md`。它不能验证某个 Agent / Harness 是否在运行时实际读取了文件，报告会明确标记“未验证”。
+
+`workflow` 是薄转发层：使用当前 Python 解释器、`shell=False` 和产品仓库作为工作目录，调用现有 `scripts/` 工具；原参数与退出码原样传递，不复制工作流实现。
+
 ## 2. `init` 参数
 
 | 参数 | 说明 |

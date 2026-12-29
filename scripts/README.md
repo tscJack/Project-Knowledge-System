@@ -73,6 +73,19 @@ python -m pip install PyYAML jsonschema
 
 从产品仓库根目录执行。
 
+普通日常使用优先从产品根目录统一入口调用，避免记忆底层脚本文件名：
+
+```bash
+python pks.py workflow route --instance /path/to/project-pks --request "任务描述"
+python pks.py workflow bug --help
+python pks.py workflow feature --help
+python pks.py workflow knowledge --help
+python pks.py workflow check all --instance /path/to/project-pks
+```
+
+统一入口不改变底层脚本契约；需要查看每个工作流的完整参数时，将 `--help` 传给对应子命令。维护者仍可直接运行 `python scripts/<script>.py ...`。
+
+
 ```bash
 # 产品发行资产检查
 python scripts/pks_check.py product

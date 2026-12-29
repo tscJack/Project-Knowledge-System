@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- **Agent 入口诊断：** 新增只读命令 `pks.py agent check --workspace <PATH>`，检查 Workspace 指针 Schema、Instance Config Schema、Instance 固定入口文件及 Workspace `AGENTS.md` / `CLAUDE.md` 引用；明确区分磁盘配置检查与 Harness 实际加载验证，不自动修改用户入口文件。
+- **统一工作流 CLI：** 新增 `pks.py workflow` 薄转发入口，统一调用 BUG、Feature、Route、Knowledge 与 Checker 现有脚本，沿用原参数、退出码和业务门禁，不复制工作流实现。
+- **删除防护边界：** 补充 Harness 层最小文件权限、系统/凭据目录拒绝和危险命令人工审批建议；明确 PKS 预检不能代替 Harness 权限或操作系统沙箱。
+
 - **Instance Upgrade（受控升级）：** 新 Instance 在 B0 自动生成受管文件 SHA-256 安装基线；新增 `pks.py instance upgrade`，默认只读检查版本/升级协议兼容性、Config Schema 和受管文件差异。用户确认后才应用更新，缺少基线或被本地修改的文件默认保留；支持逐文件明确接受覆盖，升级前备份、升级后校验、失败自动回滚。不会删除旧文件或修改项目画像、Repository、BUG、Feature、Task、Knowledge、Skill 等项目自有数据。
 
 - **删除操作安全约束：** Core Rules 与实例模板新增删除保护边界；新增只读 CLI `pks safety delete-check`，校验 Active Source Repository / 任务 scope、系统与 PKS 关键路径、敏感文件、递归目录内容、Symbolic Link / Junction 和 Git 未提交状态。预检不执行删除，且不替代用户授权或操作系统沙箱。
