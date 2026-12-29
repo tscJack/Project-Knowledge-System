@@ -122,3 +122,8 @@ PKS 不依赖数据库、RAG、向量数据库、知识图谱、常驻服务或�
 ## 许可证
 
 PKS 使用 [Apache License 2.0](LICENSE)。使用、修改和分发时请遵守许可证条款。
+
+
+## 删除操作安全
+
+PKS 为 Agent 删除操作提供只读路径预检：`python pks.py safety delete-check`。它检查任务范围、Active Source Repository、系统与 PKS 受保护路径、递归目录内容及 Git 未提交状态。预检不执行删除；预检通过仍需用户授权。详细规则见 [删除操作安全约束](docs/DELETE-SAFETY-zh-CN.md)。
