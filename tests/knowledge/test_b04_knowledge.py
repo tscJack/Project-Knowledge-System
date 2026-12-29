@@ -496,6 +496,145 @@ class TestEvolutionAndFreshness(B04TestBase):
         self.assertLessEqual(len(json.dumps(d)), 500)  # 引用 ID/路径，不复制正文
 
 
+class TestKnowledgeSearchEnhancement(B04TestBase):
+    """H2：检索召回、相关性、元数据展示与单条异常隔离。"""
+
+    def test_search_matches_longer_chinese_business_description(self):
+        self.write_canonical("KNOW-DEMO-101", title="权限分配规则",
+                             keywords="'权限分配', 'permission assignment'")
+        r = run_script("knowledge_check.py", "search", "--instance", self.instance,
+                       "--keyword", "调整权限分配逻辑")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("KNOW-DEMO-101", r.stdout)
+        self.assertIn("query_contains", r.stdout)
+
+    def test_search_does_not_match_unrelated_chinese_phrase(self):
+        self.write_canonical("KNOW-DEMO-102", title="权限分配规则", keywords="'权限分配'")
+        r = run_script("knowledge_check.py", "search", "--instance", self.instance,
+                       "--keyword", "用户权限管理")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("0 hits", r.stdout)
+
+    def test_search_repeated_keywords_and_deterministic_order(self):
+        self.write_canonical("KNOW-DEMO-103", title="缓存失效规则", keywords="'缓存失效', 'cache invalidation'")
+        self.write_canonical("KNOW-DEMO-104", title="分页约定", keywords="'分页', 'pagination'")
+        r = run_script("knowledge_check.py", "search", "--instance", self.instance,
+                       "--keyword", "缓存失效", "--keyword", "pagination")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("KNOW-DEMO-103", r.stdout)
+        self.assertIn("KNOW-DEMO-104", r.stdout)
+        self.assertLess(r.stdout.index("KNOW-DEMO-103"), r.stdout.index("KNOW-DEMO-104"))
+
+    def test_search_displays_status_verification_scope_and_freshness(self):
+        self.write_canonical("KNOW-DEMO-105", title="分页约定", status="active", verification="verified",
+                             verified_at='"2000-01-01"', interval="30", review_after='"2000-01-31"',
+                             keywords="'分页'")
+        r = run_script("knowledge_check.py", "search", "--instance", self.instance, "--keyword", "分页")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for expected in ("status=active", "verification=verified", "需复核（已过期）", "repositories=backend"):
+            self.assertIn(expected, r.stdout)
+
+    def test_search_isolates_malformed_frontmatter(self):
+        self.write_canonical("KNOW-DEMO-106", title="缓存规则", keywords="'缓存'")
+        broken = self.instance / "knowledge" / "domains" / "backend" / "KNOW-DEMO-107-broken.md"
+        broken.write_text("---\nid: [broken\n---\n损坏记录\n", encoding="utf-8")
+        r = run_script("knowledge_check.py", "search", "--instance", self.instance, "--keyword", "缓存")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("KNOW-DEMO-106", r.stdout)
+        self.assertIn("Frontmatter YAML 无法解析", r.stdout)
+        self.assertIn("warnings: 1", r.stdout)
+
+    def test_search_empty_keyword_does_not_match_everything(self):
+        self.write_canonical("KNOW-DEMO-108", title="缓存规则", keywords="'缓存'")
+        r = run_script("knowledge_check.py", "search", "--instance", self.instance,
+                       "--keyword", "   ")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("0 hits", r.stdout)
+        self.assertNotIn("KNOW-DEMO-108", r.stdout)
+
+    def _write_raw_keywords(self, know_id, title, keywords_yaml):
+        """覆盖 Frontmatter 的 keywords 原始 YAML，用于构造损坏 keywords 数据。"""
+        f = self.write_canonical(know_id, title=title, keywords="'占位'")
+        text = f.read_text(encoding="utf-8").replace("keywords: ['占位']", f"keywords: {keywords_yaml}")
+        f.write_text(text, encoding="utf-8")
+        return f
+
+    def test_search_isolates_invalid_keywords_even_when_title_matches(self):
+        """keywords 非 list 或含非字符串元素时整条隔离，标题命中也不能绕过。"""
+        self.write_canonical("KNOW-DEMO-110", title="合法权限记录", keywords="'权限分配'")
+        invalid_cases = [
+            ("KNOW-DEMO-111", "string", '"权限分配"'),
+            ("KNOW-DEMO-112", "number", "123"),
+            ("KNOW-DEMO-113", "object", "{bad: value}"),
+            ("KNOW-DEMO-114", "null", "null"),
+            ("KNOW-DEMO-115", "list-non-string", '["权限分配", 123, {bad: true}, null]'),
+        ]
+        for know_id, _label, keywords_yaml in invalid_cases:
+            with self.subTest(case=_label):
+                self._write_raw_keywords(know_id, "权限分配规则", keywords_yaml)
+        r = run_script("knowledge_check.py", "search", "--instance", self.instance,
+                       "--keyword", "权限分配")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        hit_lines = [line for line in r.stdout.splitlines() if line.startswith("[Hit]")]
+        self.assertTrue(any("KNOW-DEMO-110" in line for line in hit_lines),
+                        "合法记录仍应正常命中")
+        self.assertIn("keywords 类型异常", r.stdout)
+        self.assertIn("keywords 包含非字符串元素", r.stdout)
+        self.assertIn("warnings: 5", r.stdout)
+        for know_id, _label, _keywords_yaml in invalid_cases:
+            self.assertFalse(any(know_id in line for line in hit_lines),
+                             f"损坏 keywords 记录 {know_id} 不应进入命中结果")
+
+    def test_cjk_bigrams_respect_contiguous_boundaries(self):
+        """仅在连续 CJK 片段内部生成二元组，不跨越英文/标点/空格/数字边界。"""
+        from knowledge_check import _cjk_bigrams
+        self.assertEqual(_cjk_bigrams("权限分配"), {"权限", "限分", "分配"})
+        for value in ("权限 API 分配", "权限-分配", "权限  分配", "权限123分配"):
+            with self.subTest(value=value):
+                bigrams = _cjk_bigrams(value)
+                self.assertNotIn("限分", bigrams)
+                self.assertIn("权限", bigrams)
+                self.assertIn("分配", bigrams)
+
+    def test_search_does_not_match_across_cjk_boundaries(self):
+        """原文中的 权限 API 分配 / 权限-分配 / 权限  分配 / 权限123分配 不得命中查询 权限分配。"""
+        titles = ("权限 API 分配", "权限-分配", "权限  分配", "权限123分配")
+        for idx, title in enumerate(titles, start=120):
+            self.write_canonical(f"KNOW-DEMO-{idx}", title=title, keywords="")
+        r = run_script("knowledge_check.py", "search", "--instance", self.instance,
+                       "--keyword", "权限分配")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("0 hits", r.stdout)
+        hit_lines = [line for line in r.stdout.splitlines() if line.startswith("[Hit]")]
+        for idx in range(120, 124):
+            self.assertFalse(any(f"KNOW-DEMO-{idx}" in line for line in hit_lines))
+
+    def test_search_keeps_contiguous_cjk_and_mixed_keyword_matching(self):
+        """修复边界拼接后，连续中文短语、英文/数字混合关键词匹配保持正常。"""
+        self.write_canonical("KNOW-DEMO-130", title="权限分配规则", keywords="'权限分配'")
+        self.write_canonical("KNOW-DEMO-131", title="网关约定", keywords="'API 网关', 'v2 配置'")
+        self.write_canonical("KNOW-DEMO-132", title="特殊权限记录", keywords="'权限分配规'")
+        r1 = run_script("knowledge_check.py", "search", "--instance", self.instance,
+                        "--keyword", "调整权限分配逻辑")
+        self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+        self.assertIn("KNOW-DEMO-130", r1.stdout)
+        self.assertIn("query_contains", r1.stdout)
+        r2 = run_script("knowledge_check.py", "search", "--instance", self.instance,
+                        "--keyword", "API")
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertIn("KNOW-DEMO-131", r2.stdout)
+        r3 = run_script("knowledge_check.py", "search", "--instance", self.instance,
+                        "--keyword", "v2")
+        self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
+        self.assertIn("KNOW-DEMO-131", r3.stdout)
+        r4 = run_script("knowledge_check.py", "search", "--instance", self.instance,
+                        "--keyword", "权限分配制度")
+        self.assertEqual(r4.returncode, 0, r4.stdout + r4.stderr)
+        self.assertIn("KNOW-DEMO-132", r4.stdout)
+        self.assertIn("cjk_overlap:3/4", r4.stdout)
+
+
+
 class TestLifecycleLightweight(unittest.TestCase):
     """覆盖 KL-T09/T35。"""
 
@@ -575,6 +714,25 @@ class TestActivationRules(unittest.TestCase):
             for base in ("core", "templates/instance", "examples/example-instance"):
                 digests.add(hashlib.sha256((PRODUCT_ROOT / base / rel).read_bytes()).hexdigest())
             self.assertEqual(len(digests), 1, f"受管副本不一致: {rel}")
+
+    def test_retrieval_policy_search_result_rule_under_project_knowledge(self):
+        """d. 搜索结果规则必须属于第 3 项“项目知识”，位于 c 之后、第 4 项之前。"""
+        for base in ("core", "templates/instance", "examples/example-instance"):
+            with self.subTest(base=base):
+                text = (PRODUCT_ROOT / base / "retrieval/RETRIEVAL-POLICY.md").read_text(encoding="utf-8")
+                idx3 = text.index("3. **项目知识：**")
+                idxc = text.index("c. 只读取命中 Canonical")
+                idxd = text.index("d. 搜索结果仅是候选导航")
+                idx4 = text.index("4. **项目档案：**")
+                idx5 = text.index("5. **源码与配置：**")
+                self.assertTrue(idxc < idxd < idx4,
+                                f"{base}: d 规则应位于第 3 项 c 之后、第 4 项之前")
+                self.assertTrue(idx3 < idxc < idxd < idx4 < idx5,
+                                f"{base}: 检索次序第 3/4/5 项结构被破坏")
+                d_line = next(line for line in text.splitlines()
+                              if line.strip().startswith("d. 搜索结果仅是候选导航"))
+                self.assertTrue(d_line.startswith("   d. "),
+                                f"{base}: d 规则应使用与 a/b/c 一致的 3 空格缩进")
 
     def test_index_positioning_consistent(self):
         """INDEX.md 定位统一为 User-owned 手工导航；程序化发现以 search 为准。"""
