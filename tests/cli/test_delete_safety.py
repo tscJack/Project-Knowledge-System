@@ -66,6 +66,7 @@ class DeleteSafetyCLITest(unittest.TestCase):
             PY, str(PRODUCT_ROOT / "pks.py"), "safety", "delete-check",
             "--instance", str(self.instance),
             "--scope", str(scope or self.scope),
+            "--json",
         ]
         for target in targets:
             args += ["--target", str(target)]
@@ -81,7 +82,7 @@ class DeleteSafetyCLITest(unittest.TestCase):
 
     def test_exact_file_is_approval_required_and_never_deleted(self):
         target = self.scope / "app.py"
-        result, payload = self.check(target, extra=["--json"])
+        result, payload = self.check(target)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(payload["status"], "approval_required")
         self.assertFalse(payload["deletion_executed"])
