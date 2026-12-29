@@ -1,6 +1,6 @@
 # 贡献规范（CONTRIBUTING）
 
-首次参与 PKS 产品开发，请先阅读 [`docs/DEVELOPER-GUIDE-zh-CN.md`](docs/DEVELOPER-GUIDE-zh-CN.md)，了解产品结构、权威文件和验证流程。本文件定义必须遵守的贡献边界。
+首次参与 Evertrail（原 PKS）产品开发，请先阅读 [`docs/DEVELOPER-GUIDE-zh-CN.md`](docs/DEVELOPER-GUIDE-zh-CN.md)，了解产品结构、权威文件和验证流程。本文件定义必须遵守的贡献边界。
 
 ## 语言要求
 
