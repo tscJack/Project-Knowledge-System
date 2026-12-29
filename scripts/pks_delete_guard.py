@@ -298,6 +298,8 @@ def inspect_delete_plan(
 
         active_repositories = []
         for repo_id, entry in (config.get("repositories") or {}).items():
+            if not isinstance(entry, dict) or entry.get("kind") != "source":
+                continue
             if repo_entry_status(entry) != "active":
                 continue
             try:
