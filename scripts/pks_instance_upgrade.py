@@ -432,23 +432,24 @@ def _plan(instance: Path, product_root: Path,
         current_hash = _sha256(target.read_bytes())
         baseline_hash = (baseline or {}).get("sha256")
         baseline_state = (baseline or {}).get("state", "managed")
-        if current_hash == item["sha256"]:
-            action = "current"
-            reason = "已经是当前产品版本"
-            state = "managed"
-            recorded_hash = item["sha256"]
-        elif baseline_state == "preserved_local":
+        if baseline_state == "preserved_local":
+            # 保留身份优先：内容即使恰好等于当前模板，也不能静默解除保护。
             if dest_key in accept_managed:
                 action = "accept"
-                reason = "用户显式接受覆盖此前保留的本地版本"
+                reason = "用户显式接受解除本地保留并采用当前产品模板"
                 state = "managed"
                 recorded_hash = item["sha256"]
                 accepted_seen.add(dest_key)
             else:
                 action = "preserve"
-                reason = "此前已明确保留为 Instance 本地版本"
+                reason = "此前已明确保留为 Instance 本地版本；持续保留其保护身份"
                 state = "preserved_local"
                 recorded_hash = current_hash
+        elif current_hash == item["sha256"]:
+            action = "current"
+            reason = "已经是当前产品版本"
+            state = "managed"
+            recorded_hash = item["sha256"]
         elif baseline_hash and current_hash == baseline_hash and baseline_state == "managed":
             action = "update"
             reason = "文件未偏离上次安装基线"
