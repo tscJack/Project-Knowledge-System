@@ -305,6 +305,22 @@ class RuntimeCliTests(unittest.TestCase):
         self.assertEqual(code, pks.EXIT_OK)
         self.assertEqual(json.loads(output)["status"], "passed")
 
+    def test_runtime_describe_uses_fixed_script_and_help_only(self):
+        completed = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="usage: bug_workflow.py create --instance PATH", stderr=""
+        )
+        with mock.patch.object(pks_runtime.subprocess, "run", return_value=completed) as run:
+            report = pks_runtime.describe_tool(PRODUCT_ROOT, "bug", "create")
+        command = run.call_args.args[0]
+        self.assertEqual(command, [
+            sys.executable, str(PRODUCT_ROOT / "scripts" / "bug_workflow.py"),
+            "create", "--help",
+        ])
+        self.assertFalse(run.call_args.kwargs["shell"])
+        self.assertEqual(run.call_args.kwargs["timeout"], 15)
+        self.assertEqual(run.call_args.kwargs["env"]["PYTHONDONTWRITEBYTECODE"], "1")
+        self.assertEqual(report["status"], "available")
+
     def test_runtime_describe_returns_argparse_contract_as_json(self):
         code, output = self.call_cli(["runtime", "describe", "route", "--json"])
         self.assertEqual(code, pks.EXIT_OK, output)
