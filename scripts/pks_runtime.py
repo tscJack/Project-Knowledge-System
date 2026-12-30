@@ -354,6 +354,7 @@ def describe_tool(
     command.append("--help")
     child_env = os.environ.copy()
     child_env["PYTHONIOENCODING"] = "utf-8"
+    child_env["PYTHONDONTWRITEBYTECODE"] = "1"
     try:
         result = subprocess.run(
             command,
