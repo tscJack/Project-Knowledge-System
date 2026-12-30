@@ -889,8 +889,8 @@ class TestE2EExecute(B09TestBase):
         plan, _, _, ws = self.make_plan("ws-agents2", [("backend", bare)])
         ws.mkdir(parents=True, exist_ok=True)
         (ws / pks.STATE_DIRNAME).mkdir(parents=True, exist_ok=True)
-        (ws / "AGENTS.md").write_text(
-            "- PKS 实例位置：project-pks/\n", encoding="utf-8")
+        adapter = (pks.PRODUCT_ROOT / "adapters" / "AGENTS.md").read_text(encoding="utf-8")
+        (ws / "AGENTS.md").write_text(adapter, encoding="utf-8")
         (ws / "CLAUDE.md").write_text("# 用户已有 CLAUDE 配置\n", encoding="utf-8")
         claude_before = (ws / "CLAUDE.md").read_bytes()
         entry, status = pks.decide_agent_entry(ws)
