@@ -14,29 +14,35 @@ _ACTION_RE = re.compile(
     re.IGNORECASE,
 )
 _NEGATED_ACTION_RE = re.compile(
-    r"(?:不(?:要|应|得|可|能|会)?|禁止|避免|never\s+|do\s+not\s+|don't\s+)",
+    r"(?:不(?:要|应|得|可|能|会)?|禁止|避免|"
+    r"\\b(?:never|not)\\b|do\\s+not|don't|must\\s+not|should\\s+not)",
     re.IGNORECASE,
 )
-_POINTER_RE = re.compile(r"\.pks-workspace\.yaml", re.IGNORECASE)
-_INSTANCE_FIELD_RE = re.compile(r"\bpks_instance_path\b", re.IGNORECASE)
-_AGENTS_FILE_RE = re.compile(r"\bAGENTS\.md\b", re.IGNORECASE)
-_INSTANCE_AGENT_RE = re.compile(r"project-pks[\\/]+AGENTS\.md", re.IGNORECASE)
+_POINTER_RE = re.compile(r"\\.pks-workspace\\.yaml", re.IGNORECASE)
+_INSTANCE_FIELD_RE = re.compile(r"\\bpks_instance_path\\b", re.IGNORECASE)
+_AGENTS_FILE_RE = re.compile(r"\\bAGENTS\\.md\\b", re.IGNORECASE)
+_INSTANCE_AGENT_RE = re.compile(r"project-pks[\\\\/]+AGENTS\\.md", re.IGNORECASE)
 
 
 def _active_instruction_text(text: str) -> str:
     """移除 HTML 注释和围栏代码块，避免示例或注释被误认作真实指令。"""
     content = re.sub(r"(?s)<!--.*?-->", " ", text)
-    return re.sub(r"(?ms)^\s*```.*?^\s*```\s*$", " ", content)
+    return re.sub(r"(?ms)^\\s*```.*?^\\s*```\\s*$", " ", content)
 
 
-def _has_positive_action(line: str) -> bool:
-    """检查动作词；忽略紧邻动作之前的否定表达。"""
-    for match in _ACTION_RE.finditer(line):
-        prefix = line[max(0, match.start() - 12):match.start()]
-        if _NEGATED_ACTION_RE.search(prefix):
-            continue
-        return True
-    return False
+def _has_positive_action_before(line: str, target_start: int) -> bool:
+    """目标路径前必须存在直接相关的正向动作；忽略被否定的动作。
+
+    只检查目标前 32 个字符，并以最近的动作词为准，避免同一行中
+    与路径无关的其他动作把否定指令误判为有效定位。
+    """
+    prefix = line[max(0, target_start - 32):target_start]
+    actions = list(_ACTION_RE.finditer(prefix))
+    if not actions:
+        return False
+    action = actions[-1]
+    action_prefix = prefix[max(0, action.start() - 32):action.start()]
+    return not _NEGATED_ACTION_RE.search(action_prefix)
 
 
 def agent_entry_is_linked(text: str) -> bool:
@@ -53,22 +59,27 @@ def agent_entry_is_linked(text: str) -> bool:
         return False
 
     lines = _active_instruction_text(text).splitlines()
-    pointer_step = any(
-        _POINTER_RE.search(line)
-        and _INSTANCE_FIELD_RE.search(line)
-        and _has_positive_action(line)
-        for line in lines
-    )
-    instance_step = any(
-        _INSTANCE_FIELD_RE.search(line)
-        and _AGENTS_FILE_RE.search(line)
-        and _has_positive_action(line)
-        for line in lines
-    )
-    legacy_step = any(
-        _INSTANCE_AGENT_RE.search(line) and _has_positive_action(line)
-        for line in lines
-    )
+    pointer_step = False
+    instance_step = False
+    legacy_step = False
+    for line in lines:
+        pointer = _POINTER_RE.search(line)
+        instance_field = _INSTANCE_FIELD_RE.search(line)
+        agents_file = _AGENTS_FILE_RE.search(line)
+        legacy_agent = _INSTANCE_AGENT_RE.search(line)
+
+        if pointer and instance_field and pointer.start() < instance_field.start():
+            pointer_step = (
+                _has_positive_action_before(line, pointer.start())
+                and _has_positive_action_before(line, instance_field.start())
+            )
+        if instance_field and agents_file and instance_field.start() < agents_file.start():
+            instance_step = _has_positive_action_before(line, agents_file.start())
+        if legacy_agent:
+            legacy_step = _has_positive_action_before(line, legacy_agent.start())
+
+        if pointer_step and instance_step:
+            break
     return (pointer_step and instance_step) or legacy_step
 
 
