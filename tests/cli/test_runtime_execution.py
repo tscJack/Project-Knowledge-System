@@ -1,0 +1,237 @@
+# -*- coding: utf-8 -*-
+"""PKS Runtime 静态工具注册、只读检查与统一执行器回归测试。"""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+import sys
+sys.path.insert(0, str(PRODUCT_ROOT))
+import pks  # noqa: E402
+import pks_runtime  # noqa: E402
+
+
+class RuntimeRegistryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="pks-runtime-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        (self.tmp / "scripts").mkdir()
+
+    def test_registry_is_static_and_contains_only_approved_tools(self):
+        tools = pks_runtime.list_tools()
+        ids = [item["tool_id"] for item in tools]
+        self.assertEqual(ids, ["route", "bug", "feature", "knowledge", "check"])
+        self.assertTrue(all(item["entry_point"].startswith("scripts/") for item in tools))
+        self.assertNotIn("init", ids)
+        self.assertNotIn("delete", ids)
+        self.assertNotIn("upgrade", ids)
+
+    def test_runtime_check_passes_all_real_product_entries(self):
+        report = pks_runtime.check_runtime(PRODUCT_ROOT)
+        self.assertEqual(report["status"], "passed", report)
+        self.assertEqual(report["tool_count"], 5)
+        self.assertTrue(all(item["status"] == "passed" for item in report["checks"]))
+
+    def test_runtime_check_blocks_missing_entry(self):
+        report = pks_runtime.check_runtime(self.tmp)
+        self.assertEqual(report["status"], "blocked")
+        self.assertTrue(all(item["status"] == "blocked" for item in report["checks"]))
+
+    def test_registry_duplicate_ids_are_blocked(self):
+        tool = pks_runtime.TOOL_REGISTRY[0]
+        report = pks_runtime.check_runtime(self.tmp, [tool, tool])
+        self.assertEqual(report["status"], "blocked")
+        self.assertIn("重复 Tool ID", report["checks"][0]["detail"])
+
+    def test_registry_path_traversal_is_blocked(self):
+        tool = pks_runtime.RuntimeTool(
+            "bad", "非法工具", "不应执行", "scripts/../outside.py",
+            "Product", "unknown", "none", "none",
+        )
+        report = pks_runtime.check_runtime(self.tmp, [tool])
+        self.assertEqual(report["status"], "blocked")
+        self.assertIn("路径穿越", report["checks"][0]["detail"])
+
+    def test_registry_rejects_absolute_and_backslash_paths(self):
+        for entry in ("/tmp/tool.py", r"scripts\\tool.py"):
+            tool = pks_runtime.RuntimeTool(
+                "bad", "非法工具", "不应执行", entry,
+                "Product", "unknown", "none", "none",
+            )
+            report = pks_runtime.check_runtime(self.tmp, [tool])
+            self.assertEqual(report["status"], "blocked", entry)
+
+    def test_registry_rejects_script_symlink(self):
+        target = self.tmp / "outside.py"
+        target.write_text("print('unsafe')\n", encoding="utf-8")
+        link = self.tmp / "scripts" / "route_task.py"
+        try:
+            link.symlink_to(target)
+        except (OSError, NotImplementedError):
+            self.skipTest("当前平台不允许创建符号链接")
+        report = pks_runtime.check_runtime(self.tmp, [pks_runtime.TOOL_REGISTRY[0]])
+        self.assertEqual(report["status"], "blocked")
+        self.assertIn("符号链接", report["checks"][0]["detail"])
+
+
+class RuntimeExecutionTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="pks-runtime-run-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        (self.tmp / "scripts").mkdir()
+        for tool in pks_runtime.TOOL_REGISTRY:
+            (self.tmp / tool.entry_point).write_text("# test placeholder\n", encoding="utf-8")
+
+    def test_execution_uses_fixed_entry_parameter_array_and_no_shell(self):
+        completed = mock.Mock(returncode=3)
+        with mock.patch.object(pks_runtime.subprocess, "run", return_value=completed) as run:
+            code = pks_runtime.execute_tool(
+                "bug", ["intake", "--instance", "D:/work/project-pks"], self.tmp
+            )
+        self.assertEqual(code, 3)
+        command = run.call_args.args[0]
+        self.assertEqual(command[0], sys.executable)
+        self.assertEqual(Path(command[1]), self.tmp / "scripts" / "bug_workflow.py")
+        self.assertEqual(command[2:], ["intake", "--instance", "D:/work/project-pks"])
+        self.assertIs(run.call_args.kwargs["shell"], False)
+        self.assertEqual(run.call_args.kwargs["cwd"], str(self.tmp))
+        self.assertNotIn("capture_output", run.call_args.kwargs)
+
+    def test_execution_removes_only_cli_separator(self):
+        completed = mock.Mock(returncode=0)
+        with mock.patch.object(pks_runtime.subprocess, "run", return_value=completed) as run:
+            code = pks_runtime.execute_tool("route", ["--", "--request", "hello"], self.tmp)
+        self.assertEqual(code, 0)
+        self.assertEqual(run.call_args.args[0][2:], ["--request", "hello"])
+
+    def test_json_execution_preserves_exit_code_and_captures_output(self):
+        completed = mock.Mock(returncode=4, stdout="blocked\n", stderr="unsafe\n")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), mock.patch.object(
+            pks_runtime.subprocess, "run", return_value=completed
+        ) as run:
+            code = pks_runtime.execute_tool(
+                "feature", ["create", "--name", "example"], self.tmp, json_output=True
+            )
+        payload = json.loads(output.getvalue())
+        self.assertEqual(code, 4)
+        self.assertEqual(payload["tool_id"], "feature")
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["exit_code"], 4)
+        self.assertEqual(payload["stdout"], "blocked\n")
+        self.assertEqual(payload["stderr"], "unsafe\n")
+        self.assertNotIn("argv", payload)
+        self.assertIs(run.call_args.kwargs["shell"], False)
+        self.assertTrue(run.call_args.kwargs["capture_output"])
+
+    def test_unknown_tool_never_executes(self):
+        with mock.patch.object(pks_runtime.subprocess, "run") as run:
+            with self.assertRaises(KeyError):
+                pks_runtime.execute_tool("arbitrary", ["anything.py"], self.tmp)
+        run.assert_not_called()
+
+    def test_entry_symlink_is_blocked_before_execution(self):
+        outside = self.tmp / "outside.py"
+        outside.write_text("# outside\n", encoding="utf-8")
+        entry = self.tmp / "scripts" / "route_task.py"
+        entry.unlink()
+        try:
+            entry.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("当前平台不允许创建符号链接")
+        with mock.patch.object(pks_runtime.subprocess, "run") as run:
+            code = pks_runtime.execute_tool("route", [], self.tmp)
+        self.assertEqual(code, pks_runtime.EXIT_BLOCKED)
+        run.assert_not_called()
+
+    def test_startup_os_error_is_reported_as_runtime_error(self):
+        with mock.patch.object(
+            pks_runtime.subprocess, "run", side_effect=OSError("cannot start")
+        ):
+            with self.assertRaises(pks_runtime.RuntimeExecutionError):
+                pks_runtime.execute_tool("route", [], self.tmp)
+
+
+class RuntimeCliTests(unittest.TestCase):
+    def call_cli(self, argv):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = pks.main(argv)
+        return code, output.getvalue()
+
+    def test_runtime_list_human_and_json(self):
+        code, output = self.call_cli(["runtime", "list"])
+        self.assertEqual(code, pks.EXIT_OK)
+        self.assertIn("route", output)
+        self.assertIn("feature", output)
+
+        code, output = self.call_cli(["runtime", "list", "--json"])
+        self.assertEqual(code, pks.EXIT_OK)
+        self.assertEqual(
+            [item["tool_id"] for item in json.loads(output)["tools"]],
+            ["route", "bug", "feature", "knowledge", "check"],
+        )
+
+    def test_runtime_check_human_and_json(self):
+        code, output = self.call_cli(["runtime", "check"])
+        self.assertEqual(code, pks.EXIT_OK, output)
+        self.assertIn("passed", output)
+
+        code, output = self.call_cli(["runtime", "check", "--json"])
+        self.assertEqual(code, pks.EXIT_OK)
+        self.assertEqual(json.loads(output)["status"], "passed")
+
+    def test_runtime_run_parser_forwards_bottom_layer_arguments(self):
+        args = pks.build_parser().parse_args([
+            "runtime", "run", "route", "--instance", "D:/demo/project-pks",
+            "--request", "任务描述",
+        ])
+        self.assertEqual(args.runtime_tool, "route")
+        self.assertEqual(
+            args.runtime_args,
+            ["--instance", "D:/demo/project-pks", "--request", "任务描述"],
+        )
+        json_args = pks.build_parser().parse_args([
+            "runtime", "run", "--json", "route", "--request", "hello"
+        ])
+        self.assertTrue(json_args.json)
+        self.assertEqual(json_args.runtime_tool, "route")
+        self.assertEqual(json_args.runtime_args, ["--request", "hello"])
+
+    def test_runtime_and_legacy_workflow_share_executor(self):
+        with mock.patch.object(pks, "execute_tool", return_value=3) as execute:
+            args = pks.build_parser().parse_args([
+                "workflow", "bug", "intake", "--instance", "D:/demo/project-pks"
+            ])
+            self.assertEqual(pks.cmd_workflow(args), 3)
+            self.assertEqual(execute.call_args.args[:3], (
+                "bug", ["intake", "--instance", "D:/demo/project-pks"], PRODUCT_ROOT
+            ))
+
+            args = pks.build_parser().parse_args([
+                "runtime", "run", "bug", "intake", "--instance", "D:/demo/project-pks"
+            ])
+            self.assertEqual(pks.cmd_runtime_run(args), 3)
+            self.assertEqual(execute.call_args.args[:3], (
+                "bug", ["intake", "--instance", "D:/demo/project-pks"], PRODUCT_ROOT
+            ))
+
+    def test_runtime_run_json_option_is_not_forwarded(self):
+        with mock.patch.object(pks, "execute_tool", return_value=0) as execute:
+            args = pks.build_parser().parse_args([
+                "runtime", "run", "--json", "route", "--request", "hello"
+            ])
+            self.assertEqual(pks.cmd_runtime_run(args), 0)
+        self.assertTrue(execute.call_args.kwargs["json_output"])
+        self.assertEqual(execute.call_args.args[1], ["--request", "hello"])
+
+
+if __name__ == "__main__":
+    unittest.main()
