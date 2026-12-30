@@ -466,7 +466,7 @@ def cmd_transition(args) -> int:
         set_fm(fm, "next_action", "提交独立复核（P0/P1 非提交者；单人模式走等价自查）")
 
     elif to == "verified":
-        # verification 门禁 + 知识/契约处置 + P0/P1 复核规则（T17/T18）
+        # verification 门禁 + 适用契约处置 + P0/P1 复核规则（T17/T18）
         sev = fm.get("severity")
         reporter = str(fm.get("reporter") or "")
         if sev in ("P0", "P1"):
@@ -499,7 +499,7 @@ def cmd_transition(args) -> int:
         if args.contract_disposition:
             verification_notes.append(f"- 契约处置：{args.contract_disposition}")
         body = re.sub(r"(- 修复方案：)",
-                      lambda m: m.group(1) + "\\n" + "\\n".join(verification_notes),
+                      lambda m: m.group(1) + "\n" + "\n".join(verification_notes),
                       body, count=1)
         set_fm(fm, "verification", "verified")
         set_fm(fm, "next_action", "无未决 follow-up 后关闭")
