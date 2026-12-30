@@ -1175,7 +1175,11 @@ class TestBrownfieldAttach(BranchExecutionBase):
         ws = self.tmp / "existing-workspace"
         ws.mkdir()
         (ws / "README.md").write_text("# Existing application\n", encoding="utf-8")
-        agents = "# Existing Agent instructions\nDo not replace this file.\n"
+        agents = (
+            "# Existing Agent instructions\n"
+            "The project-pks directory stores PKS metadata only.\n"
+            "Do not replace this file.\n"
+        )
         (ws / "AGENTS.md").write_text(agents, encoding="utf-8")
         backend = self.make_local_repo(ws / "backend", {
             "pom.xml": POM,
