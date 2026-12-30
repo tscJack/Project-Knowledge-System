@@ -853,7 +853,7 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         workspace = self.tmp / "agent-entry-manual-merge"
         workspace.mkdir()
         (workspace / "AGENTS.md").write_text(
-            "# Existing instructions\\nKeep this file unchanged.\\n",
+            "# Existing instructions\nKeep this file unchanged.\n",
             encoding="utf-8",
         )
         plan = pks.InitPlan(
