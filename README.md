@@ -160,6 +160,10 @@ python pks.py agent check --workspace <Workspace Path>
 python pks.py runtime list
 python pks.py runtime check
 
+# 查询工具能力与参数契约（JSON 适合 Agent 使用）
+python pks.py runtime describe route --json
+python pks.py runtime describe bug create --json
+
 # 查看或执行各类工作流
 python pks.py runtime run route --help
 python pks.py runtime run bug --help

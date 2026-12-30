@@ -105,7 +105,7 @@ Feature / BUG 收尾（Knowledge Closeout 之后）执行一次轻量检查：�
 1. Product Runtime 是共享的 PKS 产品源码库；Project PKS Instance 只保存项目知识和本机定位，不复制整套产品脚本。
 2. 只有确实需要调用 PKS 自动化脚本或 Checker 时，才读取本 Instance 的 `.pks/local-paths.yaml` 中的 `product_root`；不得把它加入每次会话的默认启动读取集。
 3. 对五个已注册的日常工作流工具（`route`、`bug`、`feature`、`knowledge`、`check`），统一使用 `python <product_root>/pks.py runtime run <Tool ID> ...`；按底层工具契约显式传入当前 Instance 路径。Runtime 只做固定工具分发和参数转发，不替代底层工作流。
-4. 需要确认可用工具时运行 `python <product_root>/pks.py runtime list`；Runtime 入口异常或产品更新后可运行只读检查 `python <product_root>/pks.py runtime check`。不要在每个任务开始时重复运行完整检查。
+4. 需要了解工具能力或参数时运行 `python <product_root>/pks.py runtime describe <Tool ID> --json`；BUG / Feature 可追加子命令（例如 `runtime describe bug create --json`）。参数契约直接来自底层 CLI 的 `argparse --help`，不要复制维护第二份参数表。需要确认可用工具时运行 `runtime list`；Runtime 入口异常或产品更新后可运行只读检查 `runtime check`，不要在每个任务开始时重复检查。
 5. 旧 `pks.py workflow <tool>` 入口继续兼容；新规则优先使用 `runtime run`。Runtime 只接受静态注册的 Tool ID，不接受任意脚本路径或 Shell 命令。
 6. Runtime 不会注入 `--yes`、确认参数或授权。写入、状态转换、升级和其他高风险操作必须继续遵循对应底层工作流的准入和用户授权门禁；不得为了绕过阻断改用其他命令。
 7. 不在 Runtime 注册表中的专用维护操作，继续使用相应产品规则明确指定的独立命令；不得把它们伪装成 Runtime 工具，也不得向 `runtime run` 传入脚本路径。

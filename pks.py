@@ -154,7 +154,7 @@ from git_url import (  # noqa: E402  标准库实现，无第三方依赖
 )
 import pks_ui as ui  # noqa: E402  统一终端输出（标准库）
 from pks_runtime import (  # noqa: E402
-    TOOL_BY_ID, RuntimeExecutionError, check_runtime, execute_tool,
+    TOOL_BY_ID, RuntimeExecutionError, check_runtime, describe_tool, execute_tool,
     format_check_report, list_tools,
 )
 
@@ -5125,6 +5125,36 @@ def cmd_runtime_check(args) -> int:
     return EXIT_OK if report["status"] == "passed" else EXIT_BLOCKED
 
 
+def cmd_runtime_describe(args) -> int:
+    """从底层 CLI 帮助读取工具能力与参数契约。"""
+    try:
+        report = describe_tool(
+            PRODUCT_ROOT,
+            args.runtime_tool,
+            getattr(args, "subcommand", None),
+        )
+    except KeyError as exc:
+        raise SystemExitWithCode(EXIT_USAGE, "未知 Runtime 工具") from exc
+    except ValueError as exc:
+        raise SystemExitWithCode(EXIT_USAGE, str(exc)) from exc
+    except RuntimeExecutionError as exc:
+        raise SystemExitWithCode(EXIT_ERROR, str(exc)) from exc
+
+    if getattr(args, "json", False):
+        out(json.dumps(report, ensure_ascii=False, sort_keys=True))
+    else:
+        tool = report["tool"]
+        out(f"{tool['label']}（{tool['tool_id']}）")
+        out(f"用途：{tool['description']}")
+        out(f"作用范围：{tool['scope']}")
+        out(f"副作用：{tool['side_effects']}")
+        out(f"前置检查：{tool['preflight']}")
+        out(f"授权约束：{tool['confirmation']}")
+        out("参数契约来源：底层 argparse --help（唯一事实来源）")
+        out(report["parameter_contract"]["help_text"] or report.get("detail", "未能获取帮助信息"))
+    return int(report["exit_code"])
+
+
 def cmd_runtime_run(args) -> int:
     """执行静态注册表中的工具，不接受任意脚本路径。"""
     try:
@@ -6424,6 +6454,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_runtime_check.add_argument("--json", action="store_true",
                                  help="输出机器可读检查结果")
     p_runtime_check.set_defaults(func=cmd_runtime_check)
+
+    p_runtime_describe = runtime_sub.add_parser(
+        "describe", help="查询工具能力与底层 CLI 参数契约（不执行工作流）"
+    )
+    p_runtime_describe.add_argument(
+        "runtime_tool", choices=sorted(TOOL_BY_ID), help="静态注册的 Tool ID"
+    )
+    p_runtime_describe.add_argument(
+        "subcommand", nargs="?", help="仅 bug / feature 支持子命令级帮助查询"
+    )
+    p_runtime_describe.add_argument(
+        "--json", action="store_true", help="输出机器可读能力与参数契约"
+    )
+    p_runtime_describe.set_defaults(func=cmd_runtime_describe)
 
     p_runtime_run = runtime_sub.add_parser(
         "run", help="执行静态允许列表中的工具；底层参数原样转发"

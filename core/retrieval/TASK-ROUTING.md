@@ -18,7 +18,7 @@
 python <product_root>/pks.py runtime run route --instance <Instance Path> --request "任务描述"
 ```
 
-Route Result 默认只输出到标准输出，不持久化。除非用户明确要求保存路由结果，否则不要添加底层 `--out`。如果 Runtime 工具列表需要确认，可使用 `python <product_root>/pks.py runtime list`；不要在每次任务中重复全量检查。不得直接拼接或执行任意脚本路径。
+Route Result 默认只输出到标准输出，不持久化。除非用户明确要求保存路由结果，否则不要添加底层 `--out`。如果需要确认工具参数，按需使用 `python <product_root>/pks.py runtime describe route --json`；BUG / Feature 子命令参数可使用 `runtime describe bug <subcommand> --json` 或 `runtime describe feature <subcommand> --json` 查询。参数帮助来自底层 CLI，不要自行编造或维护第二份参数表。如果 Runtime 工具列表需要确认，可使用 `python <product_root>/pks.py runtime list`；不要在每次任务中重复全量检查。不得直接拼接或执行任意脚本路径。
 
 ## 2. Task Type 与 Workflow 唯一映射
 

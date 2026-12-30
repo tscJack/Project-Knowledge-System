@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- **Runtime 能力发现与参数契约：** 新增 `pks.py runtime describe`，从五类底层工具自身的 argparse 帮助动态读取能力说明和参数契约，支持 JSON 输出及 BUG / Feature 子命令级查询；不复制维护第二份参数定义，不执行实际工作流。Agent Core Rules 与 Instance 模板同步加入按需查询规则。
 - **Runtime 统一执行入口：** 新增 `pks.py runtime list / check / run`，以静态注册表发现并受控执行 Route、BUG、Feature、Knowledge 与 Checker 五类工具；统一入口复用原有工作流脚本、参数契约、退出码和授权门禁。旧 `workflow` 命令保持兼容；固定脚本入口检查拒绝路径穿越、符号链接 / Junction / Reparse Point 及任意脚本路径。Agent Core Rules / Task Routing 与 Instance 模板同步改为优先使用 Runtime，不纳入初始化、删除预检、Instance Upgrade、Repository 生命周期和本机 Runtime 绑定等专用命令。
 
 - **轻量任务工作流：** 为局部文案、标签、样式等低风险修改明确 quick-change 路径，默认不创建 Feature / BUG / Handoff / ADR / Candidate，不执行完整知识收尾或全量 Checker；路由发现 API、数据、安全权限、外部集成、跨端或目标角色未决等信号时增加复核提示，要求升级到适用完整流程。

@@ -309,6 +309,85 @@ def execute_tool(
         raise RuntimeExecutionError(message) from exc
 
 
+
+def describe_tool(
+    product_root: Path,
+    tool_id: str,
+    subcommand: str | None = None,
+) -> dict:
+    """从底层 argparse 获取工具帮助；不复制或维护第二份参数定义。"""
+    tool = TOOL_BY_ID.get(tool_id)
+    if tool is None:
+        raise KeyError(tool_id)
+    if subcommand is not None:
+        if tool_id not in {"bug", "feature"}:
+            raise ValueError(f"工具 {tool_id} 不支持子命令级能力查询")
+        if not isinstance(subcommand, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", subcommand):
+            raise ValueError("子命令只能使用小写字母、数字和连字符")
+
+    try:
+        root = Path(product_root).resolve()
+    except OSError as exc:
+        raise RuntimeExecutionError(
+            f"无法安全解析产品根目录：{exc.__class__.__name__}"
+        ) from exc
+    entry_problem = _entry_error(root, tool)
+    if entry_problem:
+        return {
+            "status": "blocked",
+            "tool": asdict(tool),
+            "parameter_contract": {
+                "source": "argparse --help",
+                "format": "text/plain",
+                "scope": "subcommand" if subcommand else "tool",
+                "subcommand": subcommand,
+                "help_text": "",
+            },
+            "exit_code": EXIT_BLOCKED,
+            "detail": entry_problem,
+        }
+
+    script = root.joinpath(*PurePosixPath(tool.entry_point).parts)
+    command = [sys.executable, str(script)]
+    if subcommand is not None:
+        command.append(subcommand)
+    command.append("--help")
+    child_env = os.environ.copy()
+    child_env["PYTHONIOENCODING"] = "utf-8"
+    child_env["PYTHONDONTWRITEBYTECODE"] = "1"
+    try:
+        result = subprocess.run(
+            command,
+            cwd=str(root),
+            shell=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=child_env,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeExecutionError(
+            f"无法读取 Runtime 工具 {tool_id} 的参数契约：{exc.__class__.__name__}"
+        ) from exc
+
+    help_text = (result.stdout or result.stderr or "").strip()
+    return {
+        "status": "available" if result.returncode == 0 else "unavailable",
+        "tool": asdict(tool),
+        "parameter_contract": {
+            "source": "argparse --help",
+            "source_of_truth": True,
+            "format": "text/plain",
+            "scope": "subcommand" if subcommand else "tool",
+            "subcommand": subcommand,
+            "help_text": help_text,
+        },
+        "exit_code": int(result.returncode),
+    }
+
+
 def format_check_report(report: dict) -> str:
     rows = ["PKS Runtime 检查", "────────────────────────────────────────"]
     for item in report["checks"]:
