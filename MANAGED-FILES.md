@@ -54,7 +54,7 @@
 
 | Instance Path | 创建时机 | 内容 |
 |---|---|---|
-| `.pks/config.yaml` | B0 | 用户维护的 Workspace / Repository 配置与生命周期注册；升级器只允许单独更新 `pks.product_version`，其他字段保持不变 |
+| `agent-system/CORE-RULES.local.md` | Instance 按需创建 | 用户维护的项目专属规则补充；只允许增加约束，不得覆盖或解除产品 `CORE-RULES.md` 的安全底线；产品升级永不覆盖 |\n| `.pks/config.yaml` | B0 | 用户维护的 Workspace / Repository 配置与生命周期注册；升级器只允许单独更新 `pks.product_version`，其他字段保持不变 |
 | `.pks/bootstrap-state.yaml` | B0 | 初始化里程碑 |
 | `project/PROFILE.yaml` | B1 | 唯一项目档案（`topology.repositories[].lifecycle_status` 为 Config 生命周期投影） |
 | `work/`、`knowledge/`、`memory/` 下全部记录 | 真实任务 | BUG / Feature / Knowledge / Candidate 等 |
@@ -91,7 +91,7 @@
 
 ## 3. 升级安全规则
 
-1. 升级前列出所有受影响的 Managed 文件及 unified diff，不静默覆盖。
+1. 默认只输出升级摘要与需要关注的文件；完整文件清单、unified diff 按需通过 `--details`、`--show-diff` 或 `--diff-file <PATH>` 查看。只读预检和执行报告仍须保留完整审计信息，不静默覆盖。
 2. 有可信安装基线且 Instance 文件哈希与上次产品基线一致时，允许自动更新；缺少基线或本地哈希偏离时默认保留，只有用户逐文件明确接受才覆盖。
 3. User-owned 与业务 Generated 文件不参与 Managed 升级；`.pks/managed-files.lock.yaml` 是升级所需的受管基线元数据，包含产品版本、内容修订号、升级协议和相对路径哈希，不保存绝对路径或项目数据，应随 Instance Git 管理。
 4. 新版本移除的旧受管文件只报告，不自动删除；重命名按“新增 + 旧文件保留”处理。
