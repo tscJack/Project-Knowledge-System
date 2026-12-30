@@ -592,6 +592,8 @@ def _print_plan(
     print(f"产品版本       ：{plan['installed_version']} → {plan['target_version']}")
     print(f"兼容性         ：通过")
     print(f"升级状态       ：{'需要更新' if plan['needs_update'] else '无需更新'}")
+    print(f"待清理旧文件   ：{len(plan['retired'])} 个（只报告，不自动删除）")
+    print(f"本机路径       ：{plan['local_path_note']}")
     print("")
     print("文件处理摘要")
     for key, label in [
@@ -657,7 +659,6 @@ def _print_plan(
     print("  查看详细清单：--details")
     print("  查看全部差异：--show-diff")
     print("  执行升级     ：添加 --yes")
-    print("\n本次为只读预检；未写入 Instance 文件。")
 
 
 def _atomic_write(path: Path, data: bytes, mode: int | None = None) -> None:
@@ -835,6 +836,8 @@ def run_instance_upgrade(
         _print_plan(
             plan, show_diff=show_diff, diff_file=selected_diff, details=details
         )
+        if not apply:
+            print("\n本次为只读预检；未写入 Instance 文件。")
         review = [item for item in plan["actions"] if item["action"] == "review"]
         if not apply:
             print("")
