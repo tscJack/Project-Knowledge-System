@@ -1022,7 +1022,7 @@ class TestWizardNavigationCommandContract(unittest.TestCase):
                 pks.ask_input("PKS Instance 路径："),
             )
 
-        with mock.patch.object(pks, "out") as output, \\
+        with mock.patch.object(pks, "out") as output, \
                 mock.patch("builtins.input", side_effect=lambda _prompt: next(answers)):
             values = pks._run_with_wizard_navigation("project_setup", collect)
 
@@ -1033,7 +1033,7 @@ class TestWizardNavigationCommandContract(unittest.TestCase):
 
     def test_navigation_help_is_reset_for_a_new_stage(self):
         answers = iter(["project", "repository"])
-        with mock.patch.object(pks, "out") as output, \\
+        with mock.patch.object(pks, "out") as output, \
                 mock.patch("builtins.input", side_effect=lambda _prompt: next(answers)):
             pks._run_with_wizard_navigation(
                 "project_setup", pks.ask_input, "项目名称："
