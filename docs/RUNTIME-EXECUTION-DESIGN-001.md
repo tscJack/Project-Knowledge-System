@@ -61,14 +61,14 @@ python pks.py runtime check
 python pks.py runtime check --json
 
 # 执行允许列表内的工具；参数原样转发给底层脚本
-python pks.py runtime run route --instance "D:\\Projects\\App\\project-pks" --request "任务描述"
+python pks.py runtime run route --instance "D:/Projects\\App\\project-pks" --request "任务描述"
 python pks.py runtime run bug --help
 python pks.py runtime run feature --help
 python pks.py runtime run knowledge --help
-python pks.py runtime run check all --instance "D:\\Projects\\App\\project-pks"
+python pks.py runtime run check all --instance "D:/Projects\\App\\project-pks"
 
 # 需要单个 JSON 执行结果包装时，将 Runtime 自身的 --json 放在 Tool ID 之前
-python pks.py runtime run --json route --instance "D:\\Projects\\App\\project-pks" --request "任务描述"
+python pks.py runtime run --json route --instance "D:/Projects\\App\\project-pks" --request "任务描述"
 ```
 
 约束：
