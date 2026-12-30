@@ -1372,9 +1372,10 @@ def run_b0(plan: InitPlan, entry: str, verbose: bool = False) -> tuple[int, str]
                           encoding="utf-8", errors="replace")
     _print_subprocess_output(proc.stdout, verbose, "stdout", "B0 ")
     if proc.returncode != 0:
-        error_output = proc.stderr or proc.stdout
-        error_stream = "stderr" if proc.stderr else "stdout"
-        _print_subprocess_output(error_output, True, error_stream, "B0 ")
+        if proc.stderr:
+            _print_subprocess_output(proc.stderr, True, "stderr", "B0 ")
+        elif not verbose:
+            _print_subprocess_output(proc.stdout, True, "stdout", "B0 ")
     return proc.returncode, b0_exit_meaning(proc.returncode)
 
 
@@ -1390,9 +1391,10 @@ def run_b1(plan: InitPlan, project_name: Optional[str],
                           encoding="utf-8", errors="replace")
     _print_subprocess_output(proc.stdout, verbose, "stdout", "B1 ")
     if proc.returncode != 0:
-        error_output = proc.stderr or proc.stdout
-        error_stream = "stderr" if proc.stderr else "stdout"
-        _print_subprocess_output(error_output, True, error_stream, "B1 ")
+        if proc.stderr:
+            _print_subprocess_output(proc.stderr, True, "stderr", "B1 ")
+        elif not verbose:
+            _print_subprocess_output(proc.stdout, True, "stdout", "B1 ")
     return proc.returncode
 
 
@@ -4358,6 +4360,14 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
         [sys.executable, str(PRODUCT_ROOT / "scripts" / "pks_check.py"),
          "all", "--instance", str(instance)],
         capture_output=True, shell=False, encoding="utf-8", errors="replace")
+    verbose = bool(getattr(args, "verbose", False))
+    for process, label in ((validate, "实例校验 "), (check, "完整检查 ")):
+        for stream_name in ("stdout", "stderr"):
+            output_text = getattr(process, stream_name, "") or ""
+            if output_text and (verbose or process.returncode != 0):
+                _print_subprocess_output(
+                    output_text, True, stream_name, label
+                )
     check_text = sanitize_git_output((check.stdout or "") + (check.stderr or ""))
     summary = next((line.strip() for line in check_text.splitlines()
                     if line.startswith("SUMMARY:") or line.startswith("汇总：")), "")
