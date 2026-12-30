@@ -22,6 +22,6 @@
 ## 与产品发行资产的关系
 
 - **发行资产的唯一权威**：本仓库根 `schemas/`、`templates/`、`roles/`、`core/`、`tests/`（见根 `product-manifest.json` 与 `MANAGED-FILES.md`）；
-- **设计基线**：`PKS-Product-Design-Package-v0.6` 是 Batch 00 冻结的设计记录（含独立 `VALIDATION-REPORT.md`），用于追溯；后续功能演进以本仓库发行资产为准，并在变更时同步设计基线或升级设计包版本；
+- **设计基线**：`PKS-Product-Design-Package-v0.6` 是 Batch 00 冻结的历史设计快照（含独立 `VALIDATION-REPORT.md`），只用于追溯，不构成后续实现的永久约束。当前产品发行资产以本仓库为准；日常优化无需回写或升级外部设计包，只有重要产品方向决策确有追溯价值时才补充简短决策记录；
 - 两者内容在 v0.1.0 时点一致（由 B01 校验脚本确认 hash 一致）；
 - 本仓库不包含实施报告、验收日志或设计过程附件。

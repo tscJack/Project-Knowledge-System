@@ -12,7 +12,7 @@
     "frozen": true,
     "location": "external: PKS 实施工作区 design-reference/product-design/PKS-Product-Design-Package-v0.6（不在本仓库内）",
     "traceability": "implementation/reports/B00-DESIGN-FILE-INVENTORY.md（SHA-256 清单）",
-    "note": "Batch 00 冻结的设计记录；发行资产以本清单为准，演进时同步设计基线"
+    "note": "Batch 00 冻结的历史设计快照，仅用于追溯；当前发行资产与产品演进以本仓库为准，不要求日常变更同步维护外部设计包"
   },
   "core_sources": [
     "core/agent-system/CORE-RULES.md",
