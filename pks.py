@@ -1455,8 +1455,11 @@ def _print_b1_compact_summary(output_text: str) -> None:
 
     pending = []
     purpose = values.get("项目用途", "")
-    if not purpose or purpose in ("待确认", "尚未识别"):
+    if not purpose or purpose in ("待确认", "尚未识别", "unknown", "未知"):
         pending.append("项目用途")
+    else:
+        purpose_display = purpose if len(purpose) <= 80 else purpose[:80] + "…"
+        out("  项目用途：" + purpose_display)
     if frameworks == "尚未识别":
         pending.append("主要框架")
     unknown_match = re.search(r"([0-9]+)[ ]*项", values.get("未知信息", ""))
