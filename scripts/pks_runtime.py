@@ -99,7 +99,10 @@ def _is_reparse_point(path: Path) -> bool:
 
 
 def _entry_error(product_root: Path, tool: RuntimeTool) -> str | None:
-    root = Path(product_root).resolve()
+    try:
+        root = Path(product_root).resolve()
+    except OSError as exc:
+        return f"无法安全解析产品根目录：{exc.__class__.__name__}"
     scripts_root = root / "scripts"
     try:
         scripts_is_reparse = _is_reparse_point(scripts_root)
@@ -109,8 +112,11 @@ def _entry_error(product_root: Path, tool: RuntimeTool) -> str | None:
         return f"无法安全检查产品 scripts 目录：{exc.__class__.__name__}"
     if scripts_is_reparse:
         return "产品 scripts 目录是符号链接 / Junction / Reparse Point，已阻断"
-    if not scripts_root.is_dir():
-        return "产品 scripts 目录不存在或不是目录"
+    try:
+        if not scripts_root.is_dir():
+            return "产品 scripts 目录不存在或不是目录"
+    except OSError as exc:
+        return f"无法安全验证产品 scripts 目录：{exc.__class__.__name__}"
 
     raw = tool.entry_point
     if not isinstance(raw, str) or not raw or "\\" in raw:
@@ -137,8 +143,11 @@ def _entry_error(product_root: Path, tool: RuntimeTool) -> str | None:
         return f"无法安全检查注册脚本：{exc.__class__.__name__}"
     if candidate_is_reparse:
         return "注册脚本是符号链接 / Junction / Reparse Point，已阻断"
-    if not candidate.is_file():
-        return "注册脚本不存在或不是普通文件"
+    try:
+        if not candidate.is_file():
+            return "注册脚本不存在或不是普通文件"
+    except OSError as exc:
+        return f"无法安全验证注册脚本：{exc.__class__.__name__}"
     try:
         resolved_scripts = scripts_root.resolve(strict=True)
         resolved_candidate = candidate.resolve(strict=True)
@@ -225,8 +234,13 @@ def execute_tool(
     if tool is None:
         raise KeyError(tool_id)
 
-    root = Path(product_root).resolve()
-    entry_problem = _entry_error(root, tool)
+    try:
+        root = Path(product_root).resolve()
+    except OSError as exc:
+        root = None
+        entry_problem = f"无法安全解析产品根目录：{exc.__class__.__name__}"
+    else:
+        entry_problem = _entry_error(root, tool)
     if entry_problem:
         message = f"[阻断] Runtime 工具 {tool_id} 不可用：{entry_problem}"
         if json_output:
@@ -242,6 +256,8 @@ def execute_tool(
             print(message, file=sys.stderr)
         return EXIT_BLOCKED
 
+    # root 在上方已成功解析；此处仅使用该已验证的规范路径。
+    assert root is not None
     args = list(forwarded_args or [])
     if args[:1] == ["--"]:
         args = args[1:]
