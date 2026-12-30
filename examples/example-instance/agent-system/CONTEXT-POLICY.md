@@ -16,7 +16,7 @@
 
 - **简单、明确、局部、低风险任务：** 直接依据用户请求定位必要文件，修改并运行贴近变更的验证；不需要先执行 Router，也不需要广泛读取项目档案、历史记录或知识库。
 - **任务复杂、边界不清或需要正式追踪：** 按需读取 `retrieval/TASK-ROUTING.md`。只有机器路由结果确实有帮助时才调用 `runtime run route`；不把命令调用当作任务前置门槛。
-- **需要复用历史结论或知识：** 按需读取 `retrieval/RETRIEVAL-POLICY.md`，按当前任务线索定向检索；无明确线索时不做全库扫描。
+- **需要复用历史结论或知识：** 按需读取 `retrieval/RETRIEVAL-POLICY.md`，按当前任务线索定向检索；`knowledge/candidates/` 仅在明确 Candidate ID、关联续作记录或正在审查 Candidate 时读取；无明确线索时不做全库扫描。
 - **需要某个工程视角：** 只读取本次任务相关的一个 Role Profile；只有实际跨边界协作时才增加第二视角。
 - **修改正式工作记录或产品文档：** 按需读取 `LANGUAGE-POLICY.md`、相应模板和 Schema。
 - **初始化、入口故障、工作流资产缺失：** 需要时读取本文件对应章节；升级、删除、Repository 生命周期等特殊操作遵守 CORE-RULES 的安全边界并查阅对应 CLI 说明。
