@@ -4,8 +4,10 @@
 
 普通开发者入口：
 
-    python pks.py init      # 交互式向导：Git Clone → B0 → B1 → 校验
-    python pks.py doctor    # 检查 Python / Git / Python 依赖与产品文件
+    python pks.py init             # 交互式向导：Git Clone → B0 → B1 → 校验
+    python pks.py doctor           # 检查 Python / Git / Python 依赖与产品文件
+    python pks.py runtime list     # 查看静态注册的 Runtime 工具
+    python pks.py runtime check    # 只读检查 Runtime 固定入口
 
 设计基线：PKS-FD-ONBOARD-001 v0.2（PKS-Simplified-Project-Onboarding-Functional-Design）；
 产品需求：PKS-Product-Requirements-v0.5 §16。
