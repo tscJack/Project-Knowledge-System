@@ -1049,8 +1049,9 @@ def git_clone(
     return returncode, sanitize_git_output("\n".join(stderr_lines))
 
 
-def clone_progress_callback(repository_id: str) -> Callable[[str], None]:
-    """把 Git 自己报告的克隆阶段百分比转换为低噪声中文状态行。"""
+class CloneProgressReporter:
+    """TTY 使用单行动态进度；日志模式仅输出阶段切换和 25% 节点。"""
+
     labels = {
         "Enumerating objects": "枚举对象",
         "Counting objects": "统计对象",
@@ -1062,24 +1063,73 @@ def clone_progress_callback(repository_id: str) -> Callable[[str], None]:
         r"(?:remote:\s*)?(Enumerating objects|Counting objects|Compressing objects|"
         r"Receiving objects|Resolving deltas):\s*(\d+)%"
     )
-    last_phase: Optional[str] = None
-    last_bucket: Optional[int] = None
 
-    def report(line: str) -> None:
-        nonlocal last_phase, last_bucket
-        match = pattern.search(line)
+    def __init__(self, repository_id: str):
+        self.repository_id = repository_id
+        self.stream = sys.stdout
+        try:
+            self.tty = bool(self.stream.isatty())
+        except Exception:
+            self.tty = False
+        self.last_phase: Optional[str] = None
+        self.last_percent: Optional[int] = None
+        self.last_bucket: Optional[int] = None
+        self.last_width = 0
+        self.line_open = False
+
+    def finish(self) -> None:
+        """结束当前动态行，保证后续状态不会接在进度行末尾。"""
+        if self.line_open:
+            print(file=self.stream, flush=True)
+            self.line_open = False
+            self.last_width = 0
+
+    def __call__(self, line: str) -> None:
+        match = self.pattern.search(line)
         if not match:
             return
         phase, raw_percent = match.groups()
-        percent = int(raw_percent)
-        bucket = 100 if percent >= 100 else (percent // 10) * 10
-        if phase == last_phase and bucket == last_bucket:
-            return
-        last_phase, last_bucket = phase, bucket
-        _status("running", f"仓库克隆：{repository_id}",
-                f"{labels[phase]} {percent}%")
+        percent = min(100, max(0, int(raw_percent)))
+        if phase != self.last_phase:
+            self.finish()
+            self.last_phase = phase
+            self.last_percent = None
+            self.last_bucket = None
 
-    return report
+        if self.tty:
+            if percent == self.last_percent:
+                return
+            self.last_percent = percent
+            rendered = (
+                ui.format_status(
+                    "running", f"仓库克隆：{self.repository_id}", self.stream
+                )
+                + f" — {self.labels[phase]} {percent}%"
+            )
+            padding = " " * max(0, self.last_width - len(rendered))
+            print("\r" + rendered + padding, end="", file=self.stream, flush=True)
+            self.last_width = len(rendered)
+            self.line_open = True
+            if percent >= 100:
+                self.finish()
+            return
+
+        # 管道 / 日志捕获模式不支持原位刷新；每阶段最多输出 0/25/50/75/100 节点。
+        bucket = 100 if percent >= 100 else (percent // 25) * 25
+        if bucket == self.last_bucket:
+            return
+        self.last_bucket = bucket
+        _status(
+            "running",
+            f"仓库克隆：{self.repository_id}",
+            f"{self.labels[phase]} {percent}%",
+        )
+
+
+def clone_progress_callback(repository_id: str) -> CloneProgressReporter:
+    """创建根据终端能力选择展示策略的 Clone 进度回调。"""
+    return CloneProgressReporter(repository_id)
+
 
 def staging_root_for(workspace: Path, run_id: str) -> Path:
     """隐藏 staging 根：Windows 上用最短目录名（wp）降低 MAX_PATH 风险。
@@ -1346,12 +1396,11 @@ def read_bootstrap_status(instance: Path) -> Optional[dict]:
 
 def _print_subprocess_output(text: str, verbose: bool, stream_name: str,
                              label: str) -> None:
-    """打印子脚本输出：中文上下文说明；verbose 保留原始技术内容。"""
+    """仅在详细模式或失败诊断时打印子脚本原始输出。"""
     body = sanitize_git_output((text or "").strip())
-    if not body:
+    if not body or not verbose:
         return
-    if verbose:
-        out(f"  {label}原始技术输出（{stream_name}）：")
+    out(f"  {label}原始技术输出（{stream_name}）：")
     for line in body.splitlines():
         out("    " + line)
 
@@ -1373,8 +1422,53 @@ def run_b0(plan: InitPlan, entry: str, verbose: bool = False) -> tuple[int, str]
                           encoding="utf-8", errors="replace")
     _print_subprocess_output(proc.stdout, verbose, "stdout", "B0 ")
     if proc.returncode != 0:
-        _print_subprocess_output(proc.stderr or proc.stdout, True, "stderr", "B0 ")
+        if proc.stderr:
+            _print_subprocess_output(proc.stderr, True, "stderr", "B0 ")
+        elif not verbose:
+            _print_subprocess_output(proc.stdout, True, "stdout", "B0 ")
     return proc.returncode, b0_exit_meaning(proc.returncode)
+
+
+def _print_b1_compact_summary(output_text: str) -> None:
+    """从 B1 的正式摘要中提取有用画像字段，避免把内部扫描日志全部展开。"""
+    values: dict[str, str] = {}
+    for raw_line in sanitize_git_output(output_text or "").splitlines():
+        line = raw_line.strip()
+        for key in (
+            "项目形态", "项目用途", "主要语言", "主要框架",
+            "项目能力", "未知信息",
+        ):
+            prefix = key + "："
+            if line.startswith(prefix):
+                values[key] = line[len(prefix):].strip()
+
+    shape = values.get("项目形态", "").split("（", 1)[0].strip()
+    languages = values.get("主要语言", "").strip()
+    frameworks = values.get("主要框架", "").strip()
+    capabilities = values.get("项目能力", "").strip()
+    profile_parts = [
+        value for value in (shape, languages, frameworks, capabilities)
+        if value and value != "尚未识别"
+    ]
+    if profile_parts:
+        out("  项目画像：" + " · ".join(profile_parts))
+
+    pending = []
+    purpose = values.get("项目用途", "")
+    if not purpose or purpose in ("待确认", "尚未识别", "unknown", "未知"):
+        pending.append("项目用途")
+    else:
+        purpose_display = purpose if len(purpose) <= 80 else purpose[:80] + "…"
+        out("  项目用途：" + purpose_display)
+    if frameworks == "尚未识别":
+        pending.append("主要框架")
+    unknown_match = re.search(r"([0-9]+)[ ]*项", values.get("未知信息", ""))
+    unknown_count = int(unknown_match.group(1)) if unknown_match else 0
+    if pending or unknown_count:
+        detail = "、".join(pending) if pending else "其他信息"
+        if unknown_count:
+            detail += f"（画像中记录未知项 {unknown_count} 项）"
+        out("  待补充：" + detail)
 
 
 def run_b1(plan: InitPlan, project_name: Optional[str],
@@ -1389,7 +1483,12 @@ def run_b1(plan: InitPlan, project_name: Optional[str],
                           encoding="utf-8", errors="replace")
     _print_subprocess_output(proc.stdout, verbose, "stdout", "B1 ")
     if proc.returncode != 0:
-        _print_subprocess_output(proc.stderr or proc.stdout, True, "stderr", "B1 ")
+        if proc.stderr:
+            _print_subprocess_output(proc.stderr, True, "stderr", "B1 ")
+        elif not verbose:
+            _print_subprocess_output(proc.stdout, True, "stdout", "B1 ")
+    elif not verbose:
+        _print_b1_compact_summary(proc.stdout)
     return proc.returncode
 
 
@@ -1735,10 +1834,14 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
         _status("running", f"仓库克隆：{rstate['id']}",
                 f"分支={spec.branch_label()}；正在接收 Git 实时进度")
         clone_started_at = time.monotonic()
-        rc, se = git_clone(
-            spec.clone_url, staging, spec.branch,
-            progress_callback=clone_progress_callback(rstate["id"]),
-        )
+        progress_reporter = clone_progress_callback(rstate["id"])
+        try:
+            rc, se = git_clone(
+                spec.clone_url, staging, spec.branch,
+                progress_callback=progress_reporter,
+            )
+        finally:
+            progress_reporter.finish()
         clone_elapsed = max(0, int(time.monotonic() - clone_started_at))
         if rc != 0:
             set_repo_status(workspace, state, rstate["id"], "clone_failed",
@@ -1946,8 +2049,12 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
 
     # ---- 收尾：入口处理与状态目录清理（清理前校验 run_id 归属）----
     finalize_agent_entry(plan, state, verbose=verbose)
-    cleanup_run_state(workspace, state)
-    _status("done", "临时目录清理", "本次初始化暂存与状态目录已清理（保留备份）")
+    cleanup_ok, cleanup_detail = cleanup_run_state(workspace, state)
+    _status(
+        "done" if cleanup_ok else "warning",
+        "临时目录清理" if cleanup_ok else "临时目录保留",
+        cleanup_detail,
+    )
 
     # ---- 五、初始化结果：与 Brownfield Attach 共用同一结果页 ----
     boot = read_bootstrap_status(plan.instance_dir())
@@ -2149,7 +2256,8 @@ def render_initialization_result(
 
     out("后续任务")
     if success:
-        out("  B2 尚未执行；首个真实任务将按实例 AGENTS.md 的任务路由与渐进发现规则触发。")
+        out("  B2 尚未执行；初始化仅完成有限只读发现，未运行项目构建/测试或安装依赖。")
+        out("  首个真实任务将按实例 AGENTS.md 的任务路由与渐进发现规则触发。")
         if agent_entry_status == "needs_manual_merge":
             out("  下一步：先人工合并 Workspace 的 AGENTS.md，再启动 AI Agent。")
         elif agent_entry_status in ("not_selected", "not_created", "unknown"):
@@ -2205,9 +2313,17 @@ def finalize_agent_entry(plan: InitPlan, state: dict, verbose: bool = False) -> 
     update_workspace_pointer(workspace, project_id=plan.project_id,
                              agent_entry_status=entry_status)
     save_state(workspace, state)
-    _status("done", "Agent 入口",
-            f"AGENTS.md={entry_status_label(entry_status)}；"
-            f"CLAUDE.md={claude_state_label(claude_status)}")
+    if entry_status == "needs_manual_merge":
+        _status(
+            "warning", "Agent 入口待人工合并",
+            "原有 AGENTS.md 已保留；具体处理说明见初始化结果",
+        )
+    elif entry_status in ("not_selected", "not_created", "unknown"):
+        _status("info", "Agent 入口未配置", "具体状态见初始化结果")
+    elif str(claude_status).startswith("error("):
+        _status("warning", "Agent 入口配置需检查", "CLAUDE.md 状态见初始化结果")
+    else:
+        _status("done", "Agent 入口配置", "具体文件状态见初始化结果")
     if verbose:
         out(f"    （内部状态：agent_entry_status={entry_status}；"
             f"claude_entry_status={claude_status}）")
@@ -2238,39 +2354,53 @@ def update_workspace_pointer(workspace: Path, project_id: Optional[str] = None,
                 f"{e.__class__.__name__}: {e}")
 
 
-def cleanup_run_state(workspace: Path, state: dict) -> None:
-    """成功后清理本次 run 的 staging 与 .pks-init（校验 run_id / owner marker）。"""
+def cleanup_run_state(workspace: Path, state: dict) -> tuple[bool, str]:
+    """清理本次 run 拥有的暂存和状态文件；返回真实清理结果与用户说明。"""
     sdir = state_dir(workspace)
     try:
         on_disk = json.loads(state_file(workspace).read_text(encoding="utf-8"))
-    except Exception:
-        _status("warning", "状态文件无法读取，保留 .pks-init 供人工检查（不删除未知内容）")
-        return
+    except Exception as exc:
+        return False, (
+            "状态文件无法读取，已保留 .pks-init 供人工检查；未删除未知内容"
+            f"（{exc.__class__.__name__}）"
+        )
     if on_disk.get("run_id") != state["run_id"]:
-        _status("warning", "磁盘状态 run_id 与本次执行不一致，保留 .pks-init（不删除）")
-        return
-    # 仅清理明确由本 run 创建的 staging：短 run 目录（Windows）+ 完整 run 目录（旧版）；
-    # 不递归删除 staging 父目录，避免误删其他 run / reconf 的临时内容
-    for staging_dir in {staging_root_for(workspace, state["run_id"]),
-                        sdir / "staging" / state["run_id"]}:
-        if staging_dir.exists():
-            shutil.rmtree(staging_dir, ignore_errors=True)
-    staging_parent = sdir / "staging"
-    if staging_parent.is_dir() and not any(staging_parent.iterdir()):
-        staging_parent.rmdir()
-    # 只删除本 run 明确拥有的状态文件；所有用户备份 / 历史备份 / 取证文件保留：
-    # state.json.bak*、*.bak、*backup*、*forensic* 等均不在白名单内，绝不删除。
-    for f in sorted(sdir.iterdir()):
-        if f.is_file() and (f.name == "state.json"
-                            or f.name.startswith("state.json.tmp.")):
-            f.unlink(missing_ok=True)
-    leftovers = [p.name for p in sdir.iterdir()] if sdir.exists() else []
-    if leftovers:
-        _status("done", "已清理本次运行的状态与 staging",
-                f"保留备份 / 其他文件：{', '.join(leftovers[:5])}")
-    else:
-        shutil.rmtree(sdir, ignore_errors=True)
-        _status("done", "已清理本次初始化过程目录（.pks-init）")
+        return False, "磁盘状态 run_id 与本次执行不一致，已保留 .pks-init（未删除）"
+
+    try:
+        # 仅清理明确由本 run 创建的 staging：短 run 目录（Windows）+ 完整 run 目录（旧版）；
+        # 不递归删除 staging 父目录，避免误删其他 run / reconf 的临时内容
+        for staging_dir in {
+            staging_root_for(workspace, state["run_id"]),
+            sdir / "staging" / state["run_id"],
+        }:
+            if staging_dir.exists():
+                shutil.rmtree(staging_dir)
+        staging_parent = sdir / "staging"
+        if staging_parent.is_dir() and not any(staging_parent.iterdir()):
+            staging_parent.rmdir()
+
+        # 只删除本 run 明确拥有的状态文件；用户备份 / 历史备份 / 取证文件均保留。
+        for item in sorted(sdir.iterdir()):
+            if item.is_file() and (
+                item.name == "state.json" or item.name.startswith("state.json.tmp.")
+            ):
+                item.unlink(missing_ok=True)
+
+        leftovers = [item.name for item in sdir.iterdir()] if sdir.exists() else []
+        if leftovers:
+            return True, (
+                "本次暂存与状态文件已清理；保留未授权删除的备份/其他文件："
+                + "、".join(leftovers[:5])
+            )
+        if sdir.exists():
+            shutil.rmtree(sdir)
+        return True, "本次暂存与状态目录已清理"
+    except OSError as exc:
+        return False, (
+            "清理未完全完成，.pks-init 可能存在残留；请人工检查 .pks-init"
+            f"（{exc.__class__.__name__}）"
+        )
 
 
 # ---------------------------------------------------------------- resume 校验
@@ -4333,6 +4463,8 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
                 f"B0 未完成（{b0_status}）",
                 "已保留 B0 实际创建的文件；请按上方错误修复，不要删除源码仓库或实例现场")
         return b0_rc
+    _status("done", "创建独立 Project PKS Instance（B0）",
+            "独立实例与已有本地仓库关联完成")
 
     _status("running", "生成项目最小画像（B1）")
     b1_rc = run_b1(plan, plan.project_name, verbose=bool(getattr(args, "verbose", False)))
@@ -4340,7 +4472,10 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
         _status("failed", f"B1 未完成（退出码 {b1_rc}）",
                 f"可检查并重跑：python scripts/b1_profile.py --instance \"{instance}\"")
         return b1_rc
+    _status("done", "生成项目最小画像（B1）",
+            "PROFILE.yaml 生成与 Schema 校验完成")
 
+    _status("running", "实例完整性校验")
     validate = subprocess.run(
         [sys.executable, str(PRODUCT_ROOT / "scripts" / "validate_instance.py"),
          "--instance", str(instance)],
@@ -4349,6 +4484,14 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
         [sys.executable, str(PRODUCT_ROOT / "scripts" / "pks_check.py"),
          "all", "--instance", str(instance)],
         capture_output=True, shell=False, encoding="utf-8", errors="replace")
+    verbose = bool(getattr(args, "verbose", False))
+    for process, label in ((validate, "实例校验 "), (check, "完整检查 ")):
+        for stream_name in ("stdout", "stderr"):
+            output_text = getattr(process, stream_name, "") or ""
+            if output_text and (verbose or process.returncode != 0):
+                _print_subprocess_output(
+                    output_text, True, stream_name, label
+                )
     check_text = sanitize_git_output((check.stdout or "") + (check.stderr or ""))
     summary = next((line.strip() for line in check_text.splitlines()
                     if line.startswith("SUMMARY:") or line.startswith("汇总：")), "")
@@ -4443,6 +4586,13 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
             _status("failed", issue)
         _status("failed", "已有项目接入未通过最终验收",
                 f"实例现场保留：{instance}；请先修复检查项，不要重新创建第二个实例")
+    else:
+        _status(
+            "done",
+            "实例完整性校验",
+            f"通过：{counts.get('passed', 0)} 失败：{counts.get('failed', 0)} "
+            f"跳过：{counts.get('skipped', 0)} 阻断：{counts.get('blocked', 0)}",
+        )
     render_initialization_result(
         plan,
         entry,
