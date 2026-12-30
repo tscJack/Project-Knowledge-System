@@ -804,7 +804,7 @@ class TestInitUxEndToEnd(BranchExecutionBase):
             with self.subTest(stage=label, mode="verbose"):
                 with mock.patch.object(pks.subprocess, "run", return_value=success):
                     _value, verbose_output = capture(lambda: invoke(True))
-                self.assertIn(f"{label}原始技术输出（stdout）：", verbose_output)
+                self.assertIn(f"{label} 原始技术输出（stdout）：", verbose_output)
                 self.assertIn(f"{label} internal success detail", verbose_output)
 
             failure = type("Process", (), {
@@ -815,7 +815,7 @@ class TestInitUxEndToEnd(BranchExecutionBase):
             with self.subTest(stage=label, mode="failure"):
                 with mock.patch.object(pks.subprocess, "run", return_value=failure):
                     _value, failure_output = capture(lambda: invoke(False))
-                self.assertIn(f"{label}原始技术输出（stderr）：", failure_output)
+                self.assertIn(f"{label} 原始技术输出（stderr）：", failure_output)
                 self.assertIn(f"{label} failure diagnostic", failure_output)
                 self.assertNotIn(f"{label} normal stdout", failure_output)
 
@@ -830,7 +830,7 @@ class TestInitUxEndToEnd(BranchExecutionBase):
                 ):
                     _value, fallback_output = capture(lambda: invoke(False))
                 self.assertIn(
-                    f"{label}原始技术输出（stdout）：", fallback_output
+                    f"{label} 原始技术输出（stdout）：", fallback_output
                 )
                 self.assertIn(
                     f"{label} stdout-only failure diagnostic", fallback_output
