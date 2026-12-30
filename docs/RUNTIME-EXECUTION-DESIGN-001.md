@@ -133,7 +133,7 @@ Runtime 的目标使用者包括 Agent，不能只在 CLI 和开发者文档中�
 6. 旧 `workflow` 命令完整兼容并复用相同执行器。
 7. Agent 侧 CORE-RULES / TASK-ROUTING 与各自 Instance 模板保持一致，并指导五个注册工具通过 Runtime 调用。
 8. 原有初始化、Agent 入口、删除安全、Instance Upgrade、Repository 生命周期和五类工作流的回归测试全部通过。
-9. Product self-check、完整 CI 及 Windows 路径 / CLI 回归通过；中文文档与产品发行清单同步更新。
+9. Product self-check、Linux 全量 CI、Windows Runtime 专项 Runner 与 Windows 路径 / CLI 回归通过；中文文档与产品发行清单同步更新。
 
 ## 11. 非目标
 
