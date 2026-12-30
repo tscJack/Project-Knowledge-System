@@ -175,15 +175,19 @@ PKS 会按照现有规则进行任务路由和必要的历史 / 知识发现。�
 日常工作流也可以统一从产品根目录的 `pks.py` 调用，不必记住每个底层脚本路径：
 
 ```powershell
-# 查看工作流入口及各子命令参数
-python "$PksRoot\pks.py" workflow --help
-python "$PksRoot\pks.py" workflow bug --help
-python "$PksRoot\pks.py" workflow feature --help
+# 查看受控 Runtime 工具目录并检查固定入口
+python "$PksRoot\pks.py" runtime list
+python "$PksRoot\pks.py" runtime check
 
-# 示例：路由预览、知识检索、实例检查
-python "$PksRoot\pks.py" workflow route --instance "$Workspace\project-pks" --request "任务描述"
-python "$PksRoot\pks.py" workflow knowledge --help
-python "$PksRoot\pks.py" workflow check all --instance "$Workspace\project-pks"
+# 使用统一 Runtime 执行入口；底层参数保持原样
+python "$PksRoot\pks.py" runtime run route --instance "$Workspace\project-pks" --request "任务描述"
+python "$PksRoot\pks.py" runtime run bug --help
+python "$PksRoot\pks.py" runtime run feature --help
+python "$PksRoot\pks.py" runtime run knowledge --help
+python "$PksRoot\pks.py" runtime run check all --instance "$Workspace\project-pks"
+
+# 旧 workflow 命令继续兼容
+python "$PksRoot\pks.py" workflow bug --help
 ```
 
 该入口只负责转发参数并返回底层脚本退出码；BUG、Feature、Route、Knowledge 和 Checker 的原有实现、门禁与结果语义保持不变。
