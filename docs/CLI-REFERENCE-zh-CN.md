@@ -21,7 +21,7 @@
 
 `pks.py init` 是编排层：内部复用 `scripts/b0_install.py`、`scripts/b1_profile.py`、`scripts/validate_instance.py`、`scripts/pks_check.py`，不复制其核心业务逻辑。底层脚本继续保留给维护者（见 [`../scripts/README.md`](../scripts/README.md)）。
 
-**交互向导返回：** 在第 2 步「代码仓库配置」的任意输入提示中输入 `:back`，可返回第 1 步「项目配置」，修改项目名称、代码来源、仓库结构、Workspace 或 PKS Instance 路径。返回时会清空此前本轮仓库输入，修改完成后需要重新录入，避免新旧配置混合。第 3 步计划确认阶段仍可分别选择修改项目配置或仓库配置。返回和编辑过程不会触发网络访问、Clone 或文件写入。
+**交互向导返回：** 在第 2 步「代码仓库配置」的任意输入提示中输入 `:back`，可返回第 1 步「项目配置」，修改项目名称、Project ID、代码来源、仓库结构、Workspace 或 PKS Instance 路径。返回时会清空此前本轮仓库输入，修改完成后需要重新录入，避免新旧配置混合。第 3 步计划确认阶段仍可分别选择修改项目配置或仓库配置。返回和编辑过程不会触发网络访问、Clone 或文件写入。
 
 ### 1.1 Agent 入口检查与统一工作流入口
 
