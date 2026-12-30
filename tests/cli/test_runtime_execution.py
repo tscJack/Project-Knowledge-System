@@ -160,7 +160,9 @@ class RuntimeExecutionTests(unittest.TestCase):
             entry.symlink_to(outside)
         except (OSError, NotImplementedError):
             self.skipTest("当前平台不允许创建符号链接")
-        with mock.patch.object(pks_runtime.subprocess, "run") as run:
+        with contextlib.redirect_stderr(io.StringIO()), mock.patch.object(
+            pks_runtime.subprocess, "run"
+        ) as run:
             code = pks_runtime.execute_tool("route", [], self.tmp)
         self.assertEqual(code, pks_runtime.EXIT_BLOCKED)
         run.assert_not_called()
