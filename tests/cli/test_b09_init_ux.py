@@ -642,8 +642,8 @@ class TestInitUxEndToEnd(BranchExecutionBase):
                        "阶段状态：B1=completed"):
             self.assertIn(phrase, out)
         # 最终结果页：成功状态简洁、重复字段隐藏、关键边界保留。
+        result = out.split("初始化完成 · 远端仓库 Clone", 1)[1]
         for phrase in (
-            "初始化完成 · 远端仓库 Clone",
             "状态：可开始首个真实任务（ready_for_first_task）",
             "项目名称", "Workspace", "PKS 实例",
             "代码仓库", "backend · feature/login",
@@ -652,13 +652,13 @@ class TestInitUxEndToEnd(BranchExecutionBase):
             "通过 ", "失败 0", "跳过 ", "阻断 0",
             "仓库完整性：通过", "后续任务", "B2 尚未执行", "下一步：",
         ):
-            self.assertIn(phrase, out)
-        self.assertNotIn("Project ID", out)
-        self.assertNotIn("CLAUDE.md：不适用", out)
-        self.assertNotIn("五、初始化结果", out)
-        self.assertNotIn("接入方式：", out)
-        self.assertNotIn("检查结果：[通过]", out)
-        self.assertNotIn("SUMMARY:", out)
+            self.assertIn(phrase, result)
+        self.assertNotIn("Project ID", result)
+        self.assertNotIn("CLAUDE.md：不适用", result)
+        self.assertNotIn("五、初始化结果", result)
+        self.assertNotIn("接入方式：", result)
+        self.assertNotIn("检查结果：[通过]", result)
+        self.assertNotIn("SUMMARY:", result)
         # 正常模式隐藏重复校验明细与原始子脚本输出
         self.assertNotIn("原始技术输出", out)
         self.assertNotIn("仓库路径可解析：backend", out)
@@ -968,8 +968,8 @@ class TestBrownfieldAttach(BranchExecutionBase):
         self.assertEqual(pks._attach_git_snapshot(frontend), before["frontend"])
         self.assertIn("有未提交变化（保留）", output)
         # 与远端 Clone 共用精简结果页；本地入口人工合并提醒和源码保护结论必须保留。
+        result = output.split("初始化完成 · 已有本地仓库接入", 1)[1]
         for phrase in (
-            "初始化完成 · 已有本地仓库接入",
             "Workspace",
             "PKS 实例",
             "代码仓库",
@@ -985,13 +985,13 @@ class TestBrownfieldAttach(BranchExecutionBase):
             "B2 尚未执行",
             "下一步：先人工合并 Workspace 的 AGENTS.md",
         ):
-            self.assertIn(phrase, output)
-        self.assertNotIn("Project ID", output)
-        self.assertNotIn("CLAUDE.md", output)
-        self.assertNotIn("五、初始化结果", output)
-        self.assertNotIn("接入方式：", output)
-        self.assertNotIn("已有项目接入完成", output)
-        self.assertNotIn("后续：在 Workspace 中打开 Agent", output)
+            self.assertIn(phrase, result)
+        self.assertNotIn("Project ID", result)
+        self.assertNotIn("CLAUDE.md", result)
+        self.assertNotIn("五、初始化结果", result)
+        self.assertNotIn("接入方式：", result)
+        self.assertNotIn("已有项目接入完成", result)
+        self.assertNotIn("后续：在 Workspace 中打开 Agent", result)
 
         config = yaml.safe_load((instance / ".pks" / "config.yaml").read_text(encoding="utf-8"))
         profile = yaml.safe_load((instance / "project" / "PROFILE.yaml").read_text(encoding="utf-8"))
