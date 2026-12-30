@@ -2620,9 +2620,18 @@ def ask_remote_repository_topology() -> str:
         mark="必选",
         stream=sys.stdout,
     ))
-    out("  1. 单仓库 / Monorepo：一个 Git 仓库包含完整项目代码。")
-    out("  2. 前后端分离：分别接入 Backend 和 Frontend 两个 Git 仓库。")
-    out("  3. 自定义多仓库：按仓库 ID=Git URL 录入一个或多个仓库。")
+    out(
+        f"  {ui.highlight('1. 单仓库 / Monorepo', '33', stream=sys.stdout)}"
+        "：一个 Git 仓库包含完整项目代码。"
+    )
+    out(
+        f"  {ui.highlight('2. 前后端分离', '33', stream=sys.stdout)}"
+        "：分别接入 Backend 和 Frontend 两个 Git 仓库。"
+    )
+    out(
+        f"  {ui.highlight('3. 自定义多仓库', '33', stream=sys.stdout)}"
+        "：按仓库 ID=Git URL 录入一个或多个仓库。"
+    )
     while True:
         choice = ask_input(
             "请选择仓库结构 [1=单仓库 / 2=前后端分离 / 3=自定义多仓库]："
