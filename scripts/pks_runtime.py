@@ -100,6 +100,8 @@ def _entry_error(product_root: Path, tool: RuntimeTool) -> str | None:
         return "注册入口包含绝对路径或路径穿越"
     if len(rel.parts) != 2 or rel.parts[0] != "scripts":
         return "注册入口必须直接位于产品 scripts 目录下"
+    if rel.suffix.lower() != ".py":
+        return "Runtime 入口只允许 Python 脚本"
 
     candidate = root.joinpath(*rel.parts)
     if candidate.is_symlink():
@@ -147,11 +149,12 @@ def check_runtime(product_root: Path, registry: Sequence[RuntimeTool] = TOOL_REG
         problems = []
         if not isinstance(tool.tool_id, str) or not _TOOL_ID_RE.fullmatch(tool.tool_id):
             problems.append("Tool ID 格式非法")
-        if (
-            not isinstance(tool.label, str) or not tool.label.strip()
-            or not isinstance(tool.description, str) or not tool.description.strip()
-        ):
-            problems.append("名称或说明为空")
+        text_fields = (
+            tool.label, tool.description, tool.scope, tool.side_effects,
+            tool.preflight, tool.confirmation,
+        )
+        if any(not isinstance(value, str) or not value.strip() for value in text_fields):
+            problems.append("名称、说明、作用范围或执行约束字段为空")
         entry_problem = _entry_error(product_root, tool)
         if entry_problem:
             problems.append(entry_problem)
