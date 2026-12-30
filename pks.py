@@ -1971,7 +1971,8 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
         counts=counts,
         validation_ok=all_ok and not failed,
         check_ok=all_ok and not failed,
-        source_integrity="新 Clone 仓库已通过 Git Root / HEAD / origin / tracked files 校验",
+        source_integrity_ok=True,
+        source_integrity_detail="Git Root / HEAD / origin / tracked files 校验通过",
         agent_entry_status=state.get("agent_entry_status") or "unknown",
         claude_entry_status=state.get("claude_entry_status") or "not_applicable",
         check_summary=check_summary,
@@ -2010,6 +2011,27 @@ def claude_state_label(status: Optional[str]) -> str:
     return status
 
 
+def initialization_status_label(
+    overall_status: str,
+    *,
+    success: bool,
+    agent_entry_status: str,
+) -> str:
+    """把内部初始化状态转换为用户可理解的结果状态。"""
+    status = str(overall_status or "unknown")
+    if not success:
+        return f"暂不可开始任务（{status}）"
+    if agent_entry_status == "needs_manual_merge":
+        return f"初始化完成，Agent 入口待人工合并（{status}）"
+    if agent_entry_status in ("not_selected", "not_created", "unknown"):
+        return f"初始化完成，Agent 入口未配置（{status}）"
+    if status == "ready_for_first_task":
+        return f"可开始首个真实任务（{status}）"
+    if status == "ready":
+        return f"已就绪（{status}）"
+    return status
+
+
 def render_initialization_result(
     plan: InitPlan,
     entry: str,
@@ -2021,67 +2043,123 @@ def render_initialization_result(
     counts: dict,
     validation_ok: bool,
     check_ok: bool,
-    source_integrity: str,
+    source_integrity_ok: bool,
+    source_integrity_detail: str,
     agent_entry_status: str,
     claude_entry_status: str,
     check_summary: str = "",
     success: bool = True,
 ) -> None:
-    """远端 Clone / 本地仓库接入共用结果页，字段顺序与语义保持一致。"""
-    _section("五、初始化结果")
-    if success:
-        out(ui.completion_banner("初始化完成", stream=sys.stdout))
+    """远端 Clone / 本地仓库接入共用的精简结果页；只负责展示，不改变检查结论。"""
+    local_attach = source_mode.startswith("已有本地仓库")
+    mode_label = source_mode.replace("（不 Clone）", "")
+    title = "初始化完成" if success else "初始化未完成"
+    out(ui.completion_banner(f"{title} · {mode_label}"))
+    state_label = initialization_status_label(
+        overall_status,
+        success=success,
+        agent_entry_status=agent_entry_status,
+    )
+    out(f"状态：{state_label}")
+    out("")
+
+    out("项目信息")
+    out(f"  项目名称：{plan.project_name}")
+    project_id = str(plan.project_id or "")
+    project_name = str(plan.project_name or "")
+    if project_id and project_id.casefold() != project_name.casefold():
+        out(f"  Project ID：{project_id}")
+    out(f"  Workspace：{Path(plan.workspace).resolve()}")
+    out(f"  PKS 实例：{plan.instance_dir().resolve()}")
+    out("")
+
+    out("代码仓库")
+    if repositories:
+        for repository in repositories:
+            repo_id = str(repository.get("id") or "repository")
+            branch = str(repository.get("branch") or "（未检出分支）")
+            out(f"  {repo_id} · {branch}")
+            path = str(repository.get("path") or "").strip()
+            if path:
+                out(f"    {path}")
     else:
-        _status("failed", "初始化未通过最终检查")
+        out("  无关联仓库")
     out("")
-    out(f"接入方式：{source_mode}")
-    out(f"初始化状态：{overall_status}")
+
+    out("Agent 入口")
+    if agent_entry_status == "needs_manual_merge":
+        out(f"  AGENTS.md：{entry_state_label(agent_entry_status)}")
+    elif (
+        entry
+        and str(entry).lower() not in ("none", "not_selected")
+        and agent_entry_status != "not_selected"
+    ):
+        out(f"  {entry}：{entry_state_label(agent_entry_status)}")
+    else:
+        out("  Workspace 级入口：未启用")
+    if claude_entry_status != "not_applicable":
+        out(f"  CLAUDE.md：{claude_state_label(claude_entry_status)}")
+    if agent_entry_status == "needs_manual_merge":
+        out("  注意：原有 AGENTS.md 已保留；请先人工合并 PKS 定位引用。")
     out("")
-    out(f"项目名称    ：{plan.project_name}")
-    out(f"Project ID  ：{plan.project_id}")
-    out(f"Workspace  ：{Path(plan.workspace).resolve()}")
-    out(f"PKS 实例    ：{plan.instance_dir().resolve()}")
-    out("")
-    out("已关联仓库：")
-    for repository in repositories:
-        out(f"  {repository['id']} → {repository.get('branch') or '（未检出分支）'}"
-            f"  | {repository.get('path', '')}")
-    out("")
-    out("Agent 入口：")
-    out(f"  入口选择   ：{entry}")
-    out(f"  AGENTS.md  ：{entry_state_label(agent_entry_status)}")
-    out(f"  CLAUDE.md  ：{claude_state_label(claude_entry_status)}")
-    out("")
-    out("完整性校验：")
-    for stage in ("B0", "B1"):
-        status = stage_results.get(stage)
-        passed = status is True or status == "completed"
-        out(f"  {stage}：{'通过' if passed else '未通过 / 未完成'}")
-    out(f"  实例校验：{'通过' if validation_ok else '失败'}")
-    out(f"  完整检查：{'通过' if check_ok else '失败'}")
-    out(f"  通过：{counts.get('passed', 0)}")
-    out(f"  失败：{counts.get('failed', 0)}")
-    out(f"  跳过：{counts.get('skipped', 0)}")
-    out(f"  阻断：{counts.get('blocked', 0)}")
-    if check_summary:
+
+    out("初始化检查")
+    stage_passed = {
+        stage: (
+            stage_results.get(stage) is True
+            or stage_results.get(stage) == "completed"
+        )
+        for stage in ("B0", "B1")
+    }
+    checks_passed = (
+        stage_passed["B0"] and stage_passed["B1"] and validation_ok and check_ok
+    )
+    if checks_passed:
+        out("  B0 / B1 / 实例校验 / 完整检查均通过")
+    else:
+        checks = [
+            ("B0", stage_passed["B0"]),
+            ("B1", stage_passed["B1"]),
+            ("实例校验", validation_ok),
+            ("完整检查", check_ok),
+        ]
+        out("  " + " · ".join(
+            f"{name}：{'通过' if passed else '未通过'}"
+            for name, passed in checks
+        ))
+    out(
+        f"  通过 {counts.get('passed', 0)} · "
+        f"失败 {counts.get('failed', 0)} · "
+        f"跳过 {counts.get('skipped', 0)} · "
+        f"阻断 {counts.get('blocked', 0)}"
+    )
+    integrity_label = "源码保护" if local_attach else "仓库完整性"
+    if source_integrity_ok:
+        integrity_detail = (
+            "原仓库接入前后 Git 状态一致"
+            if local_attach else "Git Root / HEAD / Remote 校验通过"
+        )
+        out(f"  {integrity_label}：通过（{integrity_detail}）")
+    else:
+        detail = f"（{source_integrity_detail}）" if source_integrity_detail else ""
+        out(f"  {integrity_label}：未通过{detail}")
+    if not success and check_summary:
         out(f"  检查摘要：{check_summary}")
     out("")
-    out(f"源码仓库状态：{source_integrity}")
-    out("检查结果：" + ui.format_status(
-        "passed" if success else "failed", "", sys.stdout))
-    out("")
-    if agent_entry_status == "needs_manual_merge":
-        out("注意：Workspace 已有 AGENTS.md 且需人工合并；原文件已保留，未覆盖。")
-        out("")
-    out("B2 边界：")
-    out("  尚未执行。第一个真实任务将通过实例 AGENTS.md 的任务路由与渐进发现规则完成。")
-    out("")
-    out("下一步：")
-    out("  1. 进入项目工作区。")
-    out("  2. 启动 AI Agent。")
-    out("  3. 按 PKS 指引开始第一个真实开发任务。")
-    _footer()
 
+    out("后续任务")
+    if success:
+        out("  B2 尚未执行；首个真实任务将按实例 AGENTS.md 的任务路由与渐进发现规则触发。")
+        if agent_entry_status == "needs_manual_merge":
+            out("  下一步：先人工合并 Workspace 的 AGENTS.md，再启动 AI Agent。")
+        elif agent_entry_status in ("not_selected", "not_created", "unknown"):
+            out("  下一步：先配置 Agent 入口，再从 Workspace 启动 AI Agent。")
+        else:
+            out("  下一步：进入 Workspace，启动 AI Agent，开始首个真实开发任务。")
+    else:
+        out("  B2 尚未执行；当前初始化未通过最终验收。")
+        out("  下一步：先处理上方失败项及诊断信息，再恢复或重新检查。")
+    _footer()
 
 def finalize_agent_entry(plan: InitPlan, state: dict, verbose: bool = False) -> None:
     """B0 之后的 CLAUDE.md 条件创建（设计 Phase 8）、入口状态归档与指针更新。"""
@@ -2287,36 +2365,36 @@ class WizardBackToPlan(Exception):
 
 
 _WIZARD_NAVIGATION_CONTEXT: Optional[str] = None
+_WIZARD_NAVIGATION_HINT_SHOWN = False
+_WIZARD_PATH_HINT_SHOWN = False
 
 
 _WIZARD_NAVIGATION_HINTS = {
-    "project_setup": (
-        "可用操作：back=当前已是第 1 步；cancel=取消本次初始化。"
-    ),
-    "repositories": (
-        "可用操作：back=返回项目配置；cancel=取消本次初始化。"
-    ),
-    "plan_review": (
-        "可用操作：back=返回仓库配置；cancel=取消本次初始化。也可选择 1/2/3/0。"
-    ),
-    "edit_project": (
-        "可用操作：back=放弃本次项目配置修改并返回初始化计划；cancel=取消本次初始化。"
-    ),
-    "edit_repositories": (
-        "可用操作：back=放弃本次仓库配置修改并返回初始化计划；cancel=取消本次初始化。"
-    ),
+    "project_setup": "操作：cancel 取消（首步无上一步）；文本值用 =back / =cancel。",
+    "repositories": "操作：back 返回项目配置 · cancel 取消；文本值用 =back / =cancel。",
+    "plan_review": "操作：back 返回仓库配置 · cancel 取消；文本值用 =back / =cancel。",
+    "edit_project": "操作：back 返回计划 · cancel 取消；文本值用 =back / =cancel。",
+    "edit_repositories": "操作：back 返回计划 · cancel 取消；文本值用 =back / =cancel。",
 }
 
 
 def _run_with_wizard_navigation(context: str, callback, *args, **kwargs):
-    """在指定初始化向导阶段执行回调，并可靠恢复外层导航上下文。"""
+    """在指定初始化向导阶段执行回调，并可靠恢复外层导航与提示状态。"""
     global _WIZARD_NAVIGATION_CONTEXT
+    global _WIZARD_NAVIGATION_HINT_SHOWN, _WIZARD_PATH_HINT_SHOWN
     previous = _WIZARD_NAVIGATION_CONTEXT
+    previous_navigation_hint = _WIZARD_NAVIGATION_HINT_SHOWN
+    previous_path_hint = _WIZARD_PATH_HINT_SHOWN
+    if context != previous:
+        _WIZARD_NAVIGATION_HINT_SHOWN = False
+        _WIZARD_PATH_HINT_SHOWN = False
     _WIZARD_NAVIGATION_CONTEXT = context
     try:
         return callback(*args, **kwargs)
     finally:
         _WIZARD_NAVIGATION_CONTEXT = previous
+        _WIZARD_NAVIGATION_HINT_SHOWN = previous_navigation_hint
+        _WIZARD_PATH_HINT_SHOWN = previous_path_hint
 
 
 def _snapshot_init_wizard_args(args) -> dict:
@@ -2330,23 +2408,40 @@ def _restore_init_wizard_args(args, snapshot: dict) -> None:
     vars(args).update(copy.deepcopy(snapshot))
 
 
+def show_wizard_navigation_hint() -> None:
+    """每个向导阶段集中显示一次返回 / 取消说明，避免逐字段重复。"""
+    global _WIZARD_NAVIGATION_HINT_SHOWN
+    context = _WIZARD_NAVIGATION_CONTEXT
+    if context not in _WIZARD_NAVIGATION_HINTS or _WIZARD_NAVIGATION_HINT_SHOWN:
+        return
+    out(ui.format_navigation_hint(
+        _WIZARD_NAVIGATION_HINTS[context], stream=sys.stdout
+    ))
+    _WIZARD_NAVIGATION_HINT_SHOWN = True
+
+
+def show_wizard_path_hint(prompt: str) -> None:
+    """路径特殊输入规则仅在本阶段首次出现路径字段时显示一次。"""
+    global _WIZARD_PATH_HINT_SHOWN
+    if (
+        _WIZARD_NAVIGATION_CONTEXT not in _WIZARD_NAVIGATION_HINTS
+        or "路径" not in prompt
+        or _WIZARD_PATH_HINT_SHOWN
+    ):
+        return
+    out(ui.format_note(
+        r"目录名为 back/cancel 时，使用 .\back / .\cancel。",
+        stream=sys.stdout,
+    ))
+    _WIZARD_PATH_HINT_SHOWN = True
+
+
 def ask_input(prompt: str) -> str:
     """读取输入并统一处理向导导航命令；普通 CLI 输入不受影响。"""
     while True:
         context = _WIZARD_NAVIGATION_CONTEXT
-        if context in _WIZARD_NAVIGATION_HINTS:
-            out(ui.format_navigation_hint(
-                _WIZARD_NAVIGATION_HINTS[context], stream=sys.stdout
-            ))
-            out(ui.format_note(
-                "提示：如需将 back/cancel 作为普通字段值，请输入 =back / =cancel。",
-                stream=sys.stdout,
-            ))
-            if "路径" in prompt:
-                out(ui.format_note(
-                    r"路径提示：需要名为 back/cancel 的 Windows 相对目录时，可写 .\back / .\cancel。",
-                    stream=sys.stdout,
-                ))
+        show_wizard_navigation_hint()
+        show_wizard_path_hint(prompt)
 
         try:
             value = input(ui.format_prompt(prompt, stream=sys.stdout))
@@ -2893,9 +2988,10 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
 
     # 1) 项目名称（纯名称，不是路径；中文名称合法，Project ID 会自动推导）
     if not getattr(args, "project_name", None):
-        out(ui.field_block("项目名称", "例如：PKS；留空时根据工作区或仓库名称自动生成。",
+        show_wizard_navigation_hint()
+        out(ui.field_block("项目名称", "例如：PKS；留空时按工作区或仓库名称生成。",
                            stream=sys.stdout))
-        name_raw = ask_input("请输入项目名称 [回车自动生成]：").strip()
+        name_raw = ask_input("请输入项目名称：").strip()
         if name_raw:
             args.project_name = name_raw
 
@@ -2905,16 +3001,18 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
     args.local_mode = bool(args.local_repo or getattr(args, "local_mode", False))
     if prompt_source_mode and not has_remote_input and not args.local_mode:
         out("")
+        show_wizard_navigation_hint()
         out(ui.field_block(
             "代码来源",
-            "选择远端 Clone，或关联已有本地 Git 仓库（不移动源码）。",
+            "",
             required=True,
             mark="必选",
-            default="远端仓库（选项 1，Clone）",
             stream=sys.stdout,
         ))
+        out(f"  {ui.highlight('1. 远端仓库 Clone（默认）', '32', stream=sys.stdout)}")
+        out(f"  {ui.highlight('2. 已有本地仓库（原地关联）', '36', stream=sys.stdout)}")
         while True:
-            choice = ask_input("请选择代码来源 [1=远端仓库（默认） / 2=已有本地仓库]：").strip()
+            choice = ask_input("请选择代码来源：").strip()
             if choice in ("", "1"):
                 args.local_mode = False
                 break
@@ -2935,10 +3033,11 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
         out("")
         ws_description = ("PKS 独立工作区；必须位于所有源码 Git Root 之外。"
                           if args.local_mode else "用于存放新 Clone 的项目代码仓库。")
-        ws_prompt = ("请输入 PKS 工作区路径 [回车使用建议路径]："
-                     if args.local_mode else "请输入工作区路径 [回车使用当前目录]：")
+        ws_prompt = "请输入工作区路径："
+        show_wizard_navigation_hint()
+        show_wizard_path_hint(ws_prompt)
         out(ui.field_block("工作区路径", ws_description,
-                           default=str(ws_default), mark="有默认值",
+                           default=str(ws_default), mark="可直接回车",
                            stream=sys.stdout))
         ws_raw = ask_input(ws_prompt).strip()
         workspace_was_default = not bool(ws_raw)
@@ -2973,9 +3072,11 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
         )
     else:
         out("")
+        show_wizard_navigation_hint()
+        show_wizard_path_hint("请输入 PKS 实例目录路径：")
         out(ui.field_block("PKS 实例目录", "用于保存当前项目的 PKS 数据与项目知识。",
-                           default=inst_default, mark="有默认值", stream=sys.stdout))
-        inst_raw = ask_input("请输入 PKS 实例目录 [回车使用默认路径]：").strip()
+                           default=inst_default, mark="可直接回车", stream=sys.stdout))
+        inst_raw = ask_input("请输入 PKS 实例目录路径：").strip()
         chosen_inst = (interactive_instance_path(
             inst_raw, Path(args.workspace), local_mode=args.local_mode
         ) if inst_raw else Path(inst_default).absolute())
@@ -4337,6 +4438,11 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
     result_ok = (
         validate.returncode == 0 and check.returncode == 0 and not verify_errors
     )
+    if not result_ok:
+        for issue in verify_errors:
+            _status("failed", issue)
+        _status("failed", "已有项目接入未通过最终验收",
+                f"实例现场保留：{instance}；请先修复检查项，不要重新创建第二个实例")
     render_initialization_result(
         plan,
         entry,
@@ -4347,28 +4453,16 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
         counts=counts,
         validation_ok=validate.returncode == 0,
         check_ok=check.returncode == 0 and not verify_errors,
-        source_integrity=(
-            "接入前后 Git Root / HEAD / 分支 / 工作区状态 / Remote 快照一致"
-            if unchanged else "接入前后快照不一致，需人工核对"
+        source_integrity_ok=unchanged,
+        source_integrity_detail=(
+            "接入前后快照一致" if unchanged else "接入前后快照不一致，需人工核对"
         ),
         agent_entry_status=local_agent_status,
         claude_entry_status=local_claude_status,
         check_summary=summary,
         success=result_ok,
     )
-    for issue in verify_errors:
-        _status("failed", issue)
-    if not result_ok:
-        _status("failed", "已有项目接入未通过最终验收",
-                f"实例现场保留：{instance}；请先修复检查项，不要重新创建第二个实例")
-        return EXIT_ERROR
-
-    _status("done", "已有项目接入完成", f"初始化状态：{overall}")
-    if local_agent_status == "needs_manual_merge":
-        _status("warning", "Workspace 已有 AGENTS.md，PKS 未覆盖原文件",
-                "请按提示人工合并 PKS 定位引用后，Agent 才能从 Workspace 根自动发现实例")
-    out("  后续：在 Workspace 中打开 Agent，直接描述第一个真实开发任务。")
-    return EXIT_OK
+    return EXIT_OK if result_ok else EXIT_ERROR
 
 
 # ---------------------------------------------------------------- Instance Upgrade

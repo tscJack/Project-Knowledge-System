@@ -377,7 +377,7 @@ def field_block(label: str, hint: str, *, required: bool = False,
     label_mark = mark or ("必填" if required else "选填")
     if required or "必" in label_mark or "至少" in label_mark:
         mark_color = "33"
-    elif "默认" in label_mark:
+    elif "默认" in label_mark or "回车" in label_mark:
         mark_color = "32"
     elif "选填" in label_mark:
         mark_color = "90"
@@ -386,9 +386,9 @@ def field_block(label: str, hint: str, *, required: bool = False,
     lines = [
         f"{highlight(label, '36', stream=stream)}"
         f"（{highlight(label_mark, mark_color, stream=stream)}）",
-        "",
-        hint,
     ]
+    if hint:
+        lines.append(hint)
     if default:
         lines.append(
             f"{highlight('默认值：', '36', stream=stream)}"

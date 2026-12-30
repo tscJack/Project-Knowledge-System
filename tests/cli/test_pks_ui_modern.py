@@ -112,8 +112,17 @@ class TestFieldBlock(unittest.TestCase):
         self.assertIn("项目名称（必填）", text)
         self.assertIn("例如：BJRAEE AMS", text)
         self.assertIn("默认值：自动推导", text)
+        self.assertNotIn("\n\n", text)  # 字段名称与说明紧凑排列
         self.assertIn("项目名称（选填）",
                       ui.field_block("项目名称", "提示", stream=_FakeStream()))
+
+    def test_direct_enter_marker_uses_default_value_emphasis(self):
+        field = ui.field_block(
+            "工作区路径", "PKS 独立工作区。", default=r"D:\Projects\pks",
+            mark="可直接回车", stream=_FakeStream()
+        )
+        self.assertIn("工作区路径（可直接回车）", field)
+        self.assertIn(r"默认值：D:\Projects\pks", field)
 
     def test_auto_hint_distinct_from_default(self):
         text = ui.field_block("项目名称", "例如：BJRAEE AMS",
