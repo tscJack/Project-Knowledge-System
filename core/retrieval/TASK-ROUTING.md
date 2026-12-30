@@ -41,7 +41,7 @@ API Contract、Integration、Documentation 是条件 Overlay，不是主 Task Ty
 
 | 步骤 | Runtime 调用入口 | 底层产品资产 |
 |---|---|---|
-| 分流准入（B-01/B-02） | `python <product_root>/pks.py runtime run bug intake --instance <Instance Path> ...` | `scripts/bug_workflow.py intake` |
+| 分流准入（B-01/B-02） | `python <product_root>/pks.py runtime run bug intake --request <描述> ...` | `scripts/bug_workflow.py intake` |
 | 正式记录创建（B-03，含 ID 独占分配） | `python <product_root>/pks.py runtime run bug create --instance <Instance Path> ...` | `scripts/bug_workflow.py create`、`scripts/next_id.py`、`templates/BUG-TEMPLATE.md` |
 | 记录 Schema | 由原有 BUG Workflow / Checker 校验 | `schemas/bug.schema.json` |
 | 证据 / 根因 / 状态机 / Closeout | `python <product_root>/pks.py runtime run bug <subcommand> --instance <Instance Path> ...` | 原 `scripts/bug_workflow.py` 子命令 |
