@@ -1971,7 +1971,8 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
         counts=counts,
         validation_ok=all_ok and not failed,
         check_ok=all_ok and not failed,
-        source_integrity="新 Clone 仓库已通过 Git Root / HEAD / origin / tracked files 校验",
+        source_integrity_ok=True,
+        source_integrity_detail="Git Root / HEAD / origin / tracked files 校验通过",
         agent_entry_status=state.get("agent_entry_status") or "unknown",
         claude_entry_status=state.get("claude_entry_status") or "not_applicable",
         check_summary=check_summary,
@@ -2010,6 +2011,27 @@ def claude_state_label(status: Optional[str]) -> str:
     return status
 
 
+def initialization_status_label(
+    overall_status: str,
+    *,
+    success: bool,
+    agent_entry_status: str,
+) -> str:
+    """把内部初始化状态转换为用户可理解的结果状态。"""
+    status = str(overall_status or "unknown")
+    if not success:
+        return f"暂不可开始任务（{status}）"
+    if agent_entry_status == "needs_manual_merge":
+        return f"初始化完成，Agent 入口待人工合并（{status}）"
+    if agent_entry_status in ("not_selected", "not_created", "unknown"):
+        return f"初始化完成，Agent 入口未配置（{status}）"
+    if status == "ready_for_first_task":
+        return f"可开始首个真实任务（{status}）"
+    if status == "ready":
+        return f"已就绪（{status}）"
+    return status
+
+
 def render_initialization_result(
     plan: InitPlan,
     entry: str,
@@ -2021,67 +2043,123 @@ def render_initialization_result(
     counts: dict,
     validation_ok: bool,
     check_ok: bool,
-    source_integrity: str,
+    source_integrity_ok: bool,
+    source_integrity_detail: str,
     agent_entry_status: str,
     claude_entry_status: str,
     check_summary: str = "",
     success: bool = True,
 ) -> None:
-    """远端 Clone / 本地仓库接入共用结果页，字段顺序与语义保持一致。"""
-    _section("五、初始化结果")
-    if success:
-        out(ui.completion_banner("初始化完成", stream=sys.stdout))
+    """远端 Clone / 本地仓库接入共用的精简结果页；只负责展示，不改变检查结论。"""
+    local_attach = source_mode.startswith("已有本地仓库")
+    mode_label = source_mode.replace("（不 Clone）", "")
+    title = "初始化完成" if success else "初始化未完成"
+    out(ui.completion_banner(f"{title} · {mode_label}"))
+    state_label = initialization_status_label(
+        overall_status,
+        success=success,
+        agent_entry_status=agent_entry_status,
+    )
+    out(f"状态：{state_label}")
+    out("")
+
+    out("项目信息")
+    out(f"  项目名称：{plan.project_name}")
+    project_id = str(plan.project_id or "")
+    project_name = str(plan.project_name or "")
+    if project_id and project_id.casefold() != project_name.casefold():
+        out(f"  Project ID：{project_id}")
+    out(f"  Workspace：{Path(plan.workspace).resolve()}")
+    out(f"  PKS 实例：{plan.instance_dir().resolve()}")
+    out("")
+
+    out("代码仓库")
+    if repositories:
+        for repository in repositories:
+            repo_id = str(repository.get("id") or "repository")
+            branch = str(repository.get("branch") or "（未检出分支）")
+            out(f"  {repo_id} · {branch}")
+            path = str(repository.get("path") or "").strip()
+            if path:
+                out(f"    {path}")
     else:
-        _status("failed", "初始化未通过最终检查")
+        out("  无关联仓库")
     out("")
-    out(f"接入方式：{source_mode}")
-    out(f"初始化状态：{overall_status}")
+
+    out("Agent 入口")
+    if agent_entry_status == "needs_manual_merge":
+        out(f"  AGENTS.md：{entry_state_label(agent_entry_status)}")
+    elif (
+        entry
+        and str(entry).lower() not in ("none", "not_selected")
+        and agent_entry_status != "not_selected"
+    ):
+        out(f"  {entry}：{entry_state_label(agent_entry_status)}")
+    else:
+        out("  Workspace 级入口：未启用")
+    if claude_entry_status != "not_applicable":
+        out(f"  CLAUDE.md：{claude_state_label(claude_entry_status)}")
+    if agent_entry_status == "needs_manual_merge":
+        out("  注意：原有 AGENTS.md 已保留；请先人工合并 PKS 定位引用。")
     out("")
-    out(f"项目名称    ：{plan.project_name}")
-    out(f"Project ID  ：{plan.project_id}")
-    out(f"Workspace  ：{Path(plan.workspace).resolve()}")
-    out(f"PKS 实例    ：{plan.instance_dir().resolve()}")
-    out("")
-    out("已关联仓库：")
-    for repository in repositories:
-        out(f"  {repository['id']} → {repository.get('branch') or '（未检出分支）'}"
-            f"  | {repository.get('path', '')}")
-    out("")
-    out("Agent 入口：")
-    out(f"  入口选择   ：{entry}")
-    out(f"  AGENTS.md  ：{entry_state_label(agent_entry_status)}")
-    out(f"  CLAUDE.md  ：{claude_state_label(claude_entry_status)}")
-    out("")
-    out("完整性校验：")
-    for stage in ("B0", "B1"):
-        status = stage_results.get(stage)
-        passed = status is True or status == "completed"
-        out(f"  {stage}：{'通过' if passed else '未通过 / 未完成'}")
-    out(f"  实例校验：{'通过' if validation_ok else '失败'}")
-    out(f"  完整检查：{'通过' if check_ok else '失败'}")
-    out(f"  通过：{counts.get('passed', 0)}")
-    out(f"  失败：{counts.get('failed', 0)}")
-    out(f"  跳过：{counts.get('skipped', 0)}")
-    out(f"  阻断：{counts.get('blocked', 0)}")
-    if check_summary:
+
+    out("初始化检查")
+    stage_passed = {
+        stage: (
+            stage_results.get(stage) is True
+            or stage_results.get(stage) == "completed"
+        )
+        for stage in ("B0", "B1")
+    }
+    checks_passed = (
+        stage_passed["B0"] and stage_passed["B1"] and validation_ok and check_ok
+    )
+    if checks_passed:
+        out("  B0 / B1 / 实例校验 / 完整检查均通过")
+    else:
+        checks = [
+            ("B0", stage_passed["B0"]),
+            ("B1", stage_passed["B1"]),
+            ("实例校验", validation_ok),
+            ("完整检查", check_ok),
+        ]
+        out("  " + " · ".join(
+            f"{name}：{'通过' if passed else '未通过'}"
+            for name, passed in checks
+        ))
+    out(
+        f"  通过 {counts.get('passed', 0)} · "
+        f"失败 {counts.get('failed', 0)} · "
+        f"跳过 {counts.get('skipped', 0)} · "
+        f"阻断 {counts.get('blocked', 0)}"
+    )
+    integrity_label = "源码保护" if local_attach else "仓库完整性"
+    if source_integrity_ok:
+        integrity_detail = (
+            "原仓库接入前后 Git 状态一致"
+            if local_attach else "Git Root / HEAD / Remote 校验通过"
+        )
+        out(f"  {integrity_label}：通过（{integrity_detail}）")
+    else:
+        detail = f"（{source_integrity_detail}）" if source_integrity_detail else ""
+        out(f"  {integrity_label}：未通过{detail}")
+    if not success and check_summary:
         out(f"  检查摘要：{check_summary}")
     out("")
-    out(f"源码仓库状态：{source_integrity}")
-    out("检查结果：" + ui.format_status(
-        "passed" if success else "failed", "", sys.stdout))
-    out("")
-    if agent_entry_status == "needs_manual_merge":
-        out("注意：Workspace 已有 AGENTS.md 且需人工合并；原文件已保留，未覆盖。")
-        out("")
-    out("B2 边界：")
-    out("  尚未执行。第一个真实任务将通过实例 AGENTS.md 的任务路由与渐进发现规则完成。")
-    out("")
-    out("下一步：")
-    out("  1. 进入项目工作区。")
-    out("  2. 启动 AI Agent。")
-    out("  3. 按 PKS 指引开始第一个真实开发任务。")
-    _footer()
 
+    out("后续任务")
+    if success:
+        out("  B2 尚未执行；首个真实任务将按实例 AGENTS.md 的任务路由与渐进发现规则触发。")
+        if agent_entry_status == "needs_manual_merge":
+            out("  下一步：先人工合并 Workspace 的 AGENTS.md，再启动 AI Agent。")
+        elif agent_entry_status in ("not_selected", "not_created", "unknown"):
+            out("  下一步：先配置 Agent 入口，再从 Workspace 启动 AI Agent。")
+        else:
+            out("  下一步：进入 Workspace，启动 AI Agent，开始首个真实开发任务。")
+    else:
+        out("  B2 尚未执行；当前初始化未通过最终验收。")
+        out("  下一步：先处理上方失败项及诊断信息，再恢复或重新检查。")
+    _footer()
 
 def finalize_agent_entry(plan: InitPlan, state: dict, verbose: bool = False) -> None:
     """B0 之后的 CLAUDE.md 条件创建（设计 Phase 8）、入口状态归档与指针更新。"""
@@ -4360,6 +4438,11 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
     result_ok = (
         validate.returncode == 0 and check.returncode == 0 and not verify_errors
     )
+    if not result_ok:
+        for issue in verify_errors:
+            _status("failed", issue)
+        _status("failed", "已有项目接入未通过最终验收",
+                f"实例现场保留：{instance}；请先修复检查项，不要重新创建第二个实例")
     render_initialization_result(
         plan,
         entry,
@@ -4370,28 +4453,16 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
         counts=counts,
         validation_ok=validate.returncode == 0,
         check_ok=check.returncode == 0 and not verify_errors,
-        source_integrity=(
-            "接入前后 Git Root / HEAD / 分支 / 工作区状态 / Remote 快照一致"
-            if unchanged else "接入前后快照不一致，需人工核对"
+        source_integrity_ok=unchanged,
+        source_integrity_detail=(
+            "接入前后快照一致" if unchanged else "接入前后快照不一致，需人工核对"
         ),
         agent_entry_status=local_agent_status,
         claude_entry_status=local_claude_status,
         check_summary=summary,
         success=result_ok,
     )
-    for issue in verify_errors:
-        _status("failed", issue)
-    if not result_ok:
-        _status("failed", "已有项目接入未通过最终验收",
-                f"实例现场保留：{instance}；请先修复检查项，不要重新创建第二个实例")
-        return EXIT_ERROR
-
-    _status("done", "已有项目接入完成", f"初始化状态：{overall}")
-    if local_agent_status == "needs_manual_merge":
-        _status("warning", "Workspace 已有 AGENTS.md，PKS 未覆盖原文件",
-                "请按提示人工合并 PKS 定位引用后，Agent 才能从 Workspace 根自动发现实例")
-    out("  后续：在 Workspace 中打开 Agent，直接描述第一个真实开发任务。")
-    return EXIT_OK
+    return EXIT_OK if result_ok else EXIT_ERROR
 
 
 # ---------------------------------------------------------------- Instance Upgrade
