@@ -848,6 +848,37 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         self.assertTrue(staging.is_dir())
         self.assertTrue(state_path.is_file())
 
+    def test_agent_entry_progress_warns_when_manual_merge_is_required(self):
+        workspace = self.tmp / "agent-entry-manual-merge"
+        workspace.mkdir()
+        (workspace / "AGENTS.md").write_text(
+            "# Existing instructions\\nKeep this file unchanged.\\n",
+            encoding="utf-8",
+        )
+        plan = pks.InitPlan(
+            project_name="manual-merge",
+            project_id="manual-merge",
+            workspace=str(workspace),
+            instance_name=pks.INSTANCE_NAME,
+            repositories=[],
+        )
+        state = {
+            "agent_entry_status": "will_create",
+            "pending_items": [],
+        }
+
+        with mock.patch.object(pks, "update_workspace_pointer"), \
+             mock.patch.object(pks, "save_state"):
+            _value, rendered = capture(
+                lambda: pks.finalize_agent_entry(plan, state, verbose=False)
+            )
+
+        self.assertEqual(state["agent_entry_status"], "needs_manual_merge")
+        self.assertIn("[警告] Agent 入口待人工合并", rendered)
+        self.assertNotIn("[完成] Agent 入口配置", rendered)
+        self.assertNotIn("AGENTS.md=已存在但需人工合并", rendered)
+        self.assertIn("原有 AGENTS.md 已保留", rendered)
+
     def test_verbose_shows_details_and_raw_output(self):
         ws = self.tmp / "ws-verbose"
         bare = self.backend_bare()
