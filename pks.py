@@ -2287,36 +2287,36 @@ class WizardBackToPlan(Exception):
 
 
 _WIZARD_NAVIGATION_CONTEXT: Optional[str] = None
+_WIZARD_NAVIGATION_HINT_SHOWN = False
+_WIZARD_PATH_HINT_SHOWN = False
 
 
 _WIZARD_NAVIGATION_HINTS = {
-    "project_setup": (
-        "可用操作：back=当前已是第 1 步；cancel=取消本次初始化。"
-    ),
-    "repositories": (
-        "可用操作：back=返回项目配置；cancel=取消本次初始化。"
-    ),
-    "plan_review": (
-        "可用操作：back=返回仓库配置；cancel=取消本次初始化。也可选择 1/2/3/0。"
-    ),
-    "edit_project": (
-        "可用操作：back=放弃本次项目配置修改并返回初始化计划；cancel=取消本次初始化。"
-    ),
-    "edit_repositories": (
-        "可用操作：back=放弃本次仓库配置修改并返回初始化计划；cancel=取消本次初始化。"
-    ),
+    "project_setup": "操作：cancel 取消（首步无上一步）；文本值用 =back / =cancel。",
+    "repositories": "操作：back 返回项目配置 · cancel 取消；文本值用 =back / =cancel。",
+    "plan_review": "操作：back 返回仓库配置 · cancel 取消；文本值用 =back / =cancel。",
+    "edit_project": "操作：back 返回计划 · cancel 取消；文本值用 =back / =cancel。",
+    "edit_repositories": "操作：back 返回计划 · cancel 取消；文本值用 =back / =cancel。",
 }
 
 
 def _run_with_wizard_navigation(context: str, callback, *args, **kwargs):
-    """在指定初始化向导阶段执行回调，并可靠恢复外层导航上下文。"""
+    """在指定初始化向导阶段执行回调，并可靠恢复外层导航与提示状态。"""
     global _WIZARD_NAVIGATION_CONTEXT
+    global _WIZARD_NAVIGATION_HINT_SHOWN, _WIZARD_PATH_HINT_SHOWN
     previous = _WIZARD_NAVIGATION_CONTEXT
+    previous_navigation_hint = _WIZARD_NAVIGATION_HINT_SHOWN
+    previous_path_hint = _WIZARD_PATH_HINT_SHOWN
+    if context != previous:
+        _WIZARD_NAVIGATION_HINT_SHOWN = False
+        _WIZARD_PATH_HINT_SHOWN = False
     _WIZARD_NAVIGATION_CONTEXT = context
     try:
         return callback(*args, **kwargs)
     finally:
         _WIZARD_NAVIGATION_CONTEXT = previous
+        _WIZARD_NAVIGATION_HINT_SHOWN = previous_navigation_hint
+        _WIZARD_PATH_HINT_SHOWN = previous_path_hint
 
 
 def _snapshot_init_wizard_args(args) -> dict:
@@ -2330,23 +2330,40 @@ def _restore_init_wizard_args(args, snapshot: dict) -> None:
     vars(args).update(copy.deepcopy(snapshot))
 
 
+def show_wizard_navigation_hint() -> None:
+    """每个向导阶段集中显示一次返回 / 取消说明，避免逐字段重复。"""
+    global _WIZARD_NAVIGATION_HINT_SHOWN
+    context = _WIZARD_NAVIGATION_CONTEXT
+    if context not in _WIZARD_NAVIGATION_HINTS or _WIZARD_NAVIGATION_HINT_SHOWN:
+        return
+    out(ui.format_navigation_hint(
+        _WIZARD_NAVIGATION_HINTS[context], stream=sys.stdout
+    ))
+    _WIZARD_NAVIGATION_HINT_SHOWN = True
+
+
+def show_wizard_path_hint(prompt: str) -> None:
+    """路径特殊输入规则仅在本阶段首次出现路径字段时显示一次。"""
+    global _WIZARD_PATH_HINT_SHOWN
+    if (
+        _WIZARD_NAVIGATION_CONTEXT not in _WIZARD_NAVIGATION_HINTS
+        or "路径" not in prompt
+        or _WIZARD_PATH_HINT_SHOWN
+    ):
+        return
+    out(ui.format_note(
+        r"目录名为 back/cancel 时，使用 .\back / .\cancel。",
+        stream=sys.stdout,
+    ))
+    _WIZARD_PATH_HINT_SHOWN = True
+
+
 def ask_input(prompt: str) -> str:
     """读取输入并统一处理向导导航命令；普通 CLI 输入不受影响。"""
     while True:
         context = _WIZARD_NAVIGATION_CONTEXT
-        if context in _WIZARD_NAVIGATION_HINTS:
-            out(ui.format_navigation_hint(
-                _WIZARD_NAVIGATION_HINTS[context], stream=sys.stdout
-            ))
-            out(ui.format_note(
-                "提示：如需将 back/cancel 作为普通字段值，请输入 =back / =cancel。",
-                stream=sys.stdout,
-            ))
-            if "路径" in prompt:
-                out(ui.format_note(
-                    r"路径提示：需要名为 back/cancel 的 Windows 相对目录时，可写 .\back / .\cancel。",
-                    stream=sys.stdout,
-                ))
+        show_wizard_navigation_hint()
+        show_wizard_path_hint(prompt)
 
         try:
             value = input(ui.format_prompt(prompt, stream=sys.stdout))
@@ -2893,9 +2910,10 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
 
     # 1) 项目名称（纯名称，不是路径；中文名称合法，Project ID 会自动推导）
     if not getattr(args, "project_name", None):
-        out(ui.field_block("项目名称", "例如：PKS；留空时根据工作区或仓库名称自动生成。",
+        show_wizard_navigation_hint()
+        out(ui.field_block("项目名称", "留空时根据工作区或仓库名称自动生成。",
                            stream=sys.stdout))
-        name_raw = ask_input("请输入项目名称 [回车自动生成]：").strip()
+        name_raw = ask_input("请输入项目名称：").strip()
         if name_raw:
             args.project_name = name_raw
 
@@ -2905,16 +2923,16 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
     args.local_mode = bool(args.local_repo or getattr(args, "local_mode", False))
     if prompt_source_mode and not has_remote_input and not args.local_mode:
         out("")
+        show_wizard_navigation_hint()
         out(ui.field_block(
             "代码来源",
-            "选择远端 Clone，或关联已有本地 Git 仓库（不移动源码）。",
+            "1=远端仓库（Clone，默认）；2=已有本地仓库（原地关联）。",
             required=True,
             mark="必选",
-            default="远端仓库（选项 1，Clone）",
             stream=sys.stdout,
         ))
         while True:
-            choice = ask_input("请选择代码来源 [1=远端仓库（默认） / 2=已有本地仓库]：").strip()
+            choice = ask_input("请选择代码来源 [1/2]：").strip()
             if choice in ("", "1"):
                 args.local_mode = False
                 break
@@ -2935,8 +2953,10 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
         out("")
         ws_description = ("PKS 独立工作区；必须位于所有源码 Git Root 之外。"
                           if args.local_mode else "用于存放新 Clone 的项目代码仓库。")
-        ws_prompt = ("请输入 PKS 工作区路径 [回车使用建议路径]："
+        ws_prompt = ("请输入路径 [回车使用默认]："
                      if args.local_mode else "请输入工作区路径 [回车使用当前目录]：")
+        show_wizard_navigation_hint()
+        show_wizard_path_hint(ws_prompt)
         out(ui.field_block("工作区路径", ws_description,
                            default=str(ws_default), mark="有默认值",
                            stream=sys.stdout))
@@ -2973,6 +2993,8 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
         )
     else:
         out("")
+        show_wizard_navigation_hint()
+        show_wizard_path_hint("请输入 PKS 实例目录路径：")
         out(ui.field_block("PKS 实例目录", "用于保存当前项目的 PKS 数据与项目知识。",
                            default=inst_default, mark="有默认值", stream=sys.stdout))
         inst_raw = ask_input("请输入 PKS 实例目录 [回车使用默认路径]：").strip()

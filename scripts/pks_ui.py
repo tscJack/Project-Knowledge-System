@@ -386,7 +386,6 @@ def field_block(label: str, hint: str, *, required: bool = False,
     lines = [
         f"{highlight(label, '36', stream=stream)}"
         f"（{highlight(label_mark, mark_color, stream=stream)}）",
-        "",
         hint,
     ]
     if default:

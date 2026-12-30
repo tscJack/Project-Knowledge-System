@@ -112,6 +112,7 @@ class TestFieldBlock(unittest.TestCase):
         self.assertIn("项目名称（必填）", text)
         self.assertIn("例如：BJRAEE AMS", text)
         self.assertIn("默认值：自动推导", text)
+        self.assertNotIn("\n\n", text)  # 字段名称与说明紧凑排列
         self.assertIn("项目名称（选填）",
                       ui.field_block("项目名称", "提示", stream=_FakeStream()))
 

@@ -1000,7 +1000,7 @@ class TestSecurityStatics(B09TestBase):
 
 
 class TestWizardNavigationCommandContract(unittest.TestCase):
-    """初始化向导导航命令与逐输入提示的统一契约。"""
+    """初始化向导导航命令与阶段级提示的统一契约。"""
 
     def test_back_and_legacy_alias_return_from_repository_stage(self):
         for command in ("back", ":back"):
@@ -1012,6 +1012,42 @@ class TestWizardNavigationCommandContract(unittest.TestCase):
                             "repositories", pks.ask_input, "仓库输入："
                         )
 
+    def test_navigation_and_path_help_are_printed_once_per_stage(self):
+        answers = iter(["project", r"D:\work\workspace", r"D:\work\pks-data"])
+
+        def collect():
+            return (
+                pks.ask_input("项目名称："),
+                pks.ask_input("工作区路径："),
+                pks.ask_input("PKS Instance 路径："),
+            )
+
+        with mock.patch.object(pks, "out") as output, \\
+                mock.patch("builtins.input", side_effect=lambda _prompt: next(answers)):
+            values = pks._run_with_wizard_navigation("project_setup", collect)
+
+        self.assertEqual(values[0], "project")
+        messages = [str(call.args[0]) for call in output.call_args_list if call.args]
+        self.assertEqual(sum("操作：" in message for message in messages), 1)
+        self.assertEqual(sum("目录名为 back/cancel" in message for message in messages), 1)
+
+    def test_navigation_help_is_reset_for_a_new_stage(self):
+        answers = iter(["project", "repository"])
+        with mock.patch.object(pks, "out") as output, \\
+                mock.patch("builtins.input", side_effect=lambda _prompt: next(answers)):
+            pks._run_with_wizard_navigation(
+                "project_setup", pks.ask_input, "项目名称："
+            )
+            pks._run_with_wizard_navigation(
+                "repositories", pks.ask_input, "仓库输入："
+            )
+
+        messages = [str(call.args[0]) for call in output.call_args_list if call.args]
+        navigation_lines = [message for message in messages if "操作：" in message]
+        self.assertEqual(len(navigation_lines), 2)
+        self.assertIn("首步无上一步", navigation_lines[0])
+        self.assertIn("返回项目配置", navigation_lines[1])
+
     def test_back_at_first_step_is_not_treated_as_a_path(self):
         answers = iter(["back", r"D:\work\workspace"])
         with mock.patch.object(pks, "out") as output, \
@@ -1021,9 +1057,9 @@ class TestWizardNavigationCommandContract(unittest.TestCase):
             )
         self.assertEqual(value, r"D:\work\workspace")
         messages = [str(call.args[0]) for call in output.call_args_list if call.args]
-        self.assertEqual(sum("可用操作" in message for message in messages), 2)
+        self.assertEqual(sum("操作：" in message for message in messages), 1)
         self.assertTrue(any("当前已是第 1 步" in message for message in messages))
-        self.assertTrue(any("名为 back/cancel 的 Windows 相对目录" in message for message in messages))
+        self.assertTrue(any("目录名为 back/cancel" in message for message in messages))
 
     def test_equals_prefix_escapes_navigation_words_as_literal_values(self):
         for entered, expected in (
