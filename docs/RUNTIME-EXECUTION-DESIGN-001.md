@@ -126,7 +126,7 @@ Runtime 的目标使用者包括 Agent，不能只在 CLI 和开发者文档中�
 ## 10. 第一版验收标准
 
 1. Runtime 仅公开五个明确批准的 Tool ID；未知 ID 和路径穿越不能执行。
-2. 注册表重复 ID、入口文件缺失、符号链接、越界路径均被检测并安全阻断。
+2. 注册表重复 ID、入口文件缺失、符号链接、Junction / Reparse Point、越界路径均被检测并安全阻断。
 3. `list` 与 `check` 的 JSON 结构稳定、可解析。
 4. `run` 使用参数数组和 `shell=False`，工作目录固定为 Product Root；不注入用户确认或自动重试。
 5. `runtime run --json` 输出包含退出码和 stdout / stderr，且不泄漏原始 argv。
