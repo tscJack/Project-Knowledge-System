@@ -5103,7 +5103,7 @@ def cmd_runtime_list(args) -> int:
     """列出静态允许列表；不扫描目录、不加载或执行脚本。"""
     items = list_tools()
     if getattr(args, "json", False):
-        print(json.dumps({"tools": items}, ensure_ascii=False, sort_keys=True))
+        out(json.dumps({"tools": items}, ensure_ascii=False, sort_keys=True))
         return EXIT_OK
     out("PKS Runtime 可用工具")
     out("────────────────────────────────────────────────────────────")
@@ -5119,7 +5119,7 @@ def cmd_runtime_check(args) -> int:
     """只读检查 Runtime 注册表和固定脚本入口。"""
     report = check_runtime(PRODUCT_ROOT)
     if getattr(args, "json", False):
-        print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+        out(json.dumps(report, ensure_ascii=False, sort_keys=True))
     else:
         out(format_check_report(report))
     return EXIT_OK if report["status"] == "passed" else EXIT_BLOCKED

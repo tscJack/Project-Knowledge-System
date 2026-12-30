@@ -189,6 +189,12 @@ def check_runtime(product_root: Path, registry: Sequence[RuntimeTool] = TOOL_REG
 
 
 def _emit_json(payload: dict) -> None:
+    # JSON 管道输出固定 UTF-8；交互式 Windows 控制台保留原生 Unicode 行为。
+    try:
+        if not sys.stdout.isatty():
+            sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError, ValueError):
+        pass
     print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
 
 

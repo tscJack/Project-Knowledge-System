@@ -119,7 +119,7 @@ class RuntimeRegistryTests(unittest.TestCase):
         original_lstat = Path.lstat
 
         def lstat_with_junction(path):
-            if path == scripts:
+            if path.resolve() == scripts.resolve():
                 info = mock.Mock()
                 info.st_mode = stat.S_IFDIR
                 info.st_file_attributes = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
@@ -161,7 +161,10 @@ class RuntimeExecutionTests(unittest.TestCase):
         self.assertEqual(code, 3)
         command = run.call_args.args[0]
         self.assertEqual(command[0], sys.executable)
-        self.assertEqual(Path(command[1]), self.tmp / "scripts" / "bug_workflow.py")
+        self.assertEqual(
+            Path(command[1]).resolve(),
+            (self.tmp / "scripts" / "bug_workflow.py").resolve(),
+        )
         self.assertEqual(command[2:], ["intake", "--instance", "D:/work/project-pks"])
         self.assertIs(run.call_args.kwargs["shell"], False)
         self.assertEqual(run.call_args.kwargs["cwd"], str(self.tmp))
