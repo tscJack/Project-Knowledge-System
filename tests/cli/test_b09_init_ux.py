@@ -790,7 +790,7 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         )
         for label, invoke in runners:
             stdout = (
-                f"== PKS 初始化阶段：{label} 内部执行 ==\\n"
+                f"== PKS 初始化阶段：{label} 内部执行 ==\n"
                 f"{label} internal success detail\\n"
             )
             success = type("Process", (), {
@@ -1035,6 +1035,20 @@ class TestBrownfieldAttach(BranchExecutionBase):
         self.assertEqual(pks._attach_git_snapshot(backend), before["backend"])
         self.assertEqual(pks._attach_git_snapshot(frontend), before["frontend"])
         self.assertIn("有未提交变化（保留）", output)
+        # 本地接入同样只显示阶段进度；B0 / B1 成功明细默认隐藏。
+        for phrase in (
+            "[执行中] 创建独立 Project PKS Instance（B0）",
+            "[执行中] 生成项目最小画像（B1）",
+        ):
+            self.assertIn(phrase, output)
+        for hidden_detail in (
+            "== PKS 初始化阶段：B0 项目安装与关联 ==",
+            "已创建 Workspace 定位指针",
+            "== PKS 初始化阶段：B1 最小项目画像 ==",
+            "已完成仓库有限只读发现",
+            "已生成项目画像 PROFILE.yaml",
+        ):
+            self.assertNotIn(hidden_detail, output)
         # 与远端 Clone 共用精简结果页；本地入口人工合并提醒和源码保护结论必须保留。
         result = output.split("初始化完成 · 已有本地仓库接入", 1)[1]
         for phrase in (
