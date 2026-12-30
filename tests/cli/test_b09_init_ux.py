@@ -754,6 +754,11 @@ class TestInitUxEndToEnd(BranchExecutionBase):
             report("Receiving objects:  10% (1/10)")
             report("Receiving objects:  19% (2/10)")
             report("Receiving objects:  20% (3/10)")
+            report("Receiving objects:  24% (4/10)")
+            report("Receiving objects:  25% (5/10)")
+            report("Receiving objects:  50% (6/10)")
+            report("Receiving objects:  75% (8/10)")
+            report("Receiving objects: 100% (10/10)")
             report("Resolving deltas: 100% (10/10)")
 
         rendered = output.getvalue()
@@ -782,12 +787,12 @@ class TestInitUxEndToEnd(BranchExecutionBase):
             report.finish()
 
         rendered = output.getvalue()
-        self.assertIn("\\r", rendered)
+        self.assertIn("\r", rendered)
         self.assertIn("接收对象 10%", rendered)
         self.assertIn("接收对象 60%", rendered)
         self.assertIn("解析差异 100%", rendered)
         # 两个阶段各占一行，阶段内部百分比通过回车原位更新。
-        self.assertEqual(rendered.count("\\n"), 2)
+        self.assertEqual(rendered.count("\n"), 2)
 
     def test_cleanup_run_state_reports_real_result_and_preserves_unowned_files(self):
         workspace = self.tmp / "cleanup-preserve"
