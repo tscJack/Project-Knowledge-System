@@ -4337,6 +4337,8 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
                 f"B0 未完成（{b0_status}）",
                 "已保留 B0 实际创建的文件；请按上方错误修复，不要删除源码仓库或实例现场")
         return b0_rc
+    _status("done", "创建独立 Project PKS Instance（B0）",
+            "独立实例与已有本地仓库关联完成")
 
     _status("running", "生成项目最小画像（B1）")
     b1_rc = run_b1(plan, plan.project_name, verbose=bool(getattr(args, "verbose", False)))
@@ -4344,7 +4346,10 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
         _status("failed", f"B1 未完成（退出码 {b1_rc}）",
                 f"可检查并重跑：python scripts/b1_profile.py --instance \"{instance}\"")
         return b1_rc
+    _status("done", "生成项目最小画像（B1）",
+            "PROFILE.yaml 生成与 Schema 校验完成")
 
+    _status("running", "实例完整性校验")
     validate = subprocess.run(
         [sys.executable, str(PRODUCT_ROOT / "scripts" / "validate_instance.py"),
          "--instance", str(instance)],
@@ -4447,6 +4452,13 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
             _status("failed", issue)
         _status("failed", "已有项目接入未通过最终验收",
                 f"实例现场保留：{instance}；请先修复检查项，不要重新创建第二个实例")
+    else:
+        _status(
+            "done",
+            "实例完整性校验",
+            f"通过：{counts.get('passed', 0)} 失败：{counts.get('failed', 0)} "
+            f"跳过：{counts.get('skipped', 0)} 阻断：{counts.get('blocked', 0)}",
+        )
     render_initialization_result(
         plan,
         entry,
