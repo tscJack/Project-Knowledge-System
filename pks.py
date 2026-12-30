@@ -1346,12 +1346,11 @@ def read_bootstrap_status(instance: Path) -> Optional[dict]:
 
 def _print_subprocess_output(text: str, verbose: bool, stream_name: str,
                              label: str) -> None:
-    """打印子脚本输出：中文上下文说明；verbose 保留原始技术内容。"""
+    """仅在详细模式或失败诊断时打印子脚本原始输出。"""
     body = sanitize_git_output((text or "").strip())
-    if not body:
+    if not body or not verbose:
         return
-    if verbose:
-        out(f"  {label}原始技术输出（{stream_name}）：")
+    out(f"  {label}原始技术输出（{stream_name}）：")
     for line in body.splitlines():
         out("    " + line)
 
@@ -1373,7 +1372,9 @@ def run_b0(plan: InitPlan, entry: str, verbose: bool = False) -> tuple[int, str]
                           encoding="utf-8", errors="replace")
     _print_subprocess_output(proc.stdout, verbose, "stdout", "B0 ")
     if proc.returncode != 0:
-        _print_subprocess_output(proc.stderr or proc.stdout, True, "stderr", "B0 ")
+        error_output = proc.stderr or proc.stdout
+        error_stream = "stderr" if proc.stderr else "stdout"
+        _print_subprocess_output(error_output, True, error_stream, "B0 ")
     return proc.returncode, b0_exit_meaning(proc.returncode)
 
 
@@ -1389,7 +1390,9 @@ def run_b1(plan: InitPlan, project_name: Optional[str],
                           encoding="utf-8", errors="replace")
     _print_subprocess_output(proc.stdout, verbose, "stdout", "B1 ")
     if proc.returncode != 0:
-        _print_subprocess_output(proc.stderr or proc.stdout, True, "stderr", "B1 ")
+        error_output = proc.stderr or proc.stdout
+        error_stream = "stderr" if proc.stderr else "stdout"
+        _print_subprocess_output(error_output, True, error_stream, "B1 ")
     return proc.returncode
 
 
@@ -2149,7 +2152,8 @@ def render_initialization_result(
 
     out("后续任务")
     if success:
-        out("  B2 尚未执行；首个真实任务将按实例 AGENTS.md 的任务路由与渐进发现规则触发。")
+        out("  B2 尚未执行；初始化仅完成有限只读发现，未运行项目构建/测试或安装依赖。")
+        out("  首个真实任务将按实例 AGENTS.md 的任务路由与渐进发现规则触发。")
         if agent_entry_status == "needs_manual_merge":
             out("  下一步：先人工合并 Workspace 的 AGENTS.md，再启动 AI Agent。")
         elif agent_entry_status in ("not_selected", "not_created", "unknown"):
