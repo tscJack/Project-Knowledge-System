@@ -490,7 +490,7 @@ python "$ProductRoot\scripts\b2_first_task.py" `
 - `--evidence`：已知错误信息、文件、符号或证据线索；
 - `--target-path repo=path`：明确提示目标仓库中的相对路径，可多次提供。
 
-B2 是可选的首任务发现步骤：可以执行以记录 `first_task_discovery` 里程碑，也可以跳过直接由 Agent 按任务路由开始工作；无论是否执行 B2，都可以开始真实任务。不要为了“完善 PKS”而先生成所有知识域或完整 API 清单。
+B2 是可选的首任务发现步骤：可以执行以记录 `first_task_discovery` 里程碑，也可以跳过并直接开始真实任务；复杂或需要正式追踪时才按需路由。无论是否执行 B2，都不影响开始开发。不要为了“完善 PKS”而先生成所有知识域或完整 API 清单。
 
 ### 6.5 B0 / B1 / B2 的边界
 
@@ -579,7 +579,7 @@ python "$PksRoot\pks.py" init --workspace "$Workspace" `
 | Project PKS Instance | 保存当前项目的 `PROFILE.yaml`、BUG / Feature / API Contract / ADR / Integration / Handoff 记录、Canonical Knowledge / Candidate 及生成的状态投影 |
 | Source Repositories | 保存实际业务源码、测试、构建与配置，由 `.pks/config.yaml` 关联 |
 | Agent Harness | 提供 Agent 运行环境、工作目录与项目级入口文件（`AGENTS.md` / `CLAUDE.md`）发现机制 |
-| Agent | 理解任务，按 PKS 规则加载最小上下文、路由、按需检索、修改代码、执行真实验证并写入记录 |
+| Agent | 理解任务，加载最小必要规则；简单任务直接修改和验证，复杂任务按需路由 / 检索，并在需要正式追踪时写入记录 |
 
 需要明确以下几点，避免误解 PKS 的自动化能力：
 
