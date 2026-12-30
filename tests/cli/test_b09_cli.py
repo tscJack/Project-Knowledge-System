@@ -1013,13 +1013,13 @@ class TestWizardNavigationCommandContract(unittest.TestCase):
                         )
 
     def test_back_at_first_step_is_not_treated_as_a_path(self):
-        answers = iter(["back", r"D:\\work\\workspace"])
+        answers = iter(["back", r"D:\work\workspace])
         with mock.patch.object(pks, "out") as output, \
                 mock.patch("builtins.input", side_effect=lambda _prompt: next(answers)):
             value = pks._run_with_wizard_navigation(
                 "project_setup", pks.ask_input, "请输入 Workspace 路径："
             )
-        self.assertEqual(value, r"D:\\work\\workspace")
+        self.assertEqual(value, r"D:\work\workspace)
         messages = [str(call.args[0]) for call in output.call_args_list if call.args]
         self.assertEqual(sum("可用操作" in message for message in messages), 2)
         self.assertTrue(any("当前已是第 1 步" in message for message in messages))
@@ -1027,11 +1027,11 @@ class TestWizardNavigationCommandContract(unittest.TestCase):
 
     def test_explicit_relative_path_named_back_is_preserved(self):
         with mock.patch.object(pks, "out"), \
-                mock.patch("builtins.input", return_value=r".\\back"):
+                mock.patch("builtins.input", return_value=r".\back):
             value = pks._run_with_wizard_navigation(
                 "project_setup", pks.ask_input, "PKS Instance 路径："
             )
-        self.assertEqual(value, r".\\back")
+        self.assertEqual(value, r".\back)
 
     def test_back_during_plan_review_returns_to_repository_configuration(self):
         with mock.patch.object(pks, "out"), \
@@ -1103,6 +1103,15 @@ class TestWizardNavigationCommandContract(unittest.TestCase):
                         pks._run_with_wizard_navigation(
                             context, pks.ask_input, "编辑输入："
                         )
+
+
+    def test_init_confirmation_prompt_uses_the_same_navigation_commands(self):
+        with mock.patch.object(pks, "out"), \
+                mock.patch("builtins.input", return_value="cancel"):
+            with self.assertRaises(pks.SystemExitWithCode):
+                pks._run_with_wizard_navigation(
+                    "repositories", pks.ask_confirm, "HTTP 传输风险，是否继续？"
+                )
 
 
 if __name__ == "__main__":

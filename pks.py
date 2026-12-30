@@ -863,7 +863,11 @@ def render_plan(plan: InitPlan, entry: str, entry_status: str,
 
 def ask_confirm(prompt: str = "确认执行初始化？[y] 确认 / [n] 取消：") -> bool:
     try:
-        answer = input(prompt)
+        answer = (
+            ask_input(prompt)
+            if _WIZARD_NAVIGATION_CONTEXT
+            else input(prompt)
+        )
     except EOFError:
         return False
     return answer.strip().lower() in ("y", "yes", "是")
