@@ -69,6 +69,7 @@ python -m pip install PyYAML jsonschema
 | `pks_index.py` | 公共索引投影渲染能力；仅更新受标记的生成区域，保留用户维护区域 |
 | `pks_check.py` | 统一离线检查器，检查产品资产或 Project PKS Instance |
 | `pks_instance_upgrade.py` | 执行受控 Instance Upgrade：兼容性预检、受管文件差异、安装基线、备份与失败回滚 |
+| `pks_runtime.py` | 静态 Runtime 工具注册、固定入口检查与受控参数转发；不扫描开放任意脚本 |
 
 ## 3. 核心命令
 
@@ -76,15 +77,24 @@ python -m pip install PyYAML jsonschema
 
 普通日常使用优先从产品根目录统一入口调用，避免记忆底层脚本文件名：
 
-```bash
-python pks.py workflow route --instance /path/to/project-pks --request "任务描述"
-python pks.py workflow bug --help
-python pks.py workflow feature --help
-python pks.py workflow knowledge --help
-python pks.py workflow check all --instance /path/to/project-pks
-```
+\`\`\`bash
+# Runtime 工具发现与检查
+python pks.py runtime list
+python pks.py runtime check
 
-统一入口不改变底层脚本契约；需要查看每个工作流的完整参数时，将 `--help` 传给对应子命令。维护者仍可直接运行 `python scripts/<script>.py ...`。
+# 统一执行入口
+python pks.py runtime run route --instance /path/to/project-pks --request "任务描述"
+python pks.py runtime run bug --help
+python pks.py runtime run feature --help
+python pks.py runtime run knowledge --help
+python pks.py runtime run check all --instance /path/to/project-pks
+
+# 兼容入口
+python pks.py workflow route --instance /path/to/project-pks --request "任务描述"
+\`\`\`
+
+Runtime 第一版只公开五个静态注册工具（route / bug / feature / knowledge / check）；不扫描开放任意脚本，不接受用户提供脚本路径。旧 \`workflow\` 命令与 \`runtime run\` 共用注册表和执行器。底层参数、业务门禁和退出码保持不变；维护者仍可直接运行 \`python scripts/<script>.py ...\`。
+
 
 
 ```bash
