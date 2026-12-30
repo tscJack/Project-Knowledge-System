@@ -103,10 +103,14 @@ Feature / BUG 收尾（Knowledge Closeout 之后）执行一次轻量检查：�
 ## 9. Product Runtime 定位与调用
 
 1. Product Runtime 是共享的 PKS 产品源码库；Project PKS Instance 只保存项目知识和本机定位，不复制整套产品脚本。
-2. 只有确实需要调用 PKS 自动化脚本或 Checker 时，才读取 .pks/local-paths.yaml 的 product_root；不得把它加入每次会话的默认启动读取集。
-3. 调用前确认该目录存在且包含 pks.py、product-manifest.json 及所需脚本；脚本统一从该目录调用，并显式传入当前 Instance 路径。
-4. product_root 缺失或无效时停止 PKS 工具调用，不扫描磁盘、不猜测其他安装目录；提示用户使用当前 PKS 产品源码库执行 pks.py runtime bind --instance <Instance Path>。
-5. 不把 Product Runtime 脚本复制到 Instance 或业务源码仓库；产品工具更新由共享产品源码库统一提供。
+2. 只有确实需要调用 PKS 自动化脚本或 Checker 时，才读取本 Instance 的 `.pks/local-paths.yaml` 中的 `product_root`；不得把它加入每次会话的默认启动读取集。
+3. 对五个已注册的日常工作流工具（`route`、`bug`、`feature`、`knowledge`、`check`），统一使用 `python <product_root>/pks.py runtime run <Tool ID> ...`；按底层工具契约显式传入当前 Instance 路径。Runtime 只做固定工具分发和参数转发，不替代底层工作流。
+4. 需要确认可用工具时运行 `python <product_root>/pks.py runtime list`；Runtime 入口异常或产品更新后可运行只读检查 `python <product_root>/pks.py runtime check`。不要在每个任务开始时重复运行完整检查。
+5. 旧 `pks.py workflow <tool>` 入口继续兼容；新规则优先使用 `runtime run`。Runtime 只接受静态注册的 Tool ID，不接受任意脚本路径或 Shell 命令。
+6. Runtime 不会注入 `--yes`、确认参数或授权。写入、状态转换、升级和其他高风险操作必须继续遵循对应底层工作流的准入和用户授权门禁；不得为了绕过阻断改用其他命令。
+7. 不在 Runtime 注册表中的专用维护操作，继续使用相应产品规则明确指定的独立命令；不得把它们伪装成 Runtime 工具，也不得向 `runtime run` 传入脚本路径。
+8. `product_root` 缺失或无效时停止 PKS 工具调用，不扫描磁盘、不猜测其他安装目录；提示用户使用当前 PKS 产品源码库执行 `pks.py runtime bind --instance <Instance Path>`。
+9. 不把 Product Runtime 脚本复制到 Instance 或业务源码仓库；产品工具更新由共享产品源码库统一提供。Runtime 检查只验证本地注册表和脚本入口，不能证明 Agent / Harness 在运行时实际读取了规则。
 
 ## 10. Instance Upgrade（受控升级）
 

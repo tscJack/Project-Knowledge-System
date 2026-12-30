@@ -4,8 +4,10 @@
 
 普通开发者入口：
 
-    python pks.py init      # 交互式向导：Git Clone → B0 → B1 → 校验
-    python pks.py doctor    # 检查 Python / Git / Python 依赖与产品文件
+    python pks.py init             # 交互式向导：Git Clone → B0 → B1 → 校验
+    python pks.py doctor           # 检查 Python / Git / Python 依赖与产品文件
+    python pks.py runtime list     # 查看静态注册的 Runtime 工具
+    python pks.py runtime check    # 只读检查 Runtime 固定入口
 
 设计基线：PKS-FD-ONBOARD-001 v0.2（PKS-Simplified-Project-Onboarding-Functional-Design）；
 产品需求：PKS-Product-Requirements-v0.5 §16。
@@ -79,6 +81,7 @@ REQUIRED_PRODUCT_FILES = [
     "scripts/pks_check.py",
     "scripts/pks_bootstrap_common.py",
     "scripts/agent_entry.py",
+    "scripts/pks_runtime.py",
     "scripts/pks_delete_guard.py",
     "scripts/pks_instance_upgrade.py",
     "schemas/managed-files-lock.schema.json",
@@ -150,6 +153,10 @@ from git_url import (  # noqa: E402  标准库实现，无第三方依赖
     validate_git_url_syntax as _git_validate_syntax,
 )
 import pks_ui as ui  # noqa: E402  统一终端输出（标准库）
+from pks_runtime import (  # noqa: E402
+    TOOL_BY_ID, RuntimeExecutionError, check_runtime, execute_tool,
+    format_check_report, list_tools,
+)
 
 
 def product_version() -> str:
@@ -5084,35 +5091,72 @@ def cmd_agent_check(args) -> int:
     return finish()
 
 
-# ---------------------------------------------------------------- 统一工作流入口（底层脚本保持独立）
+# ---------------------------------------------------------------- Runtime 工具注册与统一执行入口
+# 兼容 workflow 命令只保留原有 Tool ID；脚本映射由静态 Runtime 注册表派生。
 WORKFLOW_SCRIPT_MAP = {
-    "bug": "bug_workflow.py",
-    "feature": "feature_workflow.py",
-    "route": "route_task.py",
-    "knowledge": "knowledge_check.py",
-    "check": "pks_check.py",
+    tool_id: tool.entry_point.removeprefix("scripts/")
+    for tool_id, tool in TOOL_BY_ID.items()
 }
 
 
-def cmd_workflow(args) -> int:
-    """把统一 CLI 收到的参数原样转交给现有脚本，不复制业务逻辑。"""
-    script_name = WORKFLOW_SCRIPT_MAP.get(args.workflow_tool)
-    if not script_name:
-        raise SystemExitWithCode(EXIT_USAGE, "未知工作流入口；请运行 python pks.py workflow --help")
-    script = PRODUCT_ROOT / "scripts" / script_name
-    if not script.is_file():
-        raise SystemExitWithCode(EXIT_BLOCKED, f"工作流脚本不存在：{script}")
-    forwarded = list(getattr(args, "workflow_args", []) or [])
-    if forwarded[:1] == ["--"]:
-        forwarded = forwarded[1:]
-    command = [sys.executable, str(script), *forwarded]
+def cmd_runtime_list(args) -> int:
+    """列出静态允许列表；不扫描目录、不加载或执行脚本。"""
+    items = list_tools()
+    if getattr(args, "json", False):
+        out(json.dumps({"tools": items}, ensure_ascii=False, sort_keys=True))
+        return EXIT_OK
+    out("PKS Runtime 可用工具")
+    out("────────────────────────────────────────────────────────────")
+    for item in items:
+        out(f"{item['tool_id']:<10} {item['label']} — {item['description']}")
+        out(f"           入口：{item['entry_point']}；范围：{item['scope']}")
+        out(f"           副作用：{item['side_effects']}")
+    out(f"共 {len(items)} 个受控工具。")
+    return EXIT_OK
+
+
+def cmd_runtime_check(args) -> int:
+    """只读检查 Runtime 注册表和固定脚本入口。"""
+    report = check_runtime(PRODUCT_ROOT)
+    if getattr(args, "json", False):
+        out(json.dumps(report, ensure_ascii=False, sort_keys=True))
+    else:
+        out(format_check_report(report))
+    return EXIT_OK if report["status"] == "passed" else EXIT_BLOCKED
+
+
+def cmd_runtime_run(args) -> int:
+    """执行静态注册表中的工具，不接受任意脚本路径。"""
     try:
-        result = subprocess.run(command, cwd=str(PRODUCT_ROOT), shell=False)
-    except OSError as exc:
+        return execute_tool(
+            args.runtime_tool,
+            getattr(args, "runtime_args", []) or [],
+            PRODUCT_ROOT,
+            json_output=bool(getattr(args, "json", False)),
+        )
+    except KeyError as exc:
         raise SystemExitWithCode(
-            EXIT_ERROR, f"无法启动工作流脚本 {script_name}：{exc.__class__.__name__}: {exc}"
+            EXIT_USAGE,
+            "未知 Runtime 工具；请运行 python pks.py runtime list 查看允许列表",
         ) from exc
-    return int(result.returncode)
+    except RuntimeExecutionError as exc:
+        raise SystemExitWithCode(EXIT_ERROR, str(exc)) from exc
+
+
+def cmd_workflow(args) -> int:
+    """兼容入口：与 runtime run 共用同一静态注册表和执行器。"""
+    try:
+        return execute_tool(
+            args.workflow_tool,
+            getattr(args, "workflow_args", []) or [],
+            PRODUCT_ROOT,
+        )
+    except KeyError as exc:
+        raise SystemExitWithCode(
+            EXIT_USAGE, "未知工作流入口；请运行 python pks.py workflow --help"
+        ) from exc
+    except RuntimeExecutionError as exc:
+        raise SystemExitWithCode(EXIT_ERROR, str(exc)) from exc
 
 
 
@@ -6363,9 +6407,39 @@ def build_parser() -> argparse.ArgumentParser:
     p_upgrade.set_defaults(func=cmd_instance_upgrade)
 
     p_runtime = sub.add_parser(
-        "runtime", help="Product Runtime 管理（绑定共享产品源码库到 Project PKS Instance）"
+        "runtime", help="受控 Runtime 工具发现、检查、执行与本机绑定"
     )
     runtime_sub = p_runtime.add_subparsers(dest="runtime_command")
+
+    p_runtime_list = runtime_sub.add_parser(
+        "list", help="列出静态注册的 Runtime 工具（不扫描或执行脚本）"
+    )
+    p_runtime_list.add_argument("--json", action="store_true",
+                                help="输出机器可读工具目录")
+    p_runtime_list.set_defaults(func=cmd_runtime_list)
+
+    p_runtime_check = runtime_sub.add_parser(
+        "check", help="只读检查 Runtime 注册表和固定脚本入口"
+    )
+    p_runtime_check.add_argument("--json", action="store_true",
+                                 help="输出机器可读检查结果")
+    p_runtime_check.set_defaults(func=cmd_runtime_check)
+
+    p_runtime_run = runtime_sub.add_parser(
+        "run", help="执行静态允许列表中的工具；底层参数原样转发"
+    )
+    p_runtime_run.add_argument("--json", action="store_true",
+                               help="以 JSON 包装本次执行结果（需放在 Tool ID 前）")
+    p_runtime_run.add_argument(
+        "runtime_tool", choices=sorted(TOOL_BY_ID),
+        help="工具 ID：bug / check / feature / knowledge / route",
+    )
+    p_runtime_run.add_argument(
+        "runtime_args", nargs=argparse.REMAINDER,
+        help="原样传递给底层脚本的参数",
+    )
+    p_runtime_run.set_defaults(func=cmd_runtime_run)
+
     p_bind = runtime_sub.add_parser(
         "bind", help="绑定当前产品源码库；只更新 Instance 本机 product_root 定位"
     )

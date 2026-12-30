@@ -10,6 +10,16 @@
 2. 纯咨询、纯阅读且无产出的请求可跳过路由，直接回答。
 3. 路由失败（无法分类）时按 `research-decision` 保守处理，并在 Route Result 中说明置信度。
 
+### 1.1 统一 Runtime 路由入口
+
+从 Instance 的 `.pks/local-paths.yaml` 读取共享 Product Runtime 的 `product_root`，通过产品根目录的统一入口执行路由：
+
+```powershell
+python <product_root>/pks.py runtime run route --instance <Instance Path> --request "任务描述"
+```
+
+Route Result 默认只输出到标准输出，不持久化。除非用户明确要求保存路由结果，否则不要添加底层 `--out`。如果 Runtime 工具列表需要确认，可使用 `python <product_root>/pks.py runtime list`；不要在每次任务中重复全量检查。不得直接拼接或执行任意脚本路径。
+
 ## 2. Task Type 与 Workflow 唯一映射
 
 | `task.type` | `workflow.primary` | 记录 / 入口 |
@@ -25,19 +35,20 @@
 
 API Contract、Integration、Documentation 是条件 Overlay，不是主 Task Type。一个任务只有一个主工作流；组合角色不启动重复工作流或生成重复记录。
 
-### 2.1 bug-workflow 执行入口与正式记录保障
+### 2.1 bug-workflow 执行入口与正式记录保障（统一 Runtime）
 
-路由到 `bug-workflow` 后，按 PKS 产品受管资产执行（资产位于产品仓库，由 Manifest 登记，不由实例复制正文）：
+路由到 `bug-workflow` 后，优先通过静态注册的 Runtime 工具执行。先从 Instance 本机配置读取 `product_root`，再使用产品根目录的 `pks.py`；Runtime 将参数转交给原有工作流脚本，不复制业务逻辑：
 
-| 步骤 | 资产 |
-|---|---|
-| 分流准入（B-01/B-02） | `scripts/bug_workflow.py intake` |
-| 正式记录创建（B-03，含 ID 独占分配） | `scripts/bug_workflow.py create` + `scripts/next_id.py` + `templates/BUG-TEMPLATE.md` |
-| 记录 Schema | `schemas/bug.schema.json` |
-| 证据 / 根因 / 状态机 / Closeout | `scripts/bug_workflow.py evidence / root-cause / transition / closeout` |
-| ACTIVE-BUGS 投影 | `scripts/bug_workflow.py index`（`state/ACTIVE-BUGS.md` 只由索引生成器维护） |
-| 完整性检查 | `scripts/bug_workflow.py integrity`；`scripts/pks_check.py`（bugs / status 域） |
+| 步骤 | Runtime 调用入口 | 底层产品资产 |
+|---|---|---|
+| 分流准入（B-01/B-02） | `python <product_root>/pks.py runtime run bug intake --request <描述> ...` | `scripts/bug_workflow.py intake` |
+| 正式记录创建（B-03，含 ID 独占分配） | `python <product_root>/pks.py runtime run bug create --instance <Instance Path> ...` | `scripts/bug_workflow.py create`、`scripts/next_id.py`、`templates/BUG-TEMPLATE.md` |
+| 记录 Schema | 由原有 BUG Workflow / Checker 校验 | `schemas/bug.schema.json` |
+| 证据 / 根因 / 状态机 / Closeout | `python <product_root>/pks.py runtime run bug <subcommand> --instance <Instance Path> ...` | 原 `scripts/bug_workflow.py` 子命令 |
+| ACTIVE-BUGS 投影 | `python <product_root>/pks.py runtime run bug index --instance <Instance Path>` | `scripts/bug_workflow.py index`（`state/ACTIVE-BUGS.md` 只由索引生成器维护） |
+| 完整性检查 | `python <product_root>/pks.py runtime run bug integrity --instance <Instance Path>`；必要时使用 `runtime run check` | `scripts/bug_workflow.py integrity`、`scripts/pks_check.py` |
 
+Runtime 不注入确认参数或改变 BUG 工作流的准入、状态转换、知识收尾和退出码语义。任何需要用户授权的操作仍由原有 BUG Workflow 门禁负责。
 保障条款（路由完成不等于工作流完成）：
 
 1. `bug-incident` 必须执行 `bug-workflow`；已确认既有行为偏离且无可复用主记录时，必须创建正式 BUG 记录——这是工作流的必要产出，不是可选文档。

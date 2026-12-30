@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- **Runtime 统一执行入口：** 新增 `pks.py runtime list / check / run`，以静态注册表发现并受控执行 Route、BUG、Feature、Knowledge 与 Checker 五类工具；统一入口复用原有工作流脚本、参数契约、退出码和授权门禁。旧 `workflow` 命令保持兼容；固定脚本入口检查拒绝路径穿越、符号链接 / Junction / Reparse Point 及任意脚本路径。Agent Core Rules / Task Routing 与 Instance 模板同步改为优先使用 Runtime，不纳入初始化、删除预检、Instance Upgrade、Repository 生命周期和本机 Runtime 绑定等专用命令。
+
 - **轻量任务工作流：** 为局部文案、标签、样式等低风险修改明确 quick-change 路径，默认不创建 Feature / BUG / Handoff / ADR / Candidate，不执行完整知识收尾或全量 Checker；路由发现 API、数据、安全权限、外部集成、跨端或目标角色未决等信号时增加复核提示，要求升级到适用完整流程。
 - **初始化向导导航与错误恢复：** 每个阶段集中显示一次返回/取消操作说明，不再逐字段重复；字段标题与说明紧凑排列；代码来源选项集中展示且不在输入提示重复；工作区和实例目录标记“可直接回车”，默认路径只展示一次。统一支持 `back` / `:back` 返回和 `cancel` / `:cancel` 取消；编辑中返回会恢复编辑前参数快照，仓库重新录入前明确提示清空范围。若需将命令词作为普通字段值，可用 `=back` / `=cancel` 转义；同名 Windows 相对目录可写 `.\back` / `.\cancel`。补充跨阶段导航、单次提示、命令别名、路径冲突和取消边界测试。
 

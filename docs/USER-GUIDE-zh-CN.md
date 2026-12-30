@@ -280,7 +280,7 @@ py -3.11 -m pip install PyYAML jsonschema
 在 PKS 产品仓库根目录执行：
 
 ```powershell
-python scripts/pks_check.py product
+python "$ProductRoot\pks.py" runtime run check product
 ```
 
 此命令检查产品自身的 Schema、发行 Manifest 资产和角色 Profile，不需要 `--instance`。
@@ -649,17 +649,19 @@ PKS 将启动阶段读取的上下文划分为三类，定义以实例内 `agent
 
 ### 7.4 任务路由与按需检索
 
-开发者描述当前任务后，Agent 按 `retrieval/TASK-ROUTING.md` 与 `scripts/route_task.py` 处理非平凡任务：
+Agent 从 Instance 的 `.pks/local-paths.yaml` 读取共享产品目录 `product_root`。日常调用 route / bug / feature / knowledge / check 五类工具时，优先使用 `python <product_root>/pks.py runtime run <Tool ID> ...`；不要直接拼接底层脚本路径。Runtime 不提供任意脚本执行，也不会替 Agent 确认高风险操作。未纳入 Runtime 注册表的专用维护工具继续按对应规则使用独立命令。
+
+开发者描述当前任务后，Agent 按 `retrieval/TASK-ROUTING.md` 使用 Product Runtime 的 `runtime run route` 处理非平凡任务；Runtime 将参数转交给既有 `scripts/route_task.py`，不复制路由业务逻辑：
 
 1. **判断是否需要路由**：每个非平凡任务（修改源码、创建记录、执行验证）开始时执行一次路由；纯咨询、纯阅读且无产出的请求可跳过路由直接回答。
 2. **识别 Task Type**：当前源码只支持以下 8 种（不自行扩展）：`quick-change`、`bug-incident`、`new-feature`、`continue-feature`、`refactoring`、`research-decision`、`test-verification`、`build-deploy`。
-3. **选择 Primary Workflow**：一个任务只有一个 Primary Workflow（见 §7.5 表）；API Contract、Integration、Documentation 等是条件 Overlay，不是主 Task Type，也不启动重复工作流或重复记录。`route_task.py` 当前实际检测的 Overlay 包括 `api-contract`、`integration`、`documentation` 与 `release`。
+3. **选择 Primary Workflow**：一个任务只有一个 Primary Workflow（见 §7.5 表）；API Contract、Integration、Documentation 等是条件 Overlay，不是主 Task Type，也不启动重复工作流或重复记录。`runtime run route` 对应的路由器当前实际检测的 Overlay 包括 `api-contract`、`integration`、`documentation` 与 `release`。
 4. **选择必要角色**：按“用户显式指定 → 目标文件/模块/错误信息证据 → `project/PROFILE.yaml` 的组件与 Capability 推断 → 置信度不足时向用户提出关键问题”的顺序判定；角色为 `frontend` / `backend` / `fullstack`（或无工程视角时 `null`）。Full-stack 必须有跨端任务证据，不因项目同时存在前后端而自动启用。
 5. **生成最小检索计划（Route Result）**：输出符合 `schemas/route-result.schema.json` 的临时 Route Result（包含 Task Type、角色、Primary Workflow、Overlay、检索域、精确标识符和停止条件等）。默认只输出到 stdout，**不默认持久化**、不写入路由数据库；只有用户显式要求时才通过 `--out` 保存文件；B2 同样不持久化 Route Result。
 6. **按需检索上下文**：按 `core/retrieval/RETRIEVAL-POLICY.md` 的固定次序局部读取，不默认加载全部知识、工作记录或源码：
    1. 当前请求已给出的精确 ID、路径、错误文本、符号、端点、表名等；
    2. 既有工作记录（`work/` 中按精确 ID 查 BUG、Feature、API Contract、ADR、Integration，先查 Canonical Owner）；
-   3. 与任务相关的 Canonical Knowledge：按 Route Result 的检索域与关键词发现；产品仓库可访问时使用 `scripts/knowledge_check.py search --instance <实例路径> --keyword <关键词>`，不可访问时按 `knowledge/domains/<domain>/` 的文件名、KNOW-ID 与 Frontmatter 有限匹配；`knowledge/candidates/` 不在默认检索范围；
+   3. 与任务相关的 Canonical Knowledge：按 Route Result 的检索域与关键词发现；产品仓库可访问时使用 `python <product_root>/pks.py runtime run knowledge search --instance <实例路径> --keyword <关键词>`，不可访问时按 `knowledge/domains/<domain>/` 的文件名、KNOW-ID 与 Frontmatter 有限匹配；`knowledge/candidates/` 不在默认检索范围；
    4. `project/PROFILE.yaml` 中与任务相关的仓库、组件、Capability 与命令条目；
    5. Source Repository 中的目标源码与配置（按 Profile 声明仓库路径做精确文件/符号定位，引用需给出 `repository_id` + 相对路径 + 符号/行）。
 
@@ -667,7 +669,7 @@ PKS 将启动阶段读取的上下文划分为三类，定义以实例内 `agent
 
 ### 7.5 工作流执行与实际开发
 
-路由完成后按 Primary Workflow 执行；不同工作流不是每个任务都要同时执行，代码修改始终在 Source Repository 中由 Agent 实施：
+路由完成后按 Primary Workflow 执行；不同工作流不是每个任务都要同时执行，代码修改始终在 Source Repository 中由 Agent 实施。日常 Route、BUG、Feature、Knowledge 和 Checker 调用优先经过 `python <product_root>/pks.py runtime run <Tool ID> ...`；具体子命令仍由原有工作流定义：
 
 | Primary Workflow | 对应 Task Type | 实际作用 |
 |---|---|---|
@@ -690,7 +692,7 @@ PKS 将启动阶段读取的上下文划分为三类，定义以实例内 `agent
 1. **执行真实验证**：Agent 修改后运行适当测试或验证命令，记录可追溯的命令、环境、实际结果与时间。静态阅读或源码推测不能替代真实运行回归；结果只使用 `Passed` / `Failed` / `Not Run` / `Blocked`，无真实执行不得记为 `Passed`。
 2. **记录证据并执行门禁**：将证据写入适用的 BUG / Feature / TASKS / Integration 记录。BUG 的 `fixed`、`verified`、`closed` 与 Feature 的 `ready`、`verified`、`released`、`archived` 等状态转换必须通过对应脚本门禁，不能手工改 Frontmatter 伪造完成状态；`archived` 不等于 `verified`。
 3. **更新正式记录与索引**：需要时更新 `state/ACTIVE-BUGS.md` / `state/ACTIVE-FEATURES.md` 投影（只由索引脚本维护生成区域，不手工编辑）。
-4. **知识处置（条件分支）**：任务结束时判断是否产生值得跨任务复用的知识。`scripts/knowledge_closeout.py` 是**决策工具**：按可复用价值、证据、范围、Owner、重复与敏感政策等条件输出处置结论（如 `canonical_updated`、`candidate_proposed`、`no_new_reusable_knowledge` 等）与依据，**它本身不直接写入知识文件**。实际写入由 Agent 按 `agent-system/KNOWLEDGE-LIFECYCLE.md` 规则完成；Candidate 的 merge / promote / reject 由 `scripts/promote_candidate.py` 执行（Canonical 写入成功并提交后才置 `promoted`），Canonical 的 `refine / correct / deprecate / supersede / archive / refresh-review` 由 `scripts/knowledge_evolve.py` 执行，`scripts/knowledge_check.py` 负责校验、查重与关键词搜索。
+4. **知识处置（条件分支）**：任务结束时判断是否产生值得跨任务复用的知识。`scripts/knowledge_closeout.py` 是**决策工具**：按可复用价值、证据、范围、Owner、重复与敏感政策等条件输出处置结论（如 `canonical_updated`、`candidate_proposed`、`no_new_reusable_knowledge` 等）与依据，**它本身不直接写入知识文件**。实际写入由 Agent 按 `agent-system/KNOWLEDGE-LIFECYCLE.md` 规则完成；Candidate 的 merge / promote / reject 由 `scripts/promote_candidate.py` 执行（Canonical 写入成功并提交后才置 `promoted`），Canonical 的 `refine / correct / deprecate / supersede / archive / refresh-review` 由 `scripts/knowledge_evolve.py` 执行，`python <product_root>/pks.py runtime run knowledge ...` 负责调用原有 Knowledge 检查、查重与关键词搜索入口。
 5. **不强制制造知识**：没有新增可复用知识时明确记录无需新增，不为了知识数量创建 Candidate。检索命中或读取知识不等于 Knowledge Activation；只有知识实际影响任务决策或执行时，才按 §9.6 在既有工作记录中留下一行 `applied` / `deviated` 证据。
 6. **跨会话恢复**：下一次新会话不会继承聊天历史。Agent 重新通过入口读取最小固定启动集，按任务路由和按需检索恢复相关项目事实（`project/PROFILE.yaml`）、既有 BUG / Feature 工作记录、Canonical Knowledge 与验证证据，再在 Source Repository 中继续工作。持久化载体是 Project PKS Instance 中的 Markdown / YAML 记录及其 Git 历史，而不是聊天会话。
 
@@ -723,7 +725,7 @@ flowchart TD
         L --> M["开发者描述当前任务"]
         M --> N{"是否需要任务路由？"}
         N -->|"否：纯咨询或纯阅读"| O["直接回答"]
-        N -->|"是"| P["route_task.py 识别 Task Type、Role 与 Primary Workflow"]
+        N -->|"是"| P["Runtime run route（调用 route_task.py）识别 Task Type、Role 与 Primary Workflow"]
         P --> Q["生成临时 Route Result（默认不持久化）"]
         Q --> R["按需检索：请求信息、工作记录、Canonical Knowledge、Profile、源码"]
         R --> S{"Primary Workflow"}
@@ -810,12 +812,12 @@ Agent 应识别为 `quick-change`。例如标题、文案、提示语、标签�
 
 ```powershell
 # 1. 分流：确认是既有行为缺陷时
-python "$ProductRoot\scripts\bug_workflow.py" intake `
+python "$ProductRoot\pks.py" runtime run bug intake `
   --request "用户列表在翻页后筛选条件丢失" `
   --confirmed-deviation
 
 # 2. 创建 BUG（示例值需替换为真实信息）
-python "$ProductRoot\scripts\bug_workflow.py" create `
+python "$ProductRoot\pks.py" runtime run bug create `
   --instance "$Instance" `
   --title "分页后筛选条件丢失" `
   --slug "filter-lost-after-pagination" `
@@ -829,7 +831,7 @@ python "$ProductRoot\scripts\bug_workflow.py" create `
   --confirmed-deviation
 
 # 3. 分诊：补充可靠证据、Owner 和下一步
-python "$ProductRoot\scripts\bug_workflow.py" transition `
+python "$ProductRoot\pks.py" runtime run bug transition `
   --instance "$Instance" --bug-id "BUG-MYPROJECT-001" `
   --to triaged --evidence-note "复现步骤和响应参数已核对" `
   --owner "后端负责人" --next-action "追踪分页参数处理链路"
@@ -859,7 +861,7 @@ python "$ProductRoot\scripts\bug_workflow.py" transition `
 - `index`：更新 `state/ACTIVE-BUGS.md`；
 - `integrity`：检查引用、ID 与敏感信息。
 
-运行 `python scripts/bug_workflow.py <子命令> --help` 查看完整参数。
+运行 `python "$ProductRoot\pks.py" runtime run bug <子命令> --help` 查看完整参数。
 
 ### 8.4 Feature 开发
 
@@ -881,7 +883,7 @@ python "$ProductRoot\scripts\bug_workflow.py" transition `
 **创建 Feature 示例：**
 
 ```powershell
-python "$ProductRoot\scripts\feature_workflow.py" create `
+python "$ProductRoot\pks.py" runtime run feature create `
   --instance "$Instance" `
   --title "用户列表增加批量导出" `
   --slug "user-list-batch-export" `
@@ -899,7 +901,7 @@ python "$ProductRoot\scripts\feature_workflow.py" create `
 **添加任务示例：**
 
 ```powershell
-python "$ProductRoot\scripts\feature_workflow.py" task-add `
+python "$ProductRoot\pks.py" runtime run feature task-add `
   --instance "$Instance" `
   --feature-id "FEAT-MYPROJECT-001" `
   --task-id "TASK-01" `
@@ -915,7 +917,7 @@ python "$ProductRoot\scripts\feature_workflow.py" task-add `
 任务更新示例：
 
 ```powershell
-python "$ProductRoot\scripts\feature_workflow.py" task-update `
+python "$ProductRoot\pks.py" runtime run feature task-update `
   --instance "$Instance" `
   --feature-id "FEAT-MYPROJECT-001" `
   --task-id "TASK-01" `
@@ -943,7 +945,7 @@ python "$ProductRoot\scripts\feature_workflow.py" task-update `
 - `index`：更新活动 Feature 投影；
 - `check`：检查 Schema、依赖环、状态和索引一致性。
 
-运行 `python scripts/feature_workflow.py <子命令> --help` 查看完整参数。
+运行 `python "$ProductRoot\pks.py" runtime run feature <子命令> --help` 查看完整参数。
 
 ### 8.5 API Contract、ADR、Integration 与 Handoff
 
@@ -980,22 +982,22 @@ Candidate 不是正式知识，默认不进入 Agent 启动集。它只有 `prop
 
 ```powershell
 # 检查正式知识
-python scripts/knowledge_check.py canonical --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run knowledge canonical --instance "$Instance"
 
 # 检查候选知识
-python scripts/knowledge_check.py candidates --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run knowledge candidates --instance "$Instance"
 
 # 查重
-python scripts/knowledge_check.py duplicates --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run knowledge duplicates --instance "$Instance"
 
 # 按关键词查找知识
-python scripts/knowledge_check.py search --instance "$Instance" --keyword "分页"
+python "$ProductRoot\pks.py" runtime run knowledge search --instance "$Instance" --keyword "分页"
 ```
 
 需要确认来源锚点对应的源码是否发生变化时：
 
 ```powershell
-python scripts/knowledge_check.py canonical --instance "$Instance" --check-anchor
+python "$ProductRoot\pks.py" runtime run knowledge canonical --instance "$Instance" --check-anchor
 ```
 
 ### 9.4 Candidate 处置
@@ -1058,19 +1060,19 @@ python scripts/knowledge_evolve.py `
 在 PKS Product Repository 根目录执行：
 
 ```powershell
-python scripts/pks_check.py product
+python "$ProductRoot\pks.py" runtime run check product
 ```
 
 ### 10.2 Project PKS Instance 全量检查
 
 ```powershell
-python scripts/pks_check.py all --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run check all --instance "$Instance"
 ```
 
 快速模式：
 
 ```powershell
-python scripts/pks_check.py all --instance "$Instance" --fast
+python "$ProductRoot\pks.py" runtime run check all --instance "$Instance" --fast
 ```
 
 `--fast` 会跳过部分较重检查，并明确标记 `Skipped`；它不是完整验收，不可将快速检查结果描述为全部 Passed。
@@ -1078,32 +1080,32 @@ python scripts/pks_check.py all --instance "$Instance" --fast
 只检查特定项目：
 
 ```powershell
-python scripts/pks_check.py all `
+python "$ProductRoot\pks.py" runtime run check all `
   --instance "$Instance" `
   --only config,profile,bootstrap,bugs,features,tasks,acceptance,knowledge,candidates,integration,links,ids,index
 ```
 
-注意：实际可选项以 `python scripts/pks_check.py --help` 显示为准。
+注意：实际可选项以 `python "$ProductRoot\pks.py" runtime run check --help` 显示为准。
 
 ### 10.3 专项检查
 
 可使用以下命令：
 
 ```powershell
-python scripts/pks_check.py config --instance "$Instance"
-python scripts/pks_check.py profile --instance "$Instance"
-python scripts/pks_check.py bootstrap --instance "$Instance"
-python scripts/pks_check.py bugs --instance "$Instance"
-python scripts/pks_check.py features --instance "$Instance"
-python scripts/pks_check.py tasks --instance "$Instance"
-python scripts/pks_check.py acceptance --instance "$Instance"
-python scripts/pks_check.py knowledge --instance "$Instance"
-python scripts/pks_check.py candidates --instance "$Instance"
-python scripts/pks_check.py integration --instance "$Instance"
-python scripts/pks_check.py links --instance "$Instance"
-python scripts/pks_check.py ids --instance "$Instance"
-python scripts/pks_check.py secrets --instance "$Instance"
-python scripts/pks_check.py index --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run check config --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run check profile --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run check bootstrap --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run check bugs --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run check features --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run check tasks --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run check acceptance --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run check knowledge --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run check candidates --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run check integration --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run check links --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run check ids --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run check secrets --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run check index --instance "$Instance"
 ```
 
 ### 10.4 索引更新
@@ -1111,8 +1113,8 @@ python scripts/pks_check.py index --instance "$Instance"
 BUG 和 Feature 工作流的写入命令通常会同步更新索引。需要人工重新构建时：
 
 ```powershell
-python scripts/bug_workflow.py index --instance "$Instance"
-python scripts/feature_workflow.py index --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run bug index --instance "$Instance"
+python "$ProductRoot\pks.py" runtime run feature index --instance "$Instance"
 ```
 
 `state/ACTIVE-BUGS.md` 和 `state/ACTIVE-FEATURES.md` 是生成投影。只能由索引脚本更新生成区域，用户维护区域按标记保留。
@@ -1330,16 +1332,16 @@ E:\PKSData\MyProject
 
 | 目的 | 命令 |
 |---|---|
-| 产品检查 | `python scripts/pks_check.py product` |
-| 实例全量检查 | `python scripts/pks_check.py all --instance "$Instance"` |
-| 实例快速检查 | `python scripts/pks_check.py all --instance "$Instance" --fast` |
+| 产品检查 | `python "$ProductRoot\pks.py" runtime run check product` |
+| 实例全量检查 | `python "$ProductRoot\pks.py" runtime run check all --instance "$Instance"` |
+| 实例快速检查 | `python "$ProductRoot\pks.py" runtime run check all --instance "$Instance" --fast` |
 | B0 安装 | `python scripts/b0_install.py --help` 查看完整参数 |
 | B1 Profile | `python scripts/b1_profile.py --instance "$Instance"` |
 | B2 首任务发现 | `python scripts/b2_first_task.py --instance "$Instance" --request "任务说明"` |
-| 单独预览路由 | `python scripts/route_task.py --instance "$Instance" --request "任务说明"` |
-| BUG 工作流 | `python scripts/bug_workflow.py --help` |
-| Feature 工作流 | `python scripts/feature_workflow.py --help` |
-| Knowledge 检查 | `python scripts/knowledge_check.py --help` |
+| 单独预览路由 | `python "$ProductRoot\pks.py" runtime run route --instance "$Instance" --request "任务说明"` |
+| BUG 工作流 | `python "$ProductRoot\pks.py" runtime run bug --help` |
+| Feature 工作流 | `python "$ProductRoot\pks.py" runtime run feature --help` |
+| Knowledge 检查 | `python "$ProductRoot\pks.py" runtime run knowledge --help` |
 | Candidate 处置 | `python scripts/promote_candidate.py --help` |
 | Knowledge 演进 | `python scripts/knowledge_evolve.py --help` |
 | ID 生成辅助 | `python scripts/next_id.py --instance "$Instance" --type bug --slug "short-title"` |
