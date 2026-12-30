@@ -247,7 +247,7 @@ project-pks/
 5. `knowledge/domains/` 下的 Canonical Knowledge：复用稳定经验；`knowledge/INDEX.md` 只是可选导航。
 6. `state/ACTIVE-BUGS.md` / `ACTIVE-FEATURES.md`：快速了解当前工作状态。
 
-不需要每次打开所有这些文件。遵循任务路由，只读取与当前任务有关的部分。
+不需要每次打开所有这些文件。简单任务直接读取目标和必要依赖；只有任务边界不清或需要正式工作流时，才按需参考路由规则。
 
 ---
 
@@ -349,7 +349,7 @@ MyWorkspace/
 └── project-pks/
 ```
 
-成功时显示 `ready_for_first_task` 与目录布局；随后在 Workspace 中打开受支持的 Agent，直接描述第一个真实任务即可（不需要手工执行 B0/B1/B2 命令）。`pks.py init` 只编排 B0、B1 与最终校验，不会自动调用 B2；日常非平凡任务仍由实例固定启动集与任务路由 `TASK-ROUTING.md` 路由（见 §7.4）。
+成功时显示 `ready_for_first_task` 与目录布局；随后在 Workspace 中打开受支持的 Agent，直接描述第一个真实任务即可（不需要手工执行 B0/B1/B2 命令）。`pks.py init` 只编排 B0、B1 与最终校验，不会自动调用 B2；日常任务不强制执行正式路由，只有任务边界不清、跨组件协作或需要正式追踪时才按需参考 `TASK-ROUTING.md`（见 §7.4）。
 
 **安全约定（向导自动遵守）：** 计划确认前不访问网络、不安装依赖、不写入任何文件；支持 HTTP / HTTPS / SSH（`ssh://` 与 `git@host:path`，含 Host Alias、自定义端口、多级 Group、内网 IP / 域名、IPv6 标准形式，`.git` 后缀可选）——检测到 HTTP 时提示传输未加密并需用户明确确认；URL 内嵌密码 / PAT / Token 一律拒绝（认证走系统 SSH Key / SSH Agent / Git Credential Manager）；保持默认 TLS 证书校验（企业 CA 请导入系统信任，不提供全局关闭 sslVerify 的选项）；`git://` 明文协议默认不支持并给出明确原因；不覆盖任何已有目录和文件；不自动安装源码依赖、不运行 Build/Test、不迁移数据库；日志与运行状态脱敏。
 
@@ -472,7 +472,7 @@ B1 完成后，`.pks/bootstrap-state.yaml` 中 B1 应为 `completed`，`overall_
 
 ### 6.4 B2：首个真实任务发现（独立可选脚本）
 
-B2 是独立脚本 `scripts/b2_first_task.py`，**不是 `pks.py init` 自动执行的步骤，也不是每个任务都要执行的流程**。它要求 B1 已完成，使用首个真实任务调用统一 Router，按角色和任务类型发现相关知识域、记录 ID 和源码路径，并记录 `first_task_discovery` 里程碑；它不生成永久 Route 数据库。日常非平凡任务仍由 `TASK-ROUTING.md` 每次按需路由，与 B2 的首次任务发现不是同一概念。
+B2 是独立脚本 `scripts/b2_first_task.py`，**不是 `pks.py init` 自动执行的步骤，也不是每个任务都要执行的流程**。它要求 B1 已完成，使用首个真实任务调用统一 Router，按角色和任务类型发现相关知识域、记录 ID 和源码路径，并记录 `first_task_discovery` 里程碑；它不生成永久 Route 数据库。日常简单任务不需要 Router；复杂或需要正式追踪的任务再按需读取 `TASK-ROUTING.md`，与 B2 的首次任务发现不是同一概念。
 
 示例：
 
@@ -639,7 +639,7 @@ PKS 默认启动规则刻意保持精简：实例入口 `AGENTS.md` 与产品核
 | Primary Workflow | 对应 Task Type | 实际作用 |
 |---|---|---|
 | `quick-change` | `quick-change` | 范围明确的局部修改：只读必要上下文、实施最小修改、运行贴近变更的验证；不强制创建正式记录或执行完整收尾 |
-| `bug-workflow` | `bug-incident` | 已确认的既有行为缺陷：正式 BUG 记录、回归证据、根因、状态门禁与知识收尾（操作见 §8.3） |
+| `bug-workflow` | `bug-incident` | 需要正式追踪的既有行为缺陷：BUG 记录、回归证据、根因与状态门禁；有重要可复用知识时才做知识处置（操作见 §8.3） |
 | `feature-workflow` | `new-feature` / `continue-feature` | 新增能力或用户可见行为：维护 Feature、TASKS、AC、Scope Change 与必要的 Contract / Integration（操作见 §8.4） |
 | `refactoring-handoff` | `refactoring` | L2 行为保持重构及必要的跨会话 Handoff，必要时形成 ADR |
 | `research` | `research-decision` | 调查事实与比较方案；只有需要长期追溯的决策才形成 ADR |
@@ -783,7 +783,7 @@ python "$ProductRoot\pks.py" runtime run bug transition `
 
 - `evidence`：记录回归证据；
 - `root-cause`：追加根因；
-- `closeout`：做知识收尾决策；
+- `closeout`：仅在发现重要可复用知识时，辅助判断知识处置；
 - `index`：更新 `state/ACTIVE-BUGS.md`；
 - `integrity`：检查引用、ID 与敏感信息。
 
@@ -867,7 +867,7 @@ python "$ProductRoot\pks.py" runtime run feature task-update `
 - `integration`：记录真实跨组件联调；`--static` 只表示静态核对，不能标成真实 Passed；
 - `advance`：推进生命周期并执行门禁；
 - `scope-change`：范围变化时提升规格版本并重新确认；
-- `closeout`：知识收尾；
+- `closeout`：仅在发现重要可复用知识时，辅助判断处置；
 - `index`：更新活动 Feature 投影；
 - `check`：检查 Schema、依赖环、状态和索引一致性。
 
@@ -892,7 +892,7 @@ python "$ProductRoot\pks.py" runtime run feature task-update `
 
 1. **直接更新 Canonical Knowledge：** 已有唯一知识 Owner，事实和证据充分、范围明确，不引入新政策时优先直接更新。
 2. **创建 Candidate：** 主张清楚、跨任务可复用、暂时不能进入正式知识、并且不是重复记录；四项条件必须同时成立。
-3. **无需新增知识：** 没有值得跨任务复用的内容时，明确记录 `not needed` 即可。
+3. **无需新增知识：** 没有值得跨任务复用的内容时直接结束；不要求创建 `not needed` 记录。
 
 Candidate 不是正式知识，默认不进入 Agent 启动集。它只有 `proposed`、`promoted`、`rejected` 三态；审批是授权事件，不是新的状态。
 
@@ -1323,7 +1323,7 @@ E:\PKSData\MyProject
 - `README.md`：产品概览和快速入口；
 - `MANAGED-FILES.md`：产品源文件与实例受管文件映射；
 - `core/agent-system/CORE-RULES.md`：实例级核心执行边界；
-- `core/agent-system/CONTEXT-POLICY.md`：固定启动集和按需加载规则；
+- `core/agent-system/CONTEXT-POLICY.md`：按需上下文加载与异常降级规则；
 - `core/retrieval/TASK-ROUTING.md`：任务与角色路由；
 - `core/retrieval/RETRIEVAL-POLICY.md`：检索顺序与停止规则；
 - `docs/AGENT-HARNESS-COMPATIBILITY.md`：真实 Agent / 模型兼容性记录；
