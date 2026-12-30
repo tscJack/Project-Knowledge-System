@@ -4,7 +4,7 @@
 >
 > 权威顺序：运行时规则以本文件与各工作流执行入口、JSON Schema、模板、Checker 和工具为准——Schema / 模板 / Checker 负责机器结构与自动化契约校验，语义规则以规则文件为权威，二者互补、不互替。本文件只声明边界，不复制各工作流的详细规则。
 
-## 0. 产品规则与 Instance 本地扩展
+## 产品规则与 Instance 本地扩展
 
 `agent-system/CORE-RULES.md` 是 PKS 产品管理的通用安全与执行规则，随产品版本升级。Instance 可选创建 `agent-system/CORE-RULES.local.md` 保存项目专属补充规则；该文件由项目维护者管理，不属于产品 Managed 文件，升级不得覆盖或删除。
 
