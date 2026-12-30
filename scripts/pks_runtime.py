@@ -202,7 +202,6 @@ def execute_tool(
                 "stderr": message,
             })
         else:
-            import sys
             print(message, file=sys.stderr)
         return EXIT_BLOCKED
 
