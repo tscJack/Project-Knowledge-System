@@ -194,12 +194,20 @@ class InstanceUpgradeTest(unittest.TestCase):
         instance_rules = (
             template_root / "agent-system" / "CORE-RULES.md"
         ).read_text(encoding="utf-8")
+        example_rules = (
+            example_root / "agent-system" / "CORE-RULES.md"
+        ).read_text(encoding="utf-8")
         context = (
             template_root / "agent-system" / "CONTEXT-POLICY.md"
+        ).read_text(encoding="utf-8")
+        example_context = (
+            example_root / "agent-system" / "CONTEXT-POLICY.md"
         ).read_text(encoding="utf-8")
 
         self.assertEqual(entry, example_entry)
         self.assertEqual(product_rules, instance_rules)
+        self.assertEqual(product_rules, example_rules)
+        self.assertEqual(context, example_context)
         self.assertIn("agent-system/CORE-RULES.local.md", entry)
         self.assertIn("仅当文件存在时读取", entry)
         self.assertIn("产品规则优先级高于所有 Instance 本地补充规则", entry)
