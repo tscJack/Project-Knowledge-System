@@ -620,10 +620,10 @@ def _print_plan(
             if item["destination"] == "agent-system/CORE-RULES.md" and item["action"] == "preserve":
                 print("    产品规则尚未同步；请先把项目专属规则迁入 CORE-RULES.local.md，审查后再显式接受产品文件更新。")
 
-    if plan["retired"] and details:
-        print("\n已从新版本清单移除（仅报告，不自动删除）")
+    if plan["retired"]:
+        print("\n旧版遗留文件（仅保留，不自动删除）")
         for path in plan["retired"]:
-            print(f"  {path}")
+            print(f"  [保留] {path}")
 
     if details:
         print("\n完整文件清单")
