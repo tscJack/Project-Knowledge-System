@@ -1025,6 +1025,21 @@ class TestWizardNavigationCommandContract(unittest.TestCase):
         self.assertTrue(any("当前已是第 1 步" in message for message in messages))
         self.assertTrue(any("名为 back 的相对目录" in message for message in messages))
 
+    def test_equals_prefix_escapes_navigation_words_as_literal_values(self):
+        for entered, expected in (
+            ("=back", "back"),
+            ("=cancel", "cancel"),
+            ("=:back", ":back"),
+            ("=:cancel", ":cancel"),
+        ):
+            with self.subTest(entered=entered):
+                with mock.patch.object(pks, "out"), \
+                        mock.patch("builtins.input", return_value=entered):
+                    value = pks._run_with_wizard_navigation(
+                        "project_setup", pks.ask_input, "项目名称："
+                    )
+                self.assertEqual(value, expected)
+
     def test_explicit_relative_path_named_back_is_preserved(self):
         with mock.patch.object(pks, "out"), \
                 mock.patch("builtins.input", return_value=r".\back"):

@@ -2336,8 +2336,9 @@ def ask_input(prompt: str) -> str:
         context = _WIZARD_NAVIGATION_CONTEXT
         if context in _WIZARD_NAVIGATION_HINTS:
             out(_WIZARD_NAVIGATION_HINTS[context])
+            out("提示：如需将 back/cancel 作为普通字段值，请输入 =back / =cancel。")
             if "路径" in prompt:
-                out(r"提示：若要输入名为 back 的相对目录，请写 .\back。")
+                out(r"路径提示：需要名为 back/cancel 的 Windows 相对目录时，可写 .\back / .\cancel。")
 
         try:
             value = input(prompt)
@@ -2347,7 +2348,11 @@ def ask_input(prompt: str) -> str:
                 "[取消] 无法读取输入（EOF）；本次初始化已安全终止，未执行后续写入。",
             )
 
-        command = value.strip().casefold()
+        literal = value.strip()
+        command = literal.casefold()
+        if context and command in ("=back", "=:back", "=cancel", "=:cancel"):
+            return literal[1:]
+
         if context and command in ("cancel", ":cancel"):
             raise SystemExitWithCode(
                 EXIT_USAGE,
