@@ -1583,7 +1583,7 @@ def final_verification(plan: InitPlan,
     # 4) Agent 入口：按入口决策核对（needs_manual_merge 表示保留用户文件，属预期结果）
     ag = Path(plan.workspace).resolve() / "AGENTS.md"
     if entry_status == "needs_manual_merge":
-        row("Agent 入口保持人工合并（用户 AGENTS.md 未覆盖）", ag.exists(),
+        row("Agent 入口保持人工合并（用户 AGENTS.md 未覆盖）", ag.exists() or ag.is_symlink(),
             "如需接入，请将 PKS 指针加入 AGENTS.md 后重跑校验")
     else:
         ok_ag = False
@@ -5037,10 +5037,12 @@ def cmd_agent_check(args) -> int:
             )
 
     claude_path = workspace / "CLAUDE.md"
-    if not claude_path.exists():
+    if claude_path.is_symlink():
+        add("Workspace CLAUDE.md", "warning", "是符号链接，未跟随读取")
+    elif not claude_path.exists():
         add("Workspace CLAUDE.md", "not_configured",
             "可选；仅在使用 Claude Code 时需要 Workspace 级入口")
-    elif claude_path.is_symlink() or not claude_path.is_file():
+    elif not claude_path.is_file():
         add("Workspace CLAUDE.md", "warning", "不是普通文件，未能验证")
     else:
         try:
