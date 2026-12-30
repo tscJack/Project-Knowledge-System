@@ -609,11 +609,11 @@ validate_instance.py + pks_check.py all 最终校验
 ready_for_first_task
 ```
 
-必须区分 **B2 首次任务发现** 与 **日常每个非平凡任务的正常路由**：
+必须区分 **B2 首次任务发现** 与 **日常按需路由**：
 
 - `pks.py init` 只编排 B0、B1 和最终校验，**不会调用 `scripts/b2_first_task.py`**，也不会运行 Build/Test 或执行全量源码扫描。
 - B2 是独立可选脚本，用于首个真实任务的任务驱动发现：检查 `.pks/bootstrap-state.yaml` 存在且 B1 已完成，调用统一 Router `route_task.route`，有限发现相关 Knowledge Domain 是否存在、精确工作记录 ID 是否有对应记录、目标源码路径是否可解析；不预建空知识域、占位文件或永久 Route 数据库；完成时把 `first_task_discovery` 记录为 `completed`。
-- B2 不是必须步骤，不随每个任务重复执行；即使不运行 B2，Agent 仍会在日常任务中按 `TASK-ROUTING.md` 执行正常路由（见 §7.4）。
+- B2 不是必须步骤，也不随每个任务重复执行。日常简单任务直接处理；只有边界不清、跨仓库/跨组件协作、需要正式追踪或用户要求结构化路由时，才按 §7.4 加载 `TASK-ROUTING.md`。
 - B0 / B1 是初始化步骤，后续任务不重复执行。
 
 ### 7.3 Agent 启动与最小上下文加载
@@ -684,8 +684,6 @@ flowchart TD
 流程说明：初始化只建立必要的 Instance 与项目档案；日常任务不强制 Router、历史搜索或知识收尾。正式工作流、知识治理和高风险授权仅在实际需要时启用。
 
 ---
-
-## 8. 日常使用方式：开发者如何与 Agent 配合---
 
 ## 8. 日常使用方式：开发者如何与 Agent 配合
 
@@ -1243,7 +1241,7 @@ py -3.11 -m pip install PyYAML jsonschema
 
 ### 14.12 Agent 不读取 PKS 入口
 
-确认 Agent 的工作目录覆盖实例根，确认 Harness 支持并发现 `AGENTS.md` / `CLAUDE.md`。若初始化时选择了 `--entry none`，B0 不会创建 Workspace Root 薄入口：需将 Agent 工作目录直接指向实例根，或按对应 Harness 的官方方式指定实例入口。必要时按官方方式指定项目目录或指令文件；不要因此把全部规则复制进提示词、污染源码仓库，也不要在 `.pks-workspace.yaml` 中写入规则正文。入口定位开销与固定规则上下文的区分见 §7.3。
+确认 Agent 的工作目录覆盖实例根，确认 Harness 支持并发现 `AGENTS.md` / `CLAUDE.md`。若初始化时选择了 `--entry none`，B0 不会创建 Workspace Root 薄入口：需将 Agent 工作目录直接指向实例根，或按对应 Harness 的官方方式指定实例入口。必要时按官方方式指定项目目录或指令文件；不要因此把全部规则复制进提示词、污染源码仓库，也不要在 `.pks-workspace.yaml` 中写入规则正文。默认规则上下文是实例入口与 `CORE-RULES.md`；Workspace 指针只用于定位实例，其他规则按当前任务需要加载。
 
 ### 14.13 为什么默认 Workspace 是当前终端目录？
 
