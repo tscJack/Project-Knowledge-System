@@ -27,7 +27,11 @@ _INSTANCE_AGENT_RE = re.compile(r"project-pks[\\/]+AGENTS\.md", re.IGNORECASE)
 def _active_instruction_text(text: str) -> str:
     """移除 HTML 注释和围栏代码块，避免示例或注释被误认作真实指令。"""
     content = re.sub(r"(?s)<!--.*?-->", " ", text)
-    return re.sub(r"(?ms)^\s*\x60{3}.*?^\s*\x60{3}\s*$", " ", content)
+    return re.sub(
+        r"(?ms)^\s*(?P<fence>(?:\x60{3,}|~{3,})).*?^\s*(?P=fence)\s*$",
+        " ",
+        content,
+    )
 
 
 def _has_positive_action_before(line: str, target_start: int) -> bool:
