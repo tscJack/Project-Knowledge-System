@@ -57,11 +57,11 @@ python /path/to/Project-Knowledge-System/pks.py runtime check
 python /path/to/Project-Knowledge-System/pks.py runtime check --json
 
 # 通过统一 Runtime 执行现有工作流
-python /path/to/Project-Knowledge-System/pks.py runtime run route --instance "D:\\work\\my-app\\project-pks" --request "任务描述"
+python /path/to/Project-Knowledge-System/pks.py runtime run route --instance "D:/work\\my-app\\project-pks" --request "任务描述"
 python /path/to/Project-Knowledge-System/pks.py runtime run bug --help
 python /path/to/Project-Knowledge-System/pks.py runtime run feature --help
 python /path/to/Project-Knowledge-System/pks.py runtime run knowledge --help
-python /path/to/Project-Knowledge-System/pks.py runtime run check all --instance "D:\\work\\my-app\\project-pks"
+python /path/to/Project-Knowledge-System/pks.py runtime run check all --instance "D:/work\\my-app\\project-pks"
 
 # 以 JSON 包装底层执行结果（--json 放在 Tool ID 前）
 python /path/to/Project-Knowledge-System/pks.py runtime run --json route --request "任务描述"
