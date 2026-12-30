@@ -15,7 +15,7 @@ _ACTION_RE = re.compile(
 )
 _NEGATED_ACTION_RE = re.compile(
     r"(?:不(?:要|应|得|可|能|会)?|禁止|避免|"
-    r"\\b(?:never|not)\\b|do\\s+not|don't|cannot\\s+|must\\s+not|should\\s+not|avoid\\s+)",
+    r"\b(?:never|not)\b|do\s+not|don't|cannot\s+|must\s+not|should\s+not|avoid\s+)",
     re.IGNORECASE,
 )
 _POINTER_RE = re.compile(r"\.pks-workspace\.yaml", re.IGNORECASE)
