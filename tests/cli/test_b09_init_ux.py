@@ -660,7 +660,8 @@ class TestInitUxEndToEnd(BranchExecutionBase):
             self.assertNotIn(hidden_detail, out)
         # B1 的用户价值结果应保留为压缩画像，而不是随内部日志一起隐藏。
         self.assertIn("项目画像：单仓库 · Java · 后端开发", out)
-        self.assertIn("待补充：项目用途、主要框架", out)
+        self.assertIn("项目用途：演示后端。", out)
+        self.assertIn("待补充：主要框架", out)
         # 最终结果页：成功状态简洁、重复字段隐藏、关键边界保留。
         result = out.split("初始化完成 · 远端仓库 Clone", 1)[1]
         for phrase in (
