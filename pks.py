@@ -5125,6 +5125,36 @@ def cmd_runtime_check(args) -> int:
     return EXIT_OK if report["status"] == "passed" else EXIT_BLOCKED
 
 
+def cmd_runtime_describe(args) -> int:
+    """从底层 CLI 帮助读取工具能力与参数契约。"""
+    try:
+        report = describe_tool(
+            PRODUCT_ROOT,
+            args.runtime_tool,
+            getattr(args, "subcommand", None),
+        )
+    except KeyError as exc:
+        raise SystemExitWithCode(EXIT_USAGE, "未知 Runtime 工具") from exc
+    except ValueError as exc:
+        raise SystemExitWithCode(EXIT_USAGE, str(exc)) from exc
+    except RuntimeExecutionError as exc:
+        raise SystemExitWithCode(EXIT_ERROR, str(exc)) from exc
+
+    if getattr(args, "json", False):
+        out(json.dumps(report, ensure_ascii=False, sort_keys=True))
+    else:
+        tool = report["tool"]
+        out(f"{tool['label']}（{tool['tool_id']}）")
+        out(f"用途：{tool['description']}")
+        out(f"作用范围：{tool['scope']}")
+        out(f"副作用：{tool['side_effects']}")
+        out(f"前置检查：{tool['preflight']}")
+        out(f"授权约束：{tool['confirmation']}")
+        out("参数契约来源：底层 argparse --help（唯一事实来源）")
+        out(report["parameter_contract"]["help_text"] or report.get("detail", "未能获取帮助信息"))
+    return int(report["exit_code"])
+
+
 def cmd_runtime_run(args) -> int:
     """执行静态注册表中的工具，不接受任意脚本路径。"""
     try:
