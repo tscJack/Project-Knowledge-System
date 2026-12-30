@@ -134,6 +134,33 @@ class RuntimeRegistryTests(unittest.TestCase):
         route_check = next(item for item in report["checks"] if item["name"].startswith("route "))
         self.assertIn("无法安全检查注册脚本", route_check["detail"])
 
+    def test_runtime_check_fails_closed_when_scripts_directory_type_cannot_be_checked(self):
+        original_is_dir = Path.is_dir
+
+        def deny_scripts(path):
+            if path.name == "scripts" and path.parent == PRODUCT_ROOT:
+                raise PermissionError("access denied")
+            return original_is_dir(path)
+
+        with mock.patch.object(Path, "is_dir", new=deny_scripts):
+            report = pks_runtime.check_runtime(PRODUCT_ROOT)
+        self.assertEqual(report["status"], "blocked")
+        self.assertIn("无法安全验证产品 scripts 目录", report["checks"][0]["detail"])
+
+    def test_runtime_check_fails_closed_when_entry_type_cannot_be_checked(self):
+        original_is_file = Path.is_file
+
+        def deny_entry(path):
+            if path.name == "route_task.py":
+                raise PermissionError("access denied")
+            return original_is_file(path)
+
+        with mock.patch.object(Path, "is_file", new=deny_entry):
+            report = pks_runtime.check_runtime(PRODUCT_ROOT)
+        self.assertEqual(report["status"], "blocked")
+        route_check = next(item for item in report["checks"] if item["name"].startswith("route "))
+        self.assertIn("无法安全验证注册脚本", route_check["detail"])
+
     def test_runtime_check_blocks_scripts_directory_reparse_point(self):
         scripts = self.tmp / "scripts"
         original_lstat = Path.lstat
