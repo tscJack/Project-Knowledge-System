@@ -365,7 +365,8 @@ class InstanceUpgradeTest(unittest.TestCase):
         result, output = self._capture(apply=True)
         self.assertEqual(result, EXIT_OK, output)
         self.assertTrue(retired_file.exists())
-        self.assertIn("[保留] 已从新版本清单移除", output)
+        self.assertIn("旧版遗留文件（仅保留，不自动删除）", output)
+        self.assertIn("[保留] README.md", output)
 
     def test_incompatible_instance_version_is_blocked_without_writes(self):
         cfg_path = self.instance / ".pks" / "config.yaml"
