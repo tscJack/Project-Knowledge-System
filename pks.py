@@ -4134,6 +4134,8 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
             if action == "cancel":
                 out("已取消；本次未执行任何写入。")
                 return EXIT_USAGE
+            if action == "confirm":
+                break
             snapshot = _snapshot_init_wizard_args(args)
             try:
                 if action == "edit_project":
