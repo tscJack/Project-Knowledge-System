@@ -133,7 +133,7 @@ Quick Change 适用于范围明确、局部、低风险且无需独立追踪的�
 2. Capability 只证明项目具备某种能力，不证明本次任务使用该能力。多仓库同时存在 Frontend 与 Backend Capability 时，禁止把 Frontend 当默认角色，也禁止仅凭项目形态推断 Full-stack。
 3. 请求缺少目标路径、模块、接口、页面或明确工程边界，且多个角色均可能时，Route Result 使用 role.primary: null、source: fallback、confidence: low，并说明需要补充的最小信息；不得伪装为 not_applicable。
 4. 只有 Profile 明确只有一个可用工程角色时，才允许按单一 Capability 做 fallback，Route Result 的 confidence 为 medium。若存在多个可用角色且证据不足，按第 3 条输出 confidence: low。用户显式角色优先；目标路径冲突按既有 partial 规则报告。
-5. 角色未决不抹掉任务类型对应的检索域（例如 bugs-incidents / feature-work）；先做历史记录发现，再询问最关键的工程边界。
+5. 角色未决不抹掉任务类型对应的检索域（例如 bugs-incidents / feature-work）；只有 §7 所列历史线索存在时才先做有限历史发现，否则直接询问最关键的工程边界。
 
 ## 9. 检索与停止
 
