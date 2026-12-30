@@ -305,6 +305,31 @@ class RuntimeCliTests(unittest.TestCase):
         self.assertEqual(code, pks.EXIT_OK)
         self.assertEqual(json.loads(output)["status"], "passed")
 
+    def test_runtime_describe_returns_argparse_contract_as_json(self):
+        code, output = self.call_cli(["runtime", "describe", "route", "--json"])
+        self.assertEqual(code, pks.EXIT_OK, output)
+        report = json.loads(output)
+        self.assertEqual(report["status"], "available")
+        self.assertEqual(report["tool"]["tool_id"], "route")
+        contract = report["parameter_contract"]
+        self.assertEqual(contract["source"], "argparse --help")
+        self.assertTrue(contract["source_of_truth"])
+        self.assertIn("--request", contract["help_text"])
+
+    def test_runtime_describe_supports_bug_subcommand_contract(self):
+        code, output = self.call_cli(["runtime", "describe", "bug", "create", "--json"])
+        self.assertEqual(code, pks.EXIT_OK, output)
+        report = json.loads(output)
+        self.assertEqual(report["parameter_contract"]["scope"], "subcommand")
+        self.assertEqual(report["parameter_contract"]["subcommand"], "create")
+        self.assertIn("--instance", report["parameter_contract"]["help_text"])
+        self.assertIn("--title", report["parameter_contract"]["help_text"])
+
+    def test_runtime_describe_rejects_subcommand_for_simple_tool(self):
+        args = pks.build_parser().parse_args(["runtime", "describe", "route", "create"])
+        with self.assertRaises(SystemExitWithCode):
+            pks.cmd_runtime_describe(args)
+
     def test_runtime_run_parser_forwards_bottom_layer_arguments(self):
         args = pks.build_parser().parse_args([
             "runtime", "run", "route", "--instance", "D:/demo/project-pks",
