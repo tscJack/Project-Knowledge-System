@@ -56,6 +56,10 @@
 python pks.py runtime list
 python pks.py runtime list --json
 
+# 查询工具能力与底层 argparse 参数契约（不执行工作流）
+python pks.py runtime describe route --json
+python pks.py runtime describe bug create --json
+
 # 检查注册表、固定入口文件及路径边界
 python pks.py runtime check
 python pks.py runtime check --json
