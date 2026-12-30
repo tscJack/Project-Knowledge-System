@@ -587,7 +587,7 @@ def _print_plan(
         action = item["action"]
         counts[action] = counts.get(action, 0) + 1
 
-    print("Instance Upgrade 预检")
+    print("Instance Upgrade 执行计划" if apply else "Instance Upgrade 预检")
     print("──────────────────────────────────────────────")
     print(f"Instance       ：{plan['instance']}")
     print(f"产品版本       ：{plan['installed_version']} → {plan['target_version']}")
