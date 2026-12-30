@@ -2911,7 +2911,7 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
     # 1) 项目名称（纯名称，不是路径；中文名称合法，Project ID 会自动推导）
     if not getattr(args, "project_name", None):
         show_wizard_navigation_hint()
-        out(ui.field_block("项目名称", "留空时根据工作区或仓库名称自动生成。",
+        out(ui.field_block("项目名称", "例如：PKS；留空时按工作区或仓库名称生成。",
                            stream=sys.stdout))
         name_raw = ask_input("请输入项目名称：").strip()
         if name_raw:
