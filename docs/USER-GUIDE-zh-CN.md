@@ -323,6 +323,8 @@ python "$PKS_ROOT/pks.py" init
 4. 调用 B1 生成最小 `project/PROFILE.yaml`（有限只读发现，未知保持 unknown）；
 5. 运行 `validate_instance.py` 与 `pks_check.py all` 做最终校验并输出摘要。
 
+**向导返回与错误恢复：** 在第 2 步「代码仓库配置」的任意输入提示中输入 `:back`，可返回第 1 步修改项目名称、Project ID、代码来源、仓库结构及路径；返回后本轮已录入的仓库信息会清空，需要重新录入。第 3 步计划确认菜单也支持分别修改项目配置或仓库配置。URL、分支、仓库 ID 和路径的格式错误会优先在当前输入项重试；从仓库步骤返回后，若新路径仍无法通过安全校验，可在路径修正提示中输入 `:cancel` 取消初始化。以上操作均发生在最终确认前，不会访问网络或写入项目文件。
+
 **路径与配置契约**：Workspace 与 PKS Instance 是两个独立可配置的路径；`.pks-workspace.yaml`（Workspace 根）是实例定位指针，`.pks/local-paths.yaml`（实例内，已加入实例 .gitignore）保存本机 Workspace 绝对路径，`.pks/config.yaml` 中仓库路径以 Workspace 为基准（`base: workspace`，如 `path: backend`），不含本机绝对路径，可随项目版本管理；旧配置（无 `base` 字段）仍按实例根基准向后兼容。
 
 **默认路径规则（第四轮优化后）：**
