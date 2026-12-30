@@ -293,6 +293,8 @@ class TestWizardPromptsZhAndBranches(unittest.TestCase):
         # 内容标题与步骤导航职责分离，不再重复「一、项目初始化配置」
         self.assertIn("项目基本信息", out)
         self.assertIn("代码仓库配置", out)
+        self.assertTrue(any(p == "请输入工作区路径：" for p in prompts))
+        self.assertTrue(any(p == "请输入 PKS 实例目录路径：" for p in prompts))
         self.assertIn("[后端仓库]", out)
         self.assertIn("[前端仓库]", out)
         self.assertIn("[附加仓库]", out)

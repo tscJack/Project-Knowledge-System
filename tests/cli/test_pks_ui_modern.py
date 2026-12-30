@@ -116,6 +116,14 @@ class TestFieldBlock(unittest.TestCase):
         self.assertIn("项目名称（选填）",
                       ui.field_block("项目名称", "提示", stream=_FakeStream()))
 
+    def test_direct_enter_marker_uses_default_value_emphasis(self):
+        field = ui.field_block(
+            "工作区路径", "PKS 独立工作区。", default=r"D:\Projects\pks",
+            mark="可直接回车", stream=_FakeStream()
+        )
+        self.assertIn("工作区路径（可直接回车）", field)
+        self.assertIn(r"默认值：D:\Projects\pks", field)
+
     def test_auto_hint_distinct_from_default(self):
         text = ui.field_block("项目名称", "例如：BJRAEE AMS",
                               auto="留空时，PKS 将根据工作区或仓库名称自动生成。",

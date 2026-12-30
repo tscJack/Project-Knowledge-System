@@ -2931,8 +2931,10 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
             mark="必选",
             stream=sys.stdout,
         ))
+        out(f"  {ui.highlight('1. 远端仓库 Clone（默认）', '32', stream=sys.stdout)}")
+        out(f"  {ui.highlight('2. 已有本地仓库（原地关联）', '36', stream=sys.stdout)}")
         while True:
-            choice = ask_input("请选择代码来源 [1/2]：").strip()
+            choice = ask_input("请选择代码来源：").strip()
             if choice in ("", "1"):
                 args.local_mode = False
                 break
@@ -2953,12 +2955,11 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
         out("")
         ws_description = ("PKS 独立工作区；必须位于所有源码 Git Root 之外。"
                           if args.local_mode else "用于存放新 Clone 的项目代码仓库。")
-        ws_prompt = ("请输入路径 [回车使用默认]："
-                     if args.local_mode else "请输入工作区路径 [回车使用当前目录]：")
+        ws_prompt = "请输入工作区路径："
         show_wizard_navigation_hint()
         show_wizard_path_hint(ws_prompt)
         out(ui.field_block("工作区路径", ws_description,
-                           default=str(ws_default), mark="有默认值",
+                           default=str(ws_default), mark="可直接回车",
                            stream=sys.stdout))
         ws_raw = ask_input(ws_prompt).strip()
         workspace_was_default = not bool(ws_raw)
@@ -2996,8 +2997,8 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
         show_wizard_navigation_hint()
         show_wizard_path_hint("请输入 PKS 实例目录路径：")
         out(ui.field_block("PKS 实例目录", "用于保存当前项目的 PKS 数据与项目知识。",
-                           default=inst_default, mark="有默认值", stream=sys.stdout))
-        inst_raw = ask_input("请输入 PKS 实例目录 [回车使用默认路径]：").strip()
+                           default=inst_default, mark="可直接回车", stream=sys.stdout))
+        inst_raw = ask_input("请输入 PKS 实例目录路径：").strip()
         chosen_inst = (interactive_instance_path(
             inst_raw, Path(args.workspace), local_mode=args.local_mode
         ) if inst_raw else Path(inst_default).absolute())

@@ -475,6 +475,8 @@ class TestWizard(B09TestBase):
         self.assertEqual(args.remote_topology, "monorepo")
         self.assertFalse(any("请输入 Git 地址 [回车跳过]" in p for p in prompts))
         self.assertTrue(any("请选择仓库结构" in p for p in prompts))
+        self.assertTrue(any(p == "请选择代码来源：" for p in prompts))
+        self.assertFalse(any("[1/2]" in p for p in prompts))
 
     def test_wizard_selects_split_and_requires_both_repositories(self):
         backend = "https://git.example.com/org/backend.git"
