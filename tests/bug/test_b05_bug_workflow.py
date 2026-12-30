@@ -267,26 +267,24 @@ class TestLifecycleGates(B05TestBase):
         # P1 无独立复核（复核人=提交者）→ 拒绝
         r = run_script("bug_workflow.py", "transition", "--instance", self.instance,
                        "--bug-id", "BUG-DEMO-001", "--to", "verified",
-                       "--knowledge-disposition", "not-needed: 无新知识",
                        "--reviewer", "dev-a")  # reporter=dev-a
         self.assertEqual(r.returncode, 3)
         self.assertIn("复核人不能与提交者相同", r.stdout)
         # 单人模式同日自查 → 冷却不足
         r2 = run_script("bug_workflow.py", "transition", "--instance", self.instance,
                         "--bug-id", "BUG-DEMO-001", "--to", "verified",
-                        "--knowledge-disposition", "not-needed: 无新知识",
-                        "--solo", "--reviewer", "solo-selfcheck")
+                         "--solo", "--reviewer", "solo-selfcheck")
         self.assertEqual(r2.returncode, 3)
         self.assertIn("冷却不足", r2.stdout)
         # 非提交者复核 → 通过
         r3 = run_script("bug_workflow.py", "transition", "--instance", self.instance,
                         "--bug-id", "BUG-DEMO-001", "--to", "verified",
-                        "--knowledge-disposition", "not-needed: 无新知识",
-                        "--reviewer", "reviewer-b")
+                         "--reviewer", "reviewer-b")
         self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
         state = self.bug.read_text(encoding="utf-8")
         self.assertIn("status: verified", state)
         self.assertIn("verification: verified", state)
+        self.assertNotIn("知识处置：", state)
 
     def test_t19_t20_illegal_close_then_reopen(self):
         self.to_fixed()
@@ -297,7 +295,6 @@ class TestLifecycleGates(B05TestBase):
         # 正常 verified
         run_script("bug_workflow.py", "transition", "--instance", self.instance,
                    "--bug-id", "BUG-DEMO-001", "--to", "verified",
-                   "--knowledge-disposition", "not-needed: 无新知识",
                    "--reviewer", "reviewer-b")
         r2 = run_script("bug_workflow.py", "transition", "--instance", self.instance,
                         "--bug-id", "BUG-DEMO-001", "--to", "closed",
@@ -360,7 +357,6 @@ class TestCloseoutAndIndex(B05TestBase):
         self.to_fixed_done()
         run_script("bug_workflow.py", "transition", "--instance", self.instance,
                    "--bug-id", "BUG-DEMO-001", "--to", "verified",
-                   "--knowledge-disposition", "not-needed: 无新知识",
                    "--reviewer", "reviewer-b")
 
     def to_fixed_done(self):

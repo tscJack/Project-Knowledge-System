@@ -769,6 +769,8 @@ def cmd_advance(args) -> int:
             print_zh("[暂停] Verified Gate 不通过：" + "；".join(problems[:3]))
             return EXIT_PAUSED
         fm["verification"] = "verified"
+        if args.knowledge_disposition:
+            body = append_cl(body, f"知识处置：{args.knowledge_disposition}")
     elif to == "released":
         if not (args.release_version and args.smoke_result == "Passed" and args.rollback_doc):
             print_zh("[暂停] released 需要发布版本、真实 smoke test Passed 与回滚资料（不允许仅代码合并即 released）。")
@@ -819,8 +821,6 @@ def verify_gate_problems(instance: Path, feat_dir: Path, fm: dict, body: str, ar
         problems.append("外部契约变更必须回写/确认 Contract（--contract-disposition）")
     if fm.get("risk_overlay") == "L4" and not args.data_disposition:
         problems.append("L4 数据/迁移变更必须记录复核与回写处置（--data-disposition）")
-    if not args.knowledge_disposition:
-        problems.append("需要 Knowledge Closeout 处置（--knowledge-disposition：updated/not-needed/...）")
     return problems
 
 
@@ -1108,7 +1108,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ac-confirmed", action="store_true")
     p.add_argument("--has-integration", action="store_true", help="本 Feature 需要真实跨组件联调")
     p.add_argument("--contract-disposition", default="")
-    p.add_argument("--knowledge-disposition", default="")
+    p.add_argument("--knowledge-disposition", default="", help="可选：仅在知识处置对后续复用有意义时记录")
     p.add_argument("--data-disposition", default="")
     p.add_argument("--risk-accepted-by", default="")
     p.add_argument("--release-version", default="")
