@@ -224,7 +224,7 @@ project-pks/
 | `work/handoffs/` | User-owned | 独立任务交接或 L2 重构续接 | 不复制 BUG / Feature 的完整正文 |
 | `knowledge/domains/` | User-owned | **长期复用的正式知识** | 一个事实一个 Canonical Owner，必须有来源/范围/状态 |
 | `knowledge/candidates/` | User-owned | 暂时不能晋升的候选知识 | `proposed` 不是正式知识，不进入默认启动集 |
-| `knowledge/INDEX.md` | User-owned / 手工维护 | 导航 Canonical Knowledge（程序化发现以 `knowledge_check.py search` 为准） | 不写第二份知识正文 |
+| `knowledge/INDEX.md` | User-owned / 可选 | 可作为人工导航提示；程序化发现以 `knowledge_check.py search` 为准 | 不要求创建或同步维护 |
 | `state/ACTIVE-BUGS.md` | Generated | 查看活动 BUG 和处置记录索引 | **禁止手工编辑生成区域** |
 | `state/ACTIVE-FEATURES.md` | Generated | 查看活动 Feature 索引 | **禁止手工编辑生成区域** |
 
@@ -244,7 +244,7 @@ project-pks/
 2. 当前 `work/bugs/<BUG-ID>.md`：查看复现、根因、修复和证据。
 3. 当前 `work/features/<FEAT-ID>/FEATURE.md`：需求、范围、业务规则和验收标准。
 4. 当前 `work/features/<FEAT-ID>/TASKS.md`：任务负责人、依赖、状态和验证结果。
-5. `knowledge/INDEX.md` 与具体 Canonical Knowledge：复用稳定经验。
+5. `knowledge/domains/` 下的 Canonical Knowledge：复用稳定经验；`knowledge/INDEX.md` 只是可选导航。
 6. `state/ACTIVE-BUGS.md` / `ACTIVE-FEATURES.md`：快速了解当前工作状态。
 
 不需要每次打开所有这些文件。遵循任务路由，只读取与当前任务有关的部分。
@@ -618,54 +618,19 @@ ready_for_first_task
 
 ### 7.3 Agent 启动与最小上下文加载
 
-PKS 将启动阶段读取的上下文划分为三类，定义以实例内 `agent-system/CONTEXT-POLICY.md` §1 为准：
+PKS 默认启动规则刻意保持精简：实例入口 `AGENTS.md` 与产品核心规则 `agent-system/CORE-RULES.md`；可选 `CORE-RULES.local.md` 仅在存在时读取。Workspace Root 薄入口和 `.pks-workspace.yaml` 只负责定位实例，不承担项目规则或知识正文。
 
-| 概念 | 含义 | 包含内容 |
-|---|---|---|
-| **固定规则上下文（Fixed Core Context）** | 每次会话进入实例后必须加载的固定规则文件集合，**不超过 4 个文件** | 实例入口 `AGENTS.md`、`agent-system/CORE-RULES.md`、`agent-system/CONTEXT-POLICY.md`、`retrieval/TASK-ROUTING.md` |
-| **入口定位开销（Bootstrap / Locator Overhead）** | 为找到正确 Project PKS Instance 而读取的入口指引和定位配置；不计入 4 文件固定规则集，但实际读取有少量 Token 成本 | Workspace Root 薄入口 `AGENTS.md`（及可选的 Workspace Root `CLAUDE.md` 引用）、Workspace Root `.pks-workspace.yaml`、必要的实例入口引用文件（如实例根 `CLAUDE.md`） |
-| **按需加载上下文（Progressive Context）** | 进入实例后按任务路由逐步读取的业务上下文 | Role Profile、`project/PROFILE.yaml`、BUG / Feature / Task、API Contract、Canonical Knowledge 与源码等 |
-
-入口文件的实际职责：
-
-- `adapters/AGENTS.md` / `adapters/CLAUDE.md`：Workspace Root 薄入口模板（仅在用户明确同意后由 B0 创建）。`AGENTS.md` 只负责读取 `.pks-workspace.yaml` → 解析 `pks_instance_path` → 指向实例根 `AGENTS.md`，属于入口定位开销；`CLAUDE.md` 仅 `@AGENTS.md` 引用，不含规则正文。
-- `templates/instance/AGENTS.md` / `CLAUDE.md`：实例根入口。`AGENTS.md` 是固定规则上下文的实例入口文件，只引用其余 3 个规则文件，不复制规则正文；`CLAUDE.md` 通过 `@AGENTS.md` 引用同一入口。
-- `core/agent-system/CONTEXT-POLICY.md`：固定规则上下文与入口定位开销的唯一声明者。
-
-**各启动模式的真实加载链**（按 B0 当前实际安装行为）：
-
-| 启动模式 | 第一个入口文件 | 定位文件 | 固定规则上下文（≤4 文件） | 按需加载与重复读取说明 |
-|---|---|---|---|---|
-| 直接打开实例根 / `--entry pks-root`（Agent 工作区为实例根，B0 不创建 Workspace 入口） | 实例根 `AGENTS.md` | 无 Workspace 定位文件 | 实例 `AGENTS.md` + `CORE-RULES.md` + `CONTEXT-POLICY.md` + `TASK-ROUTING.md`（4 个 Markdown） | Role Profile、Profile、记录、知识、源码按路由按需读取；规则正文不重复加载 |
-| Workspace Root Thin Entry：`--entry AGENTS.md`（`pks.py init` 默认创建方式） | Workspace Root `AGENTS.md`（入口定位） | Workspace Root `.pks-workspace.yaml` | 实例 `AGENTS.md` + 上述 3 个规则文件（4 个 Markdown） | 实际为 4 个固定规则文件 + 2 个定位读取（薄入口 + 定位 YAML）；Workspace 薄入口与实例入口职责不同，规则正文不重复加载 |
-| Workspace Root Thin Entry：`--entry CLAUDE.md`（B0 显式选项） | Workspace Root `CLAUDE.md`（内容 `@AGENTS.md`） | Workspace Root `AGENTS.md`（需存在并引用 `.pks-workspace.yaml`）+ `.pks-workspace.yaml` | 实例 `AGENTS.md` + 上述 3 个规则文件（4 个 Markdown） | B0 此选项只创建 `CLAUDE.md`，**不会代建 Workspace `AGENTS.md`**；若 Workspace `AGENTS.md` 不存在，`@AGENTS.md` 无法解析。`pks.py init` 不自动选择此模式，而是在 Workspace `AGENTS.md` 已有效且 `CLAUDE.md` 不存在时自动补建 `CLAUDE.md` |
-| `--entry none`（manual） | 无自动入口（需用户指定） | 无自动定位文件 | 用户将 Agent 工作目录指向实例根后，同上 4 个文件 | B0 不创建 Workspace 薄入口；需手动打开实例根或按 Harness 官方方式指定实例入口，否则 Agent 无法自动发现 PKS |
-
-**Token 成本统计口径**：
-
-- 固定规则上下文始终只按 4 个文件统计（实例入口 + 3 个规则文件）；Workspace Root 薄入口与 `.pks-workspace.yaml` 属于**入口定位开销**，单独统计、如实计入启动读取成本，不隐藏为"不存在"，也不混入固定规则集制造"超过 4 个固定规则文件"的结论。
-- Workspace 薄入口模式比直接打开实例根多读取 2 个轻量定位文件（薄入口 Markdown + 简短的 `.pks-workspace.yaml`）；若 Claude Code 实际读取 Workspace Root `CLAUDE.md` 的 `@AGENTS.md` 引用文件，还会多一个极短引用读取。这些文件不含 Core 规则正文，Token 成本相对规则正文很小但并非为零；具体实际读取数取决于 Harness 对 `AGENTS.md` / `CLAUDE.md` 的发现与引用解析行为，本手册不假定所有 Harness 一致。
-- 定位文件不得复制 Core 规则正文、项目知识或用户确认事实；Agent 不应重复全文读取同一文件。若 Harness 支持项目目录或指令文件配置，请按对应 Harness 的官方方式确保实例入口可被发现（参见 §14.12）。
+`CONTEXT-POLICY.md`、`TASK-ROUTING.md`、`RETRIEVAL-POLICY.md`、`LANGUAGE-POLICY.md`、Role Profile、`PROFILE.yaml`、工作记录和知识库均按任务需要加载，不属于默认启动集。简单、局部、低风险任务不需要先读取全部策略文件，也不需要逐项统计启动 Token。
 
 ### 7.4 任务路由与按需检索
 
-Agent 从 Instance 的 `.pks/local-paths.yaml` 读取共享产品目录 `product_root`。日常调用 route / bug / feature / knowledge / check 五类工具时，优先使用 `python <product_root>/pks.py runtime run <Tool ID> ...`；不要直接拼接底层脚本路径。Runtime 不提供任意脚本执行，也不会替 Agent 确认高风险操作。未纳入 Runtime 注册表的专用维护工具继续按对应规则使用独立命令。
+默认先理解用户目标并直接判断任务边界。范围清晰、局部、低风险的任务直接执行必要的定位、修改和验证，不调用 Router CLI，不做广泛历史或知识搜索。
 
-开发者描述当前任务后，Agent 按 `retrieval/TASK-ROUTING.md` 使用 Product Runtime 的 `runtime run route` 处理非平凡任务；Runtime 将参数转交给既有 `scripts/route_task.py`，不复制路由业务逻辑：
+只有任务边界不清、存在多个合理工作流、需要正式 BUG / Feature 追踪、跨仓库/跨组件协调或用户要求结构化路由结果时，才按需读取 `retrieval/TASK-ROUTING.md`；只有正式路由确实有帮助时才调用 `runtime run route`。
 
-1. **判断是否需要路由**：每个非平凡任务（修改源码、创建记录、执行验证）开始时执行一次路由；纯咨询、纯阅读且无产出的请求可跳过路由直接回答。
-2. **识别 Task Type**：当前源码只支持以下 8 种（不自行扩展）：`quick-change`、`bug-incident`、`new-feature`、`continue-feature`、`refactoring`、`research-decision`、`test-verification`、`build-deploy`。
-3. **选择 Primary Workflow**：一个任务只有一个 Primary Workflow（见 §7.5 表）；API Contract、Integration、Documentation 等是条件 Overlay，不是主 Task Type，也不启动重复工作流或重复记录。`runtime run route` 对应的路由器当前实际检测的 Overlay 包括 `api-contract`、`integration`、`documentation` 与 `release`。
-4. **选择必要角色**：按“用户显式指定 → 目标文件/模块/错误信息证据 → `project/PROFILE.yaml` 的组件与 Capability 推断 → 置信度不足时向用户提出关键问题”的顺序判定；角色为 `frontend` / `backend` / `fullstack`（或无工程视角时 `null`）。Full-stack 必须有跨端任务证据，不因项目同时存在前后端而自动启用。
-5. **生成最小检索计划（Route Result）**：输出符合 `schemas/route-result.schema.json` 的临时 Route Result（包含 Task Type、角色、Primary Workflow、Overlay、检索域、精确标识符和停止条件等）。默认只输出到 stdout，**不默认持久化**、不写入路由数据库；只有用户显式要求时才通过 `--out` 保存文件；B2 同样不持久化 Route Result。
-6. **按需检索上下文**：按 `core/retrieval/RETRIEVAL-POLICY.md` 的固定次序局部读取，不默认加载全部知识、工作记录或源码：
-   1. 当前请求已给出的精确 ID、路径、错误文本、符号、端点、表名等；
-   2. 既有工作记录（`work/` 中按精确 ID 查 BUG、Feature、API Contract、ADR、Integration，先查 Canonical Owner）；
-   3. 与任务相关的 Canonical Knowledge：按 Route Result 的检索域与关键词发现；产品仓库可访问时使用 `python <product_root>/pks.py runtime run knowledge search --instance <实例路径> --keyword <关键词>`，不可访问时按 `knowledge/domains/<domain>/` 的文件名、KNOW-ID 与 Frontmatter 有限匹配；`knowledge/candidates/` 不在默认检索范围；
-   4. `project/PROFILE.yaml` 中与任务相关的仓库、组件、Capability 与命令条目；
-   5. Source Repository 中的目标源码与配置（按 Profile 声明仓库路径做精确文件/符号定位，引用需给出 `repository_id` + 相对路径 + 符号/行）。
+需要复用既有结论时再读取 `retrieval/RETRIEVAL-POLICY.md`。用户给出的 ID / 路径 / 错误信息直接使用；历史记录仅在明确续作、复发或可能重复时定向发现；Canonical Knowledge 仅在任务线索表明其有复用价值时检索。不得仅因任务被分类为 BUG、Feature、Refactoring 或 Research 就自动搜索整个知识库。
 
-**检索触发与豁免**：`bug-incident`、`new-feature`、`continue-feature`、`refactoring`、`research-decision`，以及涉及既有约定或历史结论的 `test-verification` / `build-deploy` 需要检索知识；纯咨询且无产出的任务、源码事实已完全明确且无既有结论可复用的局部 `quick-change` 可跳过 Knowledge 检索。不得为了展示 PKS 功能而强制检索，不得默认加载所有知识、工作记录和源码。满足停止条件（证据齐备、复用明确、边界确认、达到 `stop_when`、知识检索停止）后不再扩展；只有新证据触发 `TASK-ROUTING.md` §6 动态重路由时才允许扩大检索范围。知识命中后按 `RETRIEVAL-POLICY.md` §1.2 做适用性判断（Scope / Status / Verification / Freshness / Caveats / Evidence），结论为采用、偏离或不适用；读取命中不等于激活，只有实际影响任务时才留使用证据（见 §9.6）。
+知识命中后快速确认适用范围与当前状态/验证是否可信；只有知识会实质影响方案或修改时才核对来源、时效。日常使用不要求生成 `applied` / `deviated` 日志；重要决策、避免重大重复调查或发现旧结论冲突时，才在已有工作记录中简要说明。
 
 ### 7.5 工作流执行与实际开发
 
@@ -687,79 +652,40 @@ Agent 从 Instance 的 `.pks/local-paths.yaml` 读取共享产品目录 `product
 
 ### 7.6 验证、知识处置与跨会话连续性
 
-一次真实任务结束时的实际工作方式：
+一次真实任务结束时，执行与变更风险匹配的验证。BUG / Feature 等正式工作记录仍通过既有脚本门禁推进状态；真实回归、验收证据、适用的 Integration、Contract、P0/P1 复核和 L4 数据处置要求不变。
 
-1. **执行真实验证**：Agent 修改后运行适当测试或验证命令，记录可追溯的命令、环境、实际结果与时间。静态阅读或源码推测不能替代真实运行回归；结果只使用 `Passed` / `Failed` / `Not Run` / `Blocked`，无真实执行不得记为 `Passed`。
-2. **记录证据并执行门禁**：将证据写入适用的 BUG / Feature / TASKS / Integration 记录。BUG 的 `fixed`、`verified`、`closed` 与 Feature 的 `ready`、`verified`、`released`、`archived` 等状态转换必须通过对应脚本门禁，不能手工改 Frontmatter 伪造完成状态；`archived` 不等于 `verified`。
-3. **更新正式记录与索引**：需要时更新 `state/ACTIVE-BUGS.md` / `state/ACTIVE-FEATURES.md` 投影（只由索引脚本维护生成区域，不手工编辑）。
-4. **知识处置（条件分支）**：任务结束时判断是否产生值得跨任务复用的知识。`scripts/knowledge_closeout.py` 是**决策工具**：按可复用价值、证据、范围、Owner、重复与敏感政策等条件输出处置结论（如 `canonical_updated`、`candidate_proposed`、`no_new_reusable_knowledge` 等）与依据，**它本身不直接写入知识文件**。实际写入由 Agent 按 `agent-system/KNOWLEDGE-LIFECYCLE.md` 规则完成；Candidate 的 merge / promote / reject 由 `scripts/promote_candidate.py` 执行（Canonical 写入成功并提交后才置 `promoted`），Canonical 的 `refine / correct / deprecate / supersede / archive / refresh-review` 由 `scripts/knowledge_evolve.py` 执行，`python <product_root>/pks.py runtime run knowledge ...` 负责调用原有 Knowledge 检查、查重与关键词搜索入口。
-5. **不强制制造知识**：没有新增可复用知识时明确记录无需新增，不为了知识数量创建 Candidate。检索命中或读取知识不等于 Knowledge Activation；只有知识实际影响任务决策或执行时，才按 §9.6 在既有工作记录中留下一行 `applied` / `deviated` 证据。
-6. **跨会话恢复**：下一次新会话不会继承聊天历史。Agent 重新通过入口读取最小固定启动集，按任务路由和按需检索恢复相关项目事实（`project/PROFILE.yaml`）、既有 BUG / Feature 工作记录、Canonical Knowledge 与验证证据，再在 Source Repository 中继续工作。持久化载体是 Project PKS Instance 中的 Markdown / YAML 记录及其 Git 历史，而不是聊天会话。
+知识处置仅在任务产生了值得跨任务复用的新事实、约束或方法时进行。此时优先更新唯一 Canonical Owner；只有暂时无法进入 Canonical 且满足准入条件时才创建 Candidate。普通任务没有新增知识时直接结束，不运行 Knowledge Closeout，也不记录 `no new reusable knowledge`。Candidate 的审查、Canon 更新和授权规则保持不变。
+
+下次会话只需加载实例入口和 CORE-RULES，再按当前任务需要恢复项目档案、正式工作记录、Canonical Knowledge 和源码。PKS 的连续性来自 Instance 中有价值、可复用的项目事实与记录，不来自每次任务必须完成一组 PKS 操作。
 
 ### 7.7 端到端流程图
 
 ```mermaid
 flowchart TD
-    subgraph INIT["一次性项目接入"]
-        A["python pks.py init"]
-        B["Git 远端验证、Clone 与安全放置"]
-        C["B0：创建独立 Project PKS Instance"]
-        D["B1：有限只读发现，生成最小 Project Profile"]
-        E["validate_instance.py 与 pks_check.py all 最终校验"]
-        A --> B --> C --> D --> E
-    end
-
-    E --> F["首个真实任务（可选单独运行 B2）"]
-
-    subgraph FIRST["首次任务发现（独立脚本 B2）"]
-        F --> G["b2_first_task.py 调用统一 Router"]
-        G --> H["有限发现 Knowledge Domain、记录 ID 与目标路径"]
-        H --> I["bootstrap-state 记录 first_task_discovery 里程碑"]
-    end
-
-    I --> J["进入日常开发"]
-
-    subgraph DAILY["日常非平凡开发任务"]
-        J --> K["Agent 启动：直接打开实例根，或经 Workspace 薄入口与 .pks-workspace.yaml 定位（入口定位开销）"]
-        K --> L["读取固定规则上下文（不超过 4 个文件）：实例入口 AGENTS.md、CORE-RULES、CONTEXT-POLICY、TASK-ROUTING"]
-        L --> M["开发者描述当前任务"]
-        M --> N{"是否需要任务路由？"}
-        N -->|"否：纯咨询或纯阅读"| O["直接回答"]
-        N -->|"是"| P["Runtime run route（调用 route_task.py）识别 Task Type、Role 与 Primary Workflow"]
-        P --> Q["生成临时 Route Result（默认不持久化）"]
-        Q --> R["按需检索：请求信息、工作记录、Canonical Knowledge、Profile、源码"]
-        R --> S{"Primary Workflow"}
-        S --> T["quick-change"]
-        S --> U["bug-workflow"]
-        S --> V["feature-workflow"]
-        S --> W["refactoring-handoff / research / test-verification / build-deploy"]
-        T --> X["Agent 在 Source Repository 执行任务与真实验证"]
-        U --> X
-        V --> X
-        W --> X
-        X --> Y["记录验证证据并执行适用门禁"]
-        Y --> Z["更新适用的正式工作记录与索引"]
-        Z --> AA{"是否有满足条件的可复用知识？"}
-        AA -->|"是"| AB["按 Knowledge Closeout 结论更新 Canonical 或创建 Candidate"]
-        AA -->|"否"| AC["不新增不必要的知识记录"]
-    end
-
-    AB --> AD["Project PKS Instance 保存项目事实、记录与知识"]
-    AC --> AD
-    AD --> AE["下一次会话按需恢复相关上下文"]
-    AE --> K
+    A[一次性项目接入] --> B[建立独立 Project PKS Instance]
+    B --> C[建立最小项目档案]
+    C --> D[日常开发]
+    D --> E[读取 AGENTS.md + CORE-RULES.md]
+    E --> F{任务是否复杂或需要正式追踪?}
+    F -->|否| G[直接定位、修改、必要验证]
+    F -->|是| H[按需路由并加载相关工作流]
+    H --> I[按需查找历史记录与知识]
+    I --> J[执行任务与适用门禁]
+    G --> K[保存必要的结果或记录]
+    J --> K
+    K --> L{是否产生可复用知识?}
+    L -->|是| M[更新 Canonical 或按需创建 Candidate]
+    L -->|否| N[结束，不做知识收尾]
+    M --> O[Instance 保存项目连续性]
+    N --> O
+    O --> P[下次会话按需恢复上下文]
 ```
 
-流程说明：
-
-- 初始化与日常任务分离；`python pks.py init` 不调用 B2，也不随每次任务执行 B0 / B1 / B2。
-- B2 只是首个真实任务的可选发现步骤；后续每个非平凡任务仍按 `TASK-ROUTING.md` 路由。
-- Route Result 默认是临时对象；只有用户显式要求时才用 `--out` 保存。
-- 知识处置是条件分支：`knowledge_closeout.py` 只给结论，不自动写知识；只有有可复用价值时才按规则更新 Canonical 或创建 Candidate。
-- API Contract、Integration、ADR、Handoff、Candidate 等按实际需要创建或更新，不是每次任务都必经。
-- Agent、Router 与工作流脚本都不是常驻后台服务。
+流程说明：初始化只建立必要的 Instance 与项目档案；日常任务不强制 Router、历史搜索或知识收尾。正式工作流、知识治理和高风险授权仅在实际需要时启用。
 
 ---
+
+## 8. 日常使用方式：开发者如何与 Agent 配合---
 
 ## 8. 日常使用方式：开发者如何与 Agent 配合
 
@@ -768,11 +694,11 @@ flowchart TD
 1. 在 Agent 工作区打开包含 Project PKS Instance 的 Workspace，或按 Harness 要求指定实例根。
 2. 确认 Agent 能发现实例根的 `AGENTS.md` / `CLAUDE.md`。
 3. 用自然语言说明当前任务目标、已知现象和相关线索。
-4. Agent 应读取固定启动集，执行任务路由，然后按需检索。
+4. Agent 读取最小启动规则后直接理解任务；只有边界不清或需要正式工作流时才路由。
 
 不需要开发者每次手工把整个 `PROFILE.yaml`、所有 BUG、所有知识文件贴给 Agent。
 
-固定规则上下文（Fixed Core Context）最多包含 **4 个文件**：实例入口 `AGENTS.md`、`CORE-RULES.md`、`CONTEXT-POLICY.md`、`TASK-ROUTING.md`。Workspace Root 薄入口与 `.pks-workspace.yaml` 属于入口定位开销，不计入这 4 个文件，但实际读取有少量 Token 成本；Role Profile、项目档案、工作记录和知识内容属于按需加载上下文，由路由决定是否读取。各启动模式的实际加载链与 Token 统计口径见 §7.3。
+默认规则上下文只有实例入口 `AGENTS.md` 与 `CORE-RULES.md` 两个文件；可选 `CORE-RULES.local.md` 仅在存在时读取。Workspace Root 薄入口与 `.pks-workspace.yaml` 只用于定位实例；其他策略文件和项目内容按任务需要加载，不要求每次会话全部读取或逐项统计。
 
 ### 8.2 简单修改
 
@@ -849,7 +775,7 @@ python "$ProductRoot\pks.py" runtime run bug transition `
 
 - `fixed` 至少需要一个 `confirmed` 根因和真实运行回归 `Passed`；仅静态阅读不能证明修复。
 - P0/P1 的 `verified` 需要非提交者复核；单人模式需要符合冷却期的等价自查。
-- `verified` 需要知识处置；关联 API Contract 时还需要契约处置。
+- `verified` 不再要求填写“无新知识”等知识处置说明；只有本次确有重要知识发现时才按需记录。关联 API Contract 时仍需要契约处置。
 - `closed` 需要未决 follow-up 已转出或被正式接受。
 - `risk_overlay: L4` 只表示额外风险，不授权生产操作。
 
@@ -962,7 +888,7 @@ python "$ProductRoot\pks.py" runtime run feature task-update `
 
 ### 9.1 三种基本处置结果
 
-任务结束时只需判断：
+仅当任务确实产生了可能跨任务复用的新事实、约束或方法时，才进入知识处置；普通任务不要求每次执行 Closeout。
 
 1. **直接更新 Canonical Knowledge：** 已有唯一知识 Owner，事实和证据充分、范围明确，不引入新政策时优先直接更新。
 2. **创建 Candidate：** 主张清楚、跨任务可复用、暂时不能进入正式知识、并且不是重复记录；四项条件必须同时成立。
@@ -974,7 +900,7 @@ Candidate 不是正式知识，默认不进入 Agent 启动集。它只有 `prop
 
 - 正式知识：`knowledge/domains/<domain-id>/<KNOW-ID>-<slug>.md`
 - 候选知识：`knowledge/candidates/<KC-ID>-<slug>.md`
-- 索引：`knowledge/INDEX.md`
+- 可选导航：`knowledge/INDEX.md`（不要求创建或同步维护；程序化发现以 `knowledge_check.py search` 为准）
 
 正式知识必须明确 Owner、适用范围、证据、验证状态和复审信息。`verified` 不能只凭 Agent 自述。
 
@@ -1047,9 +973,9 @@ python scripts/knowledge_evolve.py `
 
 ### 9.6 知识使用与证据
 
-知识被检索命中后，Agent 依据 `retrieval/RETRIEVAL-POLICY.md` §1.2 判断适用性（Scope / Status / Verification / Freshness / Caveats / Evidence 六项）——“知识本身可信”与“知识适用于当前任务”是两个独立判断，`verified` 不等于无条件适用。
+知识命中后快速确认适用范围与当前可信度：只有 `active` 且 `verified` 的知识可作为既定约束；其他状态只作线索，必须结合当前源码、测试或用户确认核实。确实要依赖该知识作出重要决策时，再核对来源和时效。
 
-只有知识实际影响任务的决策或执行时，才在既有工作记录中留**一行**使用证据（`applied` / `deviated` + KNOW-ID + 一句影响说明或偏离理由）：BUG 写入 `## 知识更新`（历史英文 `## Knowledge update`），Feature 写入 `## 证据与知识关联`（历史英文 `## Evidence and knowledge links`），Handoff 写入 `## 关联记录`（历史英文 `## Related`）表格。检索命中与读取不要求记录；偏离不自动修改知识，确需修订走 §9.5 的演进操作。使用证据不改变 Canonical 的验证状态。
+不要求记录每次知识采用或偏离。只有知识实质影响方案、避免了重要重复调查，或当前证据与既有知识冲突并可能影响后续任务时，才在已有 BUG / Feature / Handoff 记录中简要引用 KNOW-ID 和影响/偏离理由；不为此新建记录。使用证据不改变 Canonical 的验证状态。
 
 ---
 
@@ -1299,7 +1225,7 @@ B0 需要 Project PKS Instance 自己的 Git 边界。用户确认后重新执�
 
 ### 14.9 Feature 无法进入 `verified`
 
-检查强制 AC 是否全部真实 `Passed`，适用的 Integration 最新结果是否 `Passed`，是否存在未关闭 P0/P1 BUG，Contract/数据/知识处置是否完成。不可把 `archived` 当作 `verified`。
+检查强制 AC 是否全部真实 `Passed`，适用的 Integration 最新结果是否 `Passed`，是否存在未关闭 P0/P1 BUG，以及适用的 Contract / L4 数据处置是否完成；知识处置不是所有 Feature 的强制门禁。不可把 `archived` 当作 `verified`。
 
 ### 14.10 Checker 有 Skipped
 
