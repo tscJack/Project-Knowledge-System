@@ -632,19 +632,28 @@ class TestInitUxEndToEnd(BranchExecutionBase):
                        "[完成] 临时目录清理"):
             self.assertIn(phrase, out)
         self.assertIn("[执行中]", out)
-        # B0 / B1 关键中文信息
-        for phrase in ("== PKS 初始化阶段：B0 项目安装与关联 ==",
-                       "已创建 Workspace 定位指针",
-                       "已安装 PKS 实例模板",
-                       "== PKS 初始化阶段：B1 最小项目画像 ==",
-                       "已完成仓库有限只读发现",
-                       "已生成项目画像 PROFILE.yaml",
-                       "[通过] Profile Schema 校验",
-                       "== PKS 初始化阶段摘要：B1 最小项目画像 ==",
-                       "项目形态：单仓库",
-                       "主要语言：Java",
-                       "阶段状态：B1=completed"):
+        # 正常模式只显示阶段级进度，不输出 B0 / B1 子脚本内部明细。
+        for phrase in (
+            "[执行中] 创建 PKS 项目实例（B0）",
+            "[完成] 创建 PKS 项目实例（B0）",
+            "[执行中] 生成项目最小画像（B1）",
+            "[完成] 生成项目最小画像（B1）",
+        ):
             self.assertIn(phrase, out)
+        for hidden_detail in (
+            "== PKS 初始化阶段：B0 项目安装与关联 ==",
+            "已创建 Workspace 定位指针",
+            "已安装 PKS 实例模板",
+            "== PKS 初始化阶段：B1 最小项目画像 ==",
+            "已完成仓库有限只读发现",
+            "已生成项目画像 PROFILE.yaml",
+            "[通过] Profile Schema 校验",
+            "== PKS 初始化阶段摘要：B1 最小项目画像 ==",
+            "项目形态：单仓库",
+            "主要语言：Java",
+            "阶段状态：B1=completed",
+        ):
+            self.assertNotIn(hidden_detail, out)
         # 最终结果页：成功状态简洁、重复字段隐藏、关键边界保留。
         result = out.split("初始化完成 · 远端仓库 Clone", 1)[1]
         for phrase in (
@@ -654,7 +663,9 @@ class TestInitUxEndToEnd(BranchExecutionBase):
             "Agent 入口", "AGENTS.md：已创建", "CLAUDE.md：已创建",
             "初始化检查", "B0 / B1 / 实例校验 / 完整检查均通过",
             "通过 ", "失败 0", "跳过 ", "阻断 0",
-            "仓库完整性：通过", "后续任务", "B2 尚未执行", "下一步：",
+            "仓库完整性：通过", "后续任务",
+            "B2 尚未执行；初始化仅完成有限只读发现，未运行项目构建/测试或安装依赖。",
+            "下一步：",
         ):
             self.assertIn(phrase, result)
         self.assertNotIn("Project ID", result)
@@ -754,6 +765,59 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         self.assertIn("[通过] 实例配置校验（validate_instance.py", out)
         self.assertIn("仓库路径可解析：backend", out)
         self.assertIn("内部状态：agent_entry_status=", out)
+        # 详细模式仍可查看 B0 / B1 子脚本的完整成功输出。
+        for phrase in (
+            "== PKS 初始化阶段：B0 项目安装与关联 ==",
+            "已创建 Workspace 定位指针",
+            "== PKS 初始化阶段：B1 最小项目画像 ==",
+            "已完成仓库有限只读发现",
+            "已生成项目画像 PROFILE.yaml",
+            "[通过] Profile Schema 校验",
+            "== PKS 初始化阶段摘要：B1 最小项目画像 ==",
+        ):
+            self.assertIn(phrase, out)
+
+    def test_bootstrap_subprocess_output_is_compact_by_default_and_detailed_on_demand(self):
+        ws = self.tmp / "ws-subprocess-output"
+        bare = self.backend_bare()
+        plan, entry, _state = make_plan(ws, [("backend", str(bare), "")])
+
+        runners = (
+            ("B0", lambda verbose: pks.run_b0(plan, entry, verbose=verbose)),
+            ("B1", lambda verbose: pks.run_b1(
+                plan, plan.project_name, verbose=verbose
+            )),
+        )
+        for label, invoke in runners:
+            stdout = (
+                f"== PKS 初始化阶段：{label} 内部执行 ==\\n"
+                f"{label} internal success detail\\n"
+            )
+            success = type("Process", (), {
+                "returncode": 0, "stdout": stdout, "stderr": ""
+            })()
+            with self.subTest(stage=label, mode="normal"):
+                with mock.patch.object(pks.subprocess, "run", return_value=success):
+                    _value, normal_output = capture(lambda: invoke(False))
+                self.assertEqual(normal_output, "")
+
+            with self.subTest(stage=label, mode="verbose"):
+                with mock.patch.object(pks.subprocess, "run", return_value=success):
+                    _value, verbose_output = capture(lambda: invoke(True))
+                self.assertIn(f"{label}原始技术输出（stdout）：", verbose_output)
+                self.assertIn(f"{label} internal success detail", verbose_output)
+
+            failure = type("Process", (), {
+                "returncode": 1,
+                "stdout": f"{label} normal stdout",
+                "stderr": f"{label} failure diagnostic",
+            })()
+            with self.subTest(stage=label, mode="failure"):
+                with mock.patch.object(pks.subprocess, "run", return_value=failure):
+                    _value, failure_output = capture(lambda: invoke(False))
+                self.assertIn(f"{label}原始技术输出（stderr）：", failure_output)
+                self.assertIn(f"{label} failure diagnostic", failure_output)
+                self.assertNotIn(f"{label} normal stdout", failure_output)
 
     def test_failure_summary_normal_vs_verbose(self):
         ws = self.tmp / "ws-fail"
@@ -986,7 +1050,7 @@ class TestBrownfieldAttach(BranchExecutionBase):
             "B0 / B1 / 实例校验 / 完整检查均通过",
             "源码保护：通过（原仓库接入前后 Git 状态一致）",
             "后续任务",
-            "B2 尚未执行",
+            "B2 尚未执行；初始化仅完成有限只读发现，未运行项目构建/测试或安装依赖。",
             "下一步：先人工合并 Workspace 的 AGENTS.md",
         ):
             self.assertIn(phrase, result)
