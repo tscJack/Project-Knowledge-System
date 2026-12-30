@@ -1145,12 +1145,12 @@ class TestWizardNavigationCommandContract(unittest.TestCase):
                 verbose=False,
             )
 
-            with mock.patch.object(pks, "check_product_files", return_value=[]), \\
-                    mock.patch.object(pks, "git_executable", return_value="git"), \\
-                    mock.patch.object(pks, "_resolve_attach_plan", return_value=(plan, snapshots)), \\
-                    mock.patch.object(pks, "ask_plan_review_action", side_effect=["confirm"]) as review, \\
-                    mock.patch.object(pks, "out"), \\
-                    mock.patch.object(pks, "_status"), \\
+            with mock.patch.object(pks, "check_product_files", return_value=[]), \
+                    mock.patch.object(pks, "git_executable", return_value="git"), \
+                    mock.patch.object(pks, "_resolve_attach_plan", return_value=(plan, snapshots)), \
+                    mock.patch.object(pks, "ask_plan_review_action", side_effect=["confirm"]) as review, \
+                    mock.patch.object(pks, "out"), \
+                    mock.patch.object(pks, "_status"), \
                     mock.patch.dict(os.environ, {pks.VENV_RELAUNCH_MARK: "1"}):
                 rc = pks._run_local_repository_init(
                     args, interactive=True, deps_missing=["PyYAML"]
