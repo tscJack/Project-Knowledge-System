@@ -819,6 +819,23 @@ class TestInitUxEndToEnd(BranchExecutionBase):
                 self.assertIn(f"{label} failure diagnostic", failure_output)
                 self.assertNotIn(f"{label} normal stdout", failure_output)
 
+            stdout_only_failure = type("Process", (), {
+                "returncode": 1,
+                "stdout": f"{label} stdout-only failure diagnostic",
+                "stderr": "",
+            })()
+            with self.subTest(stage=label, mode="failure-stdout-fallback"):
+                with mock.patch.object(
+                    pks.subprocess, "run", return_value=stdout_only_failure
+                ):
+                    _value, fallback_output = capture(lambda: invoke(False))
+                self.assertIn(
+                    f"{label}原始技术输出（stdout）：", fallback_output
+                )
+                self.assertIn(
+                    f"{label} stdout-only failure diagnostic", fallback_output
+                )
+
     def test_failure_summary_normal_vs_verbose(self):
         ws = self.tmp / "ws-fail"
         bare = self.backend_bare()
