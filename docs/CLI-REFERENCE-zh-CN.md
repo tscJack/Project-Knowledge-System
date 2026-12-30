@@ -39,7 +39,7 @@ python /path/to/Project-Knowledge-System/pks.py workflow knowledge --help
 python /path/to/Project-Knowledge-System/pks.py workflow check all --instance "D:\work\my-app\project-pks"
 ```
 
-`agent check` 只读检查 Workspace 指针、Instance Config Schema、Instance 固定入口文件和 Workspace Agent 入口引用；不执行修复，不覆盖 `AGENTS.md` / `CLAUDE.md`。它不能验证某个 Agent / Harness 是否在运行时实际读取了文件，报告会明确标记“未验证”。
+`agent check` 只读检查 Workspace 指针、Instance Config Schema、Instance 固定入口文件和 Workspace Agent 入口定位链；Workspace `AGENTS.md` 必须明确说明读取 `.pks-workspace.yaml`、解析 `pks_instance_path` 并读取对应 Instance 的 `AGENTS.md`。仅提到 `project-pks`、指针文件名、注释或代码示例不算接入。Claude Code 的 `CLAUDE.md` 只有通过有效的 `@AGENTS.md` 委托链才算接入。不执行修复，不覆盖用户文件。它不能验证某个 Agent / Harness 是否在运行时实际读取了文件，报告会明确标记“未验证”。
 
 `workflow` 是薄转发层：使用当前 Python 解释器、`shell=False` 和产品仓库作为工作目录，调用现有 `scripts/` 工具；原参数与退出码原样传递，不复制工作流实现。
 
