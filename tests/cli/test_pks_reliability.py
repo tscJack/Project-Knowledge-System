@@ -246,6 +246,63 @@ class TestAgentEntryReliability(unittest.TestCase):
         self.assertIn("未做任何修改", note)
         self.assertEqual(entry.read_bytes(), before)
 
+    def test_entry_decision_and_b0_do_not_follow_symlinks(self):
+        import b0_install
+
+        workspace = self.tmp / "symlink-workspace"
+        workspace.mkdir()
+        target = self.tmp / "external-agent-instructions.md"
+        target.write_text(
+            (PRODUCT_ROOT / "adapters" / "AGENTS.md").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        link = workspace / "AGENTS.md"
+        try:
+            link.symlink_to(target)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"symlink creation unavailable: {exc}")
+
+        before = target.read_bytes()
+        self.assertEqual(
+            pks.decide_agent_entry(workspace),
+            ("none", "needs_manual_merge"),
+        )
+        status, note = b0_install.check_entry(workspace, "AGENTS.md")
+        self.assertEqual(status, "exists_suggestion")
+        self.assertIn("未读取、未覆盖", note)
+        self.assertEqual(target.read_bytes(), before)
+        self.assertTrue(link.is_symlink())
+
+    def test_finalize_does_not_follow_workspace_agent_symlink(self):
+        workspace = self.tmp / "finalize-symlink-workspace"
+        workspace.mkdir()
+        target = self.tmp / "external-agent-entry.md"
+        target.write_text(
+            (PRODUCT_ROOT / "adapters" / "AGENTS.md").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        link = workspace / "AGENTS.md"
+        try:
+            link.symlink_to(target)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"symlink creation unavailable: {exc}")
+        plan = pks.InitPlan(
+            project_name="entry-symlink-test",
+            project_id="entry-symlink-test",
+            workspace=str(workspace),
+            instance_name=pks.INSTANCE_NAME,
+            repositories=[],
+        )
+        state = {"agent_entry_status": "will_create", "pending_items": []}
+        with mock.patch.object(pks, "update_workspace_pointer"), mock.patch.object(pks, "save_state"):
+            _value, rendered = capture(
+                lambda: pks.finalize_agent_entry(plan, state, verbose=False)
+            )
+        self.assertEqual(state["agent_entry_status"], "needs_manual_merge")
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(target.read_bytes(), (PRODUCT_ROOT / "adapters" / "AGENTS.md").read_bytes())
+        self.assertIn("[警告] Agent 入口待人工合并", rendered)
+
     def test_b0_accepts_claude_delegate_only_when_agents_target_is_linked(self):
         import b0_install
         workspace = self.tmp / "claude-workspace"
