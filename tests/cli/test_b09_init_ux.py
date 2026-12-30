@@ -902,6 +902,21 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         ):
             self.assertIn(phrase, out)
 
+    def test_b1_compact_summary_separates_pending_fields_from_profile_unknown_count(self):
+        summary = (
+            "项目形态：单仓库（single-repo）\n"
+            "项目用途：待确认\n"
+            "主要语言：Java\n"
+            "主要框架：尚未识别\n"
+            "项目能力：后端开发\n"
+            "未知信息：1 项（见 PROFILE.yaml unknowns）\n"
+        )
+        _value, rendered = capture(
+            lambda: pks._print_b1_compact_summary(summary)
+        )
+        self.assertIn("待补充：项目用途、主要框架（画像中记录未知项 1 项）", rendered)
+        self.assertNotIn("共 1 项未知信息", rendered)
+
     def test_bootstrap_subprocess_output_is_compact_by_default_and_detailed_on_demand(self):
         ws = self.tmp / "ws-subprocess-output"
         bare = self.backend_bare()
