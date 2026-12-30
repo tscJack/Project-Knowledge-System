@@ -614,10 +614,10 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         self.assertEqual(rc, pks.EXIT_OK, out)
         # 分区（Banner 由 cmd_init 展示，CLI 用例覆盖；execute_plan 展示进度与结果）
         self.assertIn("四、初始化执行进度", out)
-        self.assertIn("五、初始化结果", out)
-        self.assertIn("初始化完成", out)
-        self.assertIn("接入方式：远端仓库 Clone", out)
-        self.assertIn("Project ID", out)
+        self.assertIn("初始化完成 · 远端仓库 Clone", out)
+        self.assertNotIn("五、初始化结果", out)
+        self.assertNotIn("接入方式：", out)
+        self.assertNotIn("Project ID", out)
         # 状态标签与阶段顺序
         for phrase in ("[完成] 远端仓库验证：backend",
                        "[完成] 仓库克隆：backend",
@@ -641,15 +641,24 @@ class TestInitUxEndToEnd(BranchExecutionBase):
                        "主要语言：Java",
                        "阶段状态：B1=completed"):
             self.assertIn(phrase, out)
-        # 最终摘要
-        for phrase in ("初始化状态：ready_for_first_task",
-                       "项目名称", "Workspace", "PKS 实例",
-                       "已关联仓库：", "backend → feature/login",
-                       "Agent 入口：",
-                       "AGENTS.md  ：已创建", "CLAUDE.md  ：已创建",
-                       "完整性校验：", "通过：", "失败：0", "跳过：", "阻断：0",
-                       "检查结果：[通过]", "B2 边界：", "下一步："):
+        # 最终结果页：成功状态简洁、重复字段隐藏、关键边界保留。
+        for phrase in (
+            "初始化完成 · 远端仓库 Clone",
+            "状态：可开始首个真实任务（ready_for_first_task）",
+            "项目名称", "Workspace", "PKS 实例",
+            "代码仓库", "backend · feature/login",
+            "Agent 入口", "AGENTS.md：已创建", "CLAUDE.md：已创建",
+            "初始化检查", "B0 / B1 / 实例校验 / 完整检查均通过",
+            "通过 ", "失败 0", "跳过 ", "阻断 0",
+            "仓库完整性：通过", "后续任务", "B2 尚未执行", "下一步：",
+        ):
             self.assertIn(phrase, out)
+        self.assertNotIn("Project ID", out)
+        self.assertNotIn("CLAUDE.md：不适用", out)
+        self.assertNotIn("五、初始化结果", out)
+        self.assertNotIn("接入方式：", out)
+        self.assertNotIn("检查结果：[通过]", out)
+        self.assertNotIn("SUMMARY:", out)
         # 正常模式隐藏重复校验明细与原始子脚本输出
         self.assertNotIn("原始技术输出", out)
         self.assertNotIn("仓库路径可解析：backend", out)
@@ -840,6 +849,52 @@ class TestInitUxEndToEnd(BranchExecutionBase):
 
 
 
+class TestInitializationResultSummary(unittest.TestCase):
+    def test_failed_result_keeps_failure_details_and_pending_entry_actions(self):
+        plan = pks.InitPlan(
+            project_name="demo",
+            project_id="demo-id",
+            workspace="/tmp/demo-workspace",
+            instance_name=pks.INSTANCE_NAME,
+            repositories=[],
+        )
+        _result, output = capture(lambda: pks.render_initialization_result(
+            plan,
+            "none",
+            source_mode="已有本地仓库接入（不 Clone）",
+            overall_status="ready_for_first_task",
+            repositories=[{
+                "id": "backend",
+                "branch": "main",
+                "path": "/tmp/demo-workspace/backend",
+            }],
+            stage_results={"B0": "completed", "B1": False},
+            counts={"passed": 3, "failed": 1, "skipped": 0, "blocked": 1},
+            validation_ok=False,
+            check_ok=False,
+            source_integrity_ok=False,
+            source_integrity_detail="接入前后快照不一致，需人工核对",
+            agent_entry_status="needs_manual_merge",
+            claude_entry_status="error(PermissionError)",
+            check_summary="SUMMARY: 通过=3 失败=1 跳过=0 阻断=1",
+            success=False,
+        ))
+        for phrase in (
+            "初始化未完成 · 已有本地仓库接入",
+            "状态：暂不可开始任务（ready_for_first_task）",
+            "Project ID：demo-id",
+            "B0：通过", "B1：未通过", "实例校验：未通过", "完整检查：未通过",
+            "通过 3 · 失败 1 · 跳过 0 · 阻断 1",
+            "源码保护：未通过（接入前后快照不一致，需人工核对）",
+            "AGENTS.md：已存在但需人工合并（未覆盖）",
+            "CLAUDE.md：创建失败：PermissionError",
+            "检查摘要：SUMMARY: 通过=3 失败=1 跳过=0 阻断=1",
+            "B2 尚未执行",
+        ):
+            self.assertIn(phrase, output)
+        self.assertNotIn("下一步：进入 Workspace", output)
+
+
 class TestBrownfieldAttach(BranchExecutionBase):
     def make_local_repo(self, path: Path, files: dict[str, str]) -> Path:
         path.mkdir(parents=True, exist_ok=True)
@@ -912,22 +967,31 @@ class TestBrownfieldAttach(BranchExecutionBase):
         self.assertEqual(pks._attach_git_snapshot(backend), before["backend"])
         self.assertEqual(pks._attach_git_snapshot(frontend), before["frontend"])
         self.assertIn("有未提交变化（保留）", output)
-        self.assertIn("Workspace 已有 AGENTS.md，PKS 未覆盖原文件", output)
-        self.assertIn("已有项目接入完成", output)
-        # 与远端 Clone 使用同一结果布局，且明确保留本地接入语义。
+        # 与远端 Clone 共用精简结果页；本地入口人工合并提醒和源码保护结论必须保留。
         for phrase in (
-            "五、初始化结果",
-            "接入方式：已有本地仓库接入（不 Clone）",
-            "Project ID",
+            "初始化完成 · 已有本地仓库接入",
             "Workspace",
             "PKS 实例",
-            "已关联仓库：",
-            "backend → main",
-            "AGENTS.md",
-            "完整性校验：",
-            "源码仓库状态：接入前后 Git Root / HEAD / 分支 / 工作区状态 / Remote 快照一致",
+            "代码仓库",
+            "backend · main",
+            "frontend · main",
+            "Agent 入口",
+            "AGENTS.md：已存在但需人工合并（未覆盖）",
+            "注意：原有 AGENTS.md 已保留",
+            "初始化检查",
+            "B0 / B1 / 实例校验 / 完整检查均通过",
+            "源码保护：通过（原仓库接入前后 Git 状态一致）",
+            "后续任务",
+            "B2 尚未执行",
+            "下一步：先人工合并 Workspace 的 AGENTS.md",
         ):
             self.assertIn(phrase, output)
+        self.assertNotIn("Project ID", output)
+        self.assertNotIn("CLAUDE.md", output)
+        self.assertNotIn("五、初始化结果", output)
+        self.assertNotIn("接入方式：", output)
+        self.assertNotIn("已有项目接入完成", output)
+        self.assertNotIn("后续：在 Workspace 中打开 Agent", output)
 
         config = yaml.safe_load((instance / ".pks" / "config.yaml").read_text(encoding="utf-8"))
         profile = yaml.safe_load((instance / "project" / "PROFILE.yaml").read_text(encoding="utf-8"))
