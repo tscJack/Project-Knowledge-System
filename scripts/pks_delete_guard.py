@@ -41,6 +41,13 @@ PROTECTED_FILE_NAMES = {
     "secrets.yml",
     "agents.md",
     "claude.md",
+    "core-rules.md",
+    "core-rules.local.md",
+    "context-policy.md",
+    "language-policy.md",
+    "knowledge-lifecycle.md",
+    "task-routing.md",
+    "retrieval-policy.md",
 }
 PRIVATE_FILE_SUFFIXES = {
     ".pem", ".key", ".p12", ".pfx", ".p7b", ".p7c", ".jks", ".keystore",
