@@ -43,6 +43,34 @@ python /path/to/Project-Knowledge-System/pks.py workflow check all --instance "D
 
 `workflow` 是薄转发层：使用当前 Python 解释器、`shell=False` 和产品仓库作为工作目录，调用现有 `scripts/` 工具；原参数与退出码原样传递，不复制工作流实现。
 
+### 1.2 Runtime 工具发现、检查与执行
+
+Runtime 第一版只公开静态注册的五个日常工作流工具，不扫描 `scripts/` 自动开放脚本，也不接受任意 Python 文件或 Shell 命令：
+
+```powershell
+# 查看已注册工具及用途
+python /path/to/Project-Knowledge-System/pks.py runtime list
+python /path/to/Project-Knowledge-System/pks.py runtime list --json
+
+# 只读检查注册表与固定脚本入口
+python /path/to/Project-Knowledge-System/pks.py runtime check
+python /path/to/Project-Knowledge-System/pks.py runtime check --json
+
+# 通过统一 Runtime 执行现有工作流
+python /path/to/Project-Knowledge-System/pks.py runtime run route --instance "D:\\work\\my-app\\project-pks" --request "任务描述"
+python /path/to/Project-Knowledge-System/pks.py runtime run bug --help
+python /path/to/Project-Knowledge-System/pks.py runtime run feature --help
+python /path/to/Project-Knowledge-System/pks.py runtime run knowledge --help
+python /path/to/Project-Knowledge-System/pks.py runtime run check all --instance "D:\\work\\my-app\\project-pks"
+
+# 以 JSON 包装底层执行结果（--json 放在 Tool ID 前）
+python /path/to/Project-Knowledge-System/pks.py runtime run --json route --request "任务描述"
+```
+
+当前固定 Tool ID：`route`、`bug`、`feature`、`knowledge`、`check`。底层参数由原脚本解析，Runtime 不重写业务规则、不注入 `--yes` 或其他授权参数。非 JSON 模式保持底层标准输出/错误流；JSON 模式返回 Tool ID、固定入口、退出码、stdout 和 stderr，不回显原始命令参数。
+
+`runtime check` 只检查静态注册项、固定脚本文件与产品目录边界；不执行脚本，也不能证明 Agent / Harness 实际加载了规则。初始化、`agent check`、`safety delete-check`、`instance upgrade`、`repo` 和 `runtime bind` 保留各自独立命令，不属于通用工具执行器。原有 `workflow` 命令继续兼容，并与 `runtime run` 共用同一个注册表和执行器。
+
 ## 2. `init` 参数
 
 | 参数 | 说明 |
