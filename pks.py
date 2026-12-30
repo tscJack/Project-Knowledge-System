@@ -2310,7 +2310,17 @@ def finalize_agent_entry(plan: InitPlan, state: dict, verbose: bool = False) -> 
     update_workspace_pointer(workspace, project_id=plan.project_id,
                              agent_entry_status=entry_status)
     save_state(workspace, state)
-    _status("done", "Agent 入口配置", "具体文件状态见初始化结果")
+    if entry_status == "needs_manual_merge":
+        _status(
+            "warning", "Agent 入口待人工合并",
+            "原有 AGENTS.md 已保留；具体处理说明见初始化结果",
+        )
+    elif entry_status in ("not_selected", "not_created", "unknown"):
+        _status("info", "Agent 入口未配置", "具体状态见初始化结果")
+    elif str(claude_status).startswith("error("):
+        _status("warning", "Agent 入口配置需检查", "CLAUDE.md 状态见初始化结果")
+    else:
+        _status("done", "Agent 入口配置", "具体文件状态见初始化结果")
     if verbose:
         out(f"    （内部状态：agent_entry_status={entry_status}；"
             f"claude_entry_status={claude_status}）")
