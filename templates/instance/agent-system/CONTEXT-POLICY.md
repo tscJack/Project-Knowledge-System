@@ -12,8 +12,6 @@
 
 1. 实例入口文件：实例根 `AGENTS.md`（Claude Code 经实例根 `CLAUDE.md` 的 `@AGENTS.md` 引用同一入口，引用文件不增加规则正文）；
 2. `agent-system/CORE-RULES.md`；
-3. `agent-system/CORE-RULES.local.md`（可选；存在时由入口条件加载，只能增加项目约束，不得覆盖或削弱产品规则）；
-
 3. `agent-system/CONTEXT-POLICY.md`（本文件）；
 4. `retrieval/TASK-ROUTING.md`。
 
