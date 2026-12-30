@@ -150,6 +150,19 @@ def supports_unicode(stream=None) -> bool:
         return False
 
 
+def highlight(text: str, color: str = "36", *, bold: bool = True, stream=None) -> str:
+    """对关键字段、输入项或辅助标签做轻量强调；不支持颜色时原样返回。"""
+    if not supports_color(stream):
+        return text
+    style = f"1;{color}" if bold else color
+    return f"\033[{style}m{text}{ANSI_RESET}"
+
+
+def muted(text: str, stream=None) -> str:
+    """将次要提示显示为低强调度文字。"""
+    return highlight(text, "90", bold=False, stream=stream)
+
+
 def colorize(text: str, status: str, stream=None) -> str:
     key = normalize_status(status)
     if not supports_color(stream):
@@ -158,6 +171,46 @@ def colorize(text: str, status: str, stream=None) -> str:
     if not style:
         return text
     return f"\033[{style}m{text}{ANSI_RESET}"
+
+
+def format_prompt(prompt: str, stream=None) -> str:
+    """突出当前输入问题，并用另一种颜色标出选项、默认值或回车提示。"""
+    if not supports_color(stream):
+        return prompt
+    start = prompt.find("[")
+    if start < 0:
+        return highlight(prompt, "36", stream=stream)
+    end = prompt.find("]", start + 1)
+    if end < 0:
+        return highlight(prompt[:start], "36", stream=stream) + highlight(
+            prompt[start:], "33", stream=stream
+        )
+    return (
+        highlight(prompt[:start], "36", stream=stream)
+        + highlight(prompt[start:end + 1], "33", stream=stream)
+        + prompt[end + 1:]
+    )
+
+
+def format_navigation_hint(text: str, stream=None) -> str:
+    """突出导航帮助中的操作命令，其他说明保持正常阅读强度。"""
+    if not supports_color(stream):
+        return text
+    prefix, sep, body = text.partition("：")
+    if not sep:
+        return highlight(text, "36", stream=stream)
+    # "back" / "cancel" 同时覆盖 :back / :cancel，避免重复包装 ANSI 序列。
+    body = body.replace("back", highlight("back", "33", stream=stream))
+    body = body.replace("cancel", highlight("cancel", "33", stream=stream))
+    return highlight(prefix + sep, "36", stream=stream) + body
+
+
+def format_note(text: str, stream=None) -> str:
+    """降低辅助说明标题的视觉权重，避免与当前问题争夺注意力。"""
+    prefix, sep, body = text.partition("：")
+    if not sep:
+        return muted(text, stream=stream)
+    return muted(prefix + sep, stream=stream) + body
 
 
 def format_status(status: str, text: str = "", stream=None) -> str:
@@ -322,11 +375,27 @@ def field_block(label: str, hint: str, *, required: bool = False,
     不含输入提示符，提示符由调用方的 input() 给出。
     """
     label_mark = mark or ("必填" if required else "选填")
-    lines = [f"{label}（{label_mark}）", "", hint]
+    if required or "必" in label_mark or "至少" in label_mark:
+        mark_color = "33"
+    elif "默认" in label_mark:
+        mark_color = "32"
+    elif "选填" in label_mark:
+        mark_color = "90"
+    else:
+        mark_color = "36"
+    lines = [
+        f"{highlight(label, '36', stream=stream)}"
+        f"（{highlight(label_mark, mark_color, stream=stream)}）",
+        "",
+        hint,
+    ]
     if default:
-        lines.append(f"默认值：{default}")
+        lines.append(
+            f"{highlight('默认值：', '36', stream=stream)}"
+            f"{highlight(default, '32', stream=stream)}"
+        )
     if auto:
-        lines.append(auto)
+        lines.append(format_note(auto, stream=stream))
     return "\n".join(lines)
 
 

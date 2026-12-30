@@ -2335,13 +2335,21 @@ def ask_input(prompt: str) -> str:
     while True:
         context = _WIZARD_NAVIGATION_CONTEXT
         if context in _WIZARD_NAVIGATION_HINTS:
-            out(_WIZARD_NAVIGATION_HINTS[context])
-            out("提示：如需将 back/cancel 作为普通字段值，请输入 =back / =cancel。")
+            out(ui.format_navigation_hint(
+                _WIZARD_NAVIGATION_HINTS[context], stream=sys.stdout
+            ))
+            out(ui.format_note(
+                "提示：如需将 back/cancel 作为普通字段值，请输入 =back / =cancel。",
+                stream=sys.stdout,
+            ))
             if "路径" in prompt:
-                out(r"路径提示：需要名为 back/cancel 的 Windows 相对目录时，可写 .\back / .\cancel。")
+                out(ui.format_note(
+                    r"路径提示：需要名为 back/cancel 的 Windows 相对目录时，可写 .\back / .\cancel。",
+                    stream=sys.stdout,
+                ))
 
         try:
-            value = input(prompt)
+            value = input(ui.format_prompt(prompt, stream=sys.stdout))
         except EOFError:
             raise SystemExitWithCode(
                 EXIT_USAGE,
@@ -2504,7 +2512,13 @@ def collect_local_repository_specs_interactive(args) -> None:
     if args.local_repo:
         return
 
-    out("关联已有本地 Git 仓库；不 Clone、不移动源码、不切换分支。")
+    out(ui.field_block(
+        "本地代码仓库",
+        "关联已有本地 Git 仓库；不 Clone、不移动源码、不切换分支。",
+        required=True,
+        mark="至少关联 1 个仓库",
+        stream=sys.stdout,
+    ))
     out("请输入仓库 ID=本地路径，每个仓库单独输入一行。")
     out("示例：")
     out(r"  backend=D:\Projects\MyApp\backend")
@@ -2602,11 +2616,22 @@ def ask_remote_repository_topology() -> str:
     out(ui.field_block(
         "仓库结构",
         "先选择项目代码的组织方式，PKS 只询问该结构需要的信息。",
+        required=True,
+        mark="必选",
         stream=sys.stdout,
     ))
-    out("  1. 单仓库 / Monorepo：一个 Git 仓库包含完整项目代码。")
-    out("  2. 前后端分离：分别接入 Backend 和 Frontend 两个 Git 仓库。")
-    out("  3. 自定义多仓库：按仓库 ID=Git URL 录入一个或多个仓库。")
+    out(
+        f"  {ui.highlight('1. 单仓库 / Monorepo', '33', stream=sys.stdout)}"
+        "：一个 Git 仓库包含完整项目代码。"
+    )
+    out(
+        f"  {ui.highlight('2. 前后端分离', '33', stream=sys.stdout)}"
+        "：分别接入 Backend 和 Frontend 两个 Git 仓库。"
+    )
+    out(
+        f"  {ui.highlight('3. 自定义多仓库', '33', stream=sys.stdout)}"
+        "：按仓库 ID=Git URL 录入一个或多个仓库。"
+    )
     while True:
         choice = ask_input(
             "请选择仓库结构 [1=单仓库 / 2=前后端分离 / 3=自定义多仓库]："
@@ -2622,6 +2647,12 @@ def ask_remote_repository_topology() -> str:
 
 def ask_required_remote_url(label: str, repository_id: str, args) -> str:
     """所选仓库结构中的必填 Git URL；留空时在当前字段重试。"""
+    out(ui.field_block(
+        f"{label} Git 地址",
+        "当前仓库结构需要此 Git 地址才能继续初始化。",
+        required=True,
+        stream=sys.stdout,
+    ))
     while True:
         value = ask_url(
             f"请输入 {label} Git 地址：",
@@ -2646,7 +2677,12 @@ def collect_remote_repository_inputs(
     args.repo_branch = list(getattr(args, "repo_branch", None) or [])
     initial_count = len(args.repo)
     out(f"[{title}]")
-    out(ui.field_block(title, description, stream=sys.stdout))
+    out(ui.field_block(
+        title,
+        description,
+        required=require_at_least_one,
+        stream=sys.stdout,
+    ))
     while True:
         raw = ask_input(prompt).strip()
         if not raw:
@@ -2869,8 +2905,14 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
     args.local_mode = bool(args.local_repo or getattr(args, "local_mode", False))
     if prompt_source_mode and not has_remote_input and not args.local_mode:
         out("")
-        out(ui.field_block("代码来源", "远端仓库会 Clone；本地仓库直接原地关联，不移动源码。",
-                           stream=sys.stdout))
+        out(ui.field_block(
+            "代码来源",
+            "选择远端 Clone，或关联已有本地 Git 仓库（不移动源码）。",
+            required=True,
+            mark="必选",
+            default="远端仓库（选项 1，Clone）",
+            stream=sys.stdout,
+        ))
         while True:
             choice = ask_input("请选择代码来源 [1=远端仓库（默认） / 2=已有本地仓库]：").strip()
             if choice in ("", "1"):
