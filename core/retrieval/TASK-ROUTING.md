@@ -1,18 +1,19 @@
 # TASK-ROUTING（唯一任务与角色路由入口）
 
-> 本文件是实例内任务分类、角色判定和主工作流选择的唯一入口，属于固定启动集。本文件声明分类表、加载条件和重路由触发，防止并行规则。
+> 本文件是复杂任务、边界不清任务和需要正式追踪任务的分类参考，按需加载，不属于默认启动集。它提供任务类型和工作流选择参考，不要求每个任务都创建 Route Result 或执行 Router 命令。
 >
 > 正文简体中文；机器标识保持英文。本文件不复制角色调查清单、工作流细节和 L0–L4 完整规则——它们各有独立权威来源。
 
-## 1. 何时路由
+## 1. 何时需要正式路由
 
-1. 每个非平凡任务（修改源码、创建记录、执行验证）开始时执行一次路由。
-2. 纯咨询、纯阅读且无产出的请求可跳过路由，直接回答。
-3. 路由失败（无法分类）时按 `research-decision` 保守处理，并在 Route Result 中说明置信度。
+1. 路由不是每个任务开始前的必做步骤。任务类型、目标和风险清晰时，Agent 可直接开始工作。
+2. 只有任务边界不清、存在多个合理工作流、需要跨仓库/跨组件协调、需要正式 BUG / Feature 追踪，或用户要求给出结构化路由结果时，才读取本文件并进行正式路由。
+3. 简单、局部、低风险任务走 Quick Change：不要求调用 Router，不生成 Route Result，不做广泛历史检索或知识治理。
+4. 无法可靠分类时，先缩小范围或向用户提出一个关键问题；不得仅因 Router 未运行而阻断本可安全完成的简单任务。
 
 ### 1.1 统一 Runtime 路由入口
 
-从 Instance 的 `.pks/local-paths.yaml` 读取共享 Product Runtime 的 `product_root`，通过产品根目录的统一入口执行路由：
+仅在正式路由确实有帮助时，从 Instance 的 `.pks/local-paths.yaml` 读取共享 Product Runtime 的 `product_root`，通过产品根目录的统一入口执行路由；不要为简单任务调用：
 
 ```powershell
 python <product_root>/pks.py runtime run route --instance <Instance Path> --request "任务描述"
@@ -33,7 +34,7 @@ Route Result 默认只输出到标准输出，不持久化。除非用户明确�
 | `test-verification` | `test-verification` | 测试/验收；无真实执行不得 Passed |
 | `build-deploy` | `build-deploy` | 构建、部署、发布和回滚 |
 
-API Contract、Integration、Documentation 是条件 Overlay，不是主 Task Type。一个任务只有一个主工作流；组合角色不启动重复工作流或生成重复记录。
+API Contract、Integration、Documentation 是条件 Overlay，不是主 Task Type。一个任务只有一个主工作流；组合角色不启动重复工作流或生成重复记录。此表用于需要正式分类的任务，不代表小型局部改动必须创建对应记录。
 
 ### 2.1 bug-workflow 执行入口与正式记录保障（统一 Runtime）
 
@@ -51,7 +52,7 @@ API Contract、Integration、Documentation 是条件 Overlay，不是主 Task Ty
 Runtime 不注入确认参数或改变 BUG 工作流的准入、状态转换、知识收尾和退出码语义。任何需要用户授权的操作仍由原有 BUG Workflow 门禁负责。
 保障条款（路由完成不等于工作流完成）：
 
-1. `bug-incident` 必须执行 `bug-workflow`；已确认既有行为偏离且无可复用主记录时，必须创建正式 BUG 记录——这是工作流的必要产出，不是可选文档。
+1. 需要正式追踪的缺陷（例如 P0/P1、反复出现、根因不明、多模块影响、需要跨会话跟踪或用户明确要求登记）执行 `bug-workflow`；此时确认是既有行为偏离且无可复用主记录后，必须创建正式 BUG 记录。范围明确、可直接复现、局部低风险且无需持续追踪的小修复可走 Quick Change，不强制创建 BUG 文件。
 2. 已存在同一缺陷记录时更新原记录（`--similar-bug` / duplicate 处置），不新建重复记录。
 3. 未确认疑点按 intake 分流处理，不创建正式记录。
 4. 不得因用户未单独要求"创建文档"而跳过正式记录；正式工作记录不属于普通文档，普通文档创建限制不适用于它。
@@ -62,27 +63,21 @@ Runtime 不注入确认参数或改变 BUG 工作流的准入、状态转换、�
 
 ### 2.2 quick-change 轻量执行边界
 
-`quick-change` 适用于范围明确、局部且低风险的修改，例如局部文案、标签、样式、注释或说明文字调整。满足以下条件时优先走轻量路径：
+Quick Change 适用于范围明确、局部、低风险且无需独立追踪的任务，包括文案/样式调整、局部修正，以及验收明确的小型功能改动。是否属于 Quick Change 看实际影响，不只看用户使用“修改”还是“新增”等措辞。
 
-1. 目标位于一个明确的 Active Source Repository 和局部模块内，影响文件数量有限；
-2. 不新增业务能力，不改变交互行为、业务规则、API / Schema 契约、字段语义或数据结构；
-3. 不涉及权限 / 安全边界、生产数据、部署发布、不可逆操作或外部系统写入；
-4. 不属于已确认的既有行为缺陷（走 `bug-workflow`），也不是需要继续推进既有 Feature 的任务。
+满足以下条件时直接走轻量路径：
 
-轻量路径只执行以下必要动作：
+1. 目标位于一个明确的 Active Source Repository 和局部模块内，影响范围容易界定；
+2. 不改变共享 API / Schema 契约、数据结构、权限/安全边界或外部系统行为，不涉及生产数据、部署发布和不可逆操作；
+3. 需求和预期结果清楚，必要验证可以在局部范围内完成；
+4. 不需要跨会话跟踪、跨组件协调或正式验收记录。
 
-1. 使用一次最小路由判断确认任务类型、目标角色和范围；Route Result 仅作为当前会话的临时计划，不写入文件，不要求单独生成任务记录，也不向用户展开原始 JSON。
-2. 根据目标路径和当前请求定位代码；只读取直接相关文件、必要依赖和配置，不全量扫描源码、Profile、工作记录或知识库。
-3. 仅当用户明确引用历史任务 / 既有约定，或当前代码证据表明必须复用时，才检索对应历史记录或 Knowledge；不得为了证明“没有历史记录”而广泛搜索。
-4. 实施最小范围修改；不创建 Feature、BUG、Handoff、ADR、Integration、Candidate 或额外说明文档。
-5. 运行最贴近变更的必要验证；只有影响范围或风险证据要求时才扩大验证。未实际运行的检查必须如实标记 `Not Run`，不得写成 `Passed`。
-6. 简要报告改动范围、实际验证命令及结果；没有可复用知识时直接结束，不执行 Knowledge Closeout、全量 Checker、索引重建或其他完整工作流收尾。
+轻量路径只做必要工作：定位直接相关文件、实施最小修改、运行贴近变更的验证，并简要报告结果。不调用 Router CLI，不创建 Feature / BUG / Handoff / ADR / Integration / Candidate，不执行 Knowledge Closeout、全量 Checker、索引重建或广泛历史搜索。
 
-**升级边界：** 以下任一情况出现时，不得继续按轻量路径执行：发现既有行为缺陷、业务行为 / 规则变化、API / Schema / 字段或数据结构变化、跨 Repository / 跨组件影响、权限 / 安全影响、生产 / 外部系统操作，或影响范围无法可靠界定。先按实际意图重新选择 BUG、Feature、Refactoring、Research 或其他适用流程；升级时复用已完成的调查和修改，不重复从头执行。
+**升级条件：** 发现跨仓库或跨组件影响、共享契约/数据结构/权限变化、生产或外部系统操作、根因不清或需要持续跟踪时，再转入相应正式工作流；复用已经完成的调查，不从头重做。删除操作仍始终遵守 CORE-RULES 的独立安全预检和授权要求。
 
-Route Result 的 `recheck_triggers` 非空时，表示初步分类存在必须复核的边界；在复核完成前不得执行轻量路径，也不得把任务标记为已完成。
+用户明确要求建立正式追踪记录时，按真实任务类型创建对应记录。
 
-用户明确要求建立正式追踪记录时，按真实任务类型创建对应记录；不得仅为满足流程而创建记录。
 ## 3. Developer Role 判定
 
 判定优先级（从高到低）：
@@ -124,11 +119,11 @@ Route Result 的 `recheck_triggers` 非空时，表示初步分类存在必须�
 
 ## 7. 历史工作记录发现与关联
 
-1. 对 bug-incident、new-feature、continue-feature，以及用户提到“之前 / 上次 / 昨天 / 继续 / 类似 / 再次 / 复发 / 调整既有功能”等历史语义的任务，路由完成前必须先做一次有限的历史记录发现；不要求用户提供精确 ID 或文件名。
+1. 仅当用户明确提到之前/上次/继续/复发/类似问题，提供了历史 ID，或当前证据表明可能与已有记录重复时，才做有限的历史记录发现。新 BUG / 新 Feature 不因类型本身而必须扫描既有记录；不要求用户提供精确 ID 或文件名。
 2. Feature：先检查 work/features/*/FEATURE.md 的 Frontmatter（ID、title、keywords、lifecycle_status、verification、api_ids）和必要标题；只有候选相关时再读取该目录的 TASKS.md，确认当前阶段、未完成 Task 和 Workstream。唯一且高相关的候选可作为续作目标；多个合理候选必须向用户确认；无候选时不得编造 ID。
 3. BUG：检查 work/bugs/BUG-*.md 的 ID、title、status、feature_id、api_ids 及现象/根因摘要。复发或相同根因优先复用原 BUG（通过既有 --similar-bug / duplicate 机制关联）；仅主题相似但现象或根因不同，不得强行合并。多个候选必须确认。
 4. API Contract：当任务涉及 API、端点、请求/响应字段、错误码、分页、兼容性或跨端对齐时，检查 work/api-contracts/ 中的 ID、标题、端点、Provider / Consumer 与状态；优先复用唯一 Owner。多个契约候选必须确认；不得创建重复契约。
-5. 唯一候选被确认适用后，将其 ID / 路径带入 Route Result 或工作流命令；Feature 续作使用 --task-type continue-feature --existing-record-id FEAT-...。BUG 使用既有 --similar-bug 关联参数，不把 BUG ID 填入 Feature 字段。
+5. 需要关联既有记录时，才将确认的 ID / 路径带入工作流命令；Feature 续作使用 --task-type continue-feature --existing-record-id FEAT-...。BUG 使用既有 --similar-bug 关联参数，不把 BUG ID 填入 Feature 字段。
 6. archived / cancelled Feature、closed / wont_fix / duplicate BUG 和 deprecated Contract 只作为历史参考；不得因命中而自动重新激活、重开或改变状态。确需恢复时走现有状态机与确认门禁。
 7. 候选不唯一、证据不足或记录结构不完整时，明确展示候选及状态并询问一个关键问题；不静默选择、不创建重复记录。无匹配时按当前任务真实意图进入新建或局部修改流程。
 

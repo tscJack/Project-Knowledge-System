@@ -4,9 +4,9 @@
 
 ## 1. 何时触发知识处置
 
-1. 任务收尾（含 BUG Closeout、Feature Closeout）判断是否产生跨任务可复用知识。
-2. 只有真实任务过程暴露出可复用事实、约束或方法时才处置；普通简单任务允许直接记录 `no new reusable knowledge`。
-3. 生产 P0/P1、复杂或多根因问题、用户明确要求沉淀时必须给出处置结论。
+1. 不要求每个任务或每次 BUG / Feature 收尾都运行 Knowledge Closeout。
+2. 只有真实任务产生了值得跨任务复用的新事实、约束或方法时，才进入知识处置；日常小任务没有新增知识时直接结束，不需要生成 `no new reusable knowledge` 记录。
+3. 生产 P0/P1、复杂或多根因问题、发现会影响后续工作的关键新约束，或用户明确要求沉淀时，才必须给出知识处置结论。
 
 ## 2. 处置优先级
 
@@ -16,18 +16,12 @@
 
 ## 3. 知识使用与证据（Knowledge Activation）
 
-检索命中与读取不构成激活；只有知识实际影响任务的分析、方案、实现、验证或收尾时，才在任务工作记录中留下**一行**使用证据。适用性判断、应用与偏离的行为规则见 `retrieval/RETRIEVAL-POLICY.md` §1.2；本节只规定证据要求。
+检索命中或读取不等于激活。知识只有在实质改变当前方案、避免了重要重复调查、影响实现/验证结果，或其偏离揭示了需要维护的旧结论时，才值得在已有工作记录中留下简短引用。
 
-1. 证据分类：采用（applied）/ 偏离（deviated）。不要求记录检索命中与读取；不影响任务的知识读取不留任何记录。
-2. 证据落点（复用既有记录结构，不新增字段）：
-   - BUG：`## Knowledge update` 增加一行 `knowledge applied/deviated`（KNOW-ID + 一句影响说明），或在 `## Affected contracts/knowledge` 表格的 Canonical Knowledge 行标注 applied / deviated；
-   - Feature：`## Evidence and knowledge links` 的 Related knowledge 行标注 applied / deviated + 一句影响说明；
-   - Handoff 及其他任务记录：`## Related` 表格添加 类型=Knowledge、ID=KNOW-…、关系=applied / deviated；
-   - 知识文件本身不因使用而修改：`status` / `verification` / Freshness 三轴不受使用证据影响。
-3. 证据一行足够：KNOW-ID（或 Canonical 路径）、applied / deviated、一句"影响了什么决策 / 验证了什么结果 / 偏离理由"。
-4. `quick-change` 与无知识影响的任务不产生使用证据；不得为证明激活而补写记录或创建工作记录。
-5. 使用证据不替代知识本身的验证：使用证据不能把 `inferred` / `pending` 知识"用"成 `verified`；知识验证状态只能由既有 Validation / Evolution 机制改变。
-6. 使用中发现知识需要修订 → 进入既有 Evolution 流程（`scripts/knowledge_evolve.py`：correct / supersede / deprecate），本节不新增处置入口。
+1. **不记录日常使用过程：** 仅按现有约定完成常规工作、读取后未采用、或对结果没有实质影响的知识，不写 `applied` / `deviated` 日志。
+2. **有持续复用价值时再记录：** 在已经存在的 BUG / Feature / Handoff 记录中写 KNOW-ID（或路径）和一句影响说明；不为记录知识使用而新建工作记录、Handoff 或报告。
+3. **偏离不自动修改知识：** 当前证据与 Canonical 冲突且影响后续任务时，记录差异并按需进入 Evolution；单次不适用不改变知识状态。
+4. 使用证据不能替代知识本身验证，不能把 `inferred` / `pending` 变成 `verified`。
 
 ## 4. 核心门禁
 
@@ -45,5 +39,5 @@
 - Canonical Knowledge：`knowledge/domains/<domain-id>/<KNOW-ID>-<slug>.md`，使用 `schemas/knowledge.schema.json` 与模板 `templates/KNOWLEDGE-TEMPLATE.md`。
 - Candidate：`knowledge/candidates/<KC-ID>-<slug>.md`，使用 `templates/CANDIDATE-TEMPLATE.md`，不添加 YAML Frontmatter。
 - ID 形状：`KNOW-<PROJECT-CODE>-###` / `KC-<PROJECT-CODE>-###`；只增不复用。
-- 知识索引 `knowledge/INDEX.md` 是 User-owned 人工导航文件：首条 Canonical Knowledge 写入时创建，每条 Canonical 一行（KNOW-ID、标题、domain、路径），只索引 Canonical Owner；新增或演进（supersede / deprecate / archive）Canonical 时同步维护对应行。程序化知识发现以 `scripts/knowledge_check.py search` 为准；INDEX.md 缺失或过期不阻断任务，按 `agent-system/CONTEXT-POLICY.md` 降级矩阵处理。
+- `knowledge/INDEX.md` 是可选的人工导航，不要求创建或持续维护；有需要时可由项目自行保留。程序化知识发现以 `scripts/knowledge_check.py search` 和 Canonical 目录为准；索引缺失或过期不阻断任务，也不得要求 Agent 为更新索引而额外执行收尾操作。
 - Canonical `keywords` 建议至少填写一个中文业务词与一个英文技术词（中英同文档命中，提升 `search` 召回）。
