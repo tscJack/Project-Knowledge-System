@@ -183,6 +183,29 @@ class InstanceUpgradeTest(unittest.TestCase):
         self.assertEqual(lock["product_version"], "0.1.0")
         self.assertEqual(lock["managed_files"]["agent-system/CORE-RULES.md"]["state"], "managed")
 
+    def test_optional_local_core_rules_are_loaded_without_lowering_product_priority(self):
+        template_root = PRODUCT_ROOT / "templates" / "instance"
+        example_root = PRODUCT_ROOT / "examples" / "example-instance"
+        entry = (template_root / "AGENTS.md").read_text(encoding="utf-8")
+        example_entry = (example_root / "AGENTS.md").read_text(encoding="utf-8")
+        product_rules = (PRODUCT_ROOT / "core" / "agent-system" / "CORE-RULES.md").read_text(
+            encoding="utf-8"
+        )
+        instance_rules = (
+            template_root / "agent-system" / "CORE-RULES.md"
+        ).read_text(encoding="utf-8")
+        context = (
+            template_root / "agent-system" / "CONTEXT-POLICY.md"
+        ).read_text(encoding="utf-8")
+
+        self.assertEqual(entry, example_entry)
+        self.assertEqual(product_rules, instance_rules)
+        self.assertIn("agent-system/CORE-RULES.local.md", entry)
+        self.assertIn("仅当文件存在时读取", entry)
+        self.assertIn("产品规则优先级高于所有 Instance 本地补充规则", entry)
+        self.assertIn("可选本地扩展仅在存在时额外加载", context)
+        self.assertIn("默认只加载以下固定规则文件（**不超过 4 个**）", context)
+
     def test_cli_exposes_on_demand_upgrade_detail_options(self):
         result = subprocess.run(
             [PY, str(PRODUCT_ROOT / "pks.py"), "instance", "upgrade", "--help"],
