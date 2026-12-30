@@ -1023,7 +1023,7 @@ class TestWizardNavigationCommandContract(unittest.TestCase):
         messages = [str(call.args[0]) for call in output.call_args_list if call.args]
         self.assertEqual(sum("可用操作" in message for message in messages), 2)
         self.assertTrue(any("当前已是第 1 步" in message for message in messages))
-        self.assertTrue(any("名为 back 的相对目录" in message for message in messages))
+        self.assertTrue(any("名为 back/cancel 的 Windows 相对目录" in message for message in messages))
 
     def test_equals_prefix_escapes_navigation_words_as_literal_values(self):
         for entered, expected in (
