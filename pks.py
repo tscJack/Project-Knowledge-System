@@ -757,8 +757,12 @@ def decide_agent_entry(workspace: Path) -> tuple[str, str]:
     返回 (entry, status)：status ∈ will_create / already_linked / needs_manual_merge。
     """
     ag = workspace / "AGENTS.md"
+    if ag.is_symlink():
+        return "none", "needs_manual_merge"
     if not ag.exists():
         return "AGENTS.md", "will_create"
+    if not ag.is_file():
+        return "none", "needs_manual_merge"
     try:
         text = ag.read_text(encoding="utf-8", errors="replace")
     except Exception:
@@ -2283,7 +2287,10 @@ def finalize_agent_entry(plan: InitPlan, state: dict, verbose: bool = False) -> 
     workspace = Path(plan.workspace).resolve()
     entry_status = state.get("agent_entry_status") or "unknown"
     ag = workspace / "AGENTS.md"
-    if ag.exists():
+    if ag.is_symlink() or (ag.exists() and not ag.is_file()):
+        # 不跟随 Workspace 入口符号链接，也不把目录等特殊对象当作入口。
+        entry_status = "needs_manual_merge"
+    elif ag.is_file():
         text = ag.read_text(encoding="utf-8", errors="replace")
         linked = agent_entry_is_linked(text)
         if linked:
@@ -4561,7 +4568,11 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
         overall = "unknown"
 
     local_agent_file = workspace / "AGENTS.md"
-    if local_agent_file.exists():
+    if local_agent_file.is_symlink() or (
+        local_agent_file.exists() and not local_agent_file.is_file()
+    ):
+        local_agent_status = "needs_manual_merge"
+    elif local_agent_file.is_file():
         local_agent_text = local_agent_file.read_text(
             encoding="utf-8", errors="replace")
         local_agent_status = (
