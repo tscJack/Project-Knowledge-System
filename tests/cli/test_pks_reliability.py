@@ -207,6 +207,7 @@ class TestAgentEntryReliability(unittest.TestCase):
             "不要读取 .pks-workspace.yaml；请读取 README 并解析 pks_instance_path，再读取 AGENTS.md。\n",
             "读取 .pks-workspace.yaml，但不要解析 pks_instance_path；随后读取 README 和 AGENTS.md。\n",
             "不要加载 project-pks/AGENTS.md；请先读取 README.md。\n",
+            "请读取 README；然后检查 .pks-workspace.yaml 并解析 pks_instance_path；再读取该路径的 AGENTS.md。\n",
         )
         for text in false_positives:
             with self.subTest(text=text):
