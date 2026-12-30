@@ -2395,7 +2395,7 @@ def cleanup_run_state(workspace: Path, state: dict) -> tuple[bool, str]:
         return True, "本次暂存与状态目录已清理"
     except OSError as exc:
         return False, (
-            "清理未完全完成，剩余现场已保留；请人工检查 .pks-init"
+            "清理未完全完成，.pks-init 可能存在残留；请人工检查 .pks-init"
             f"（{exc.__class__.__name__}）"
         )
 
