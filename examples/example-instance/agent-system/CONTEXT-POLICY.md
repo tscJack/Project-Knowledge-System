@@ -8,14 +8,14 @@
 
 ### 1.1 固定规则上下文（Fixed Core Context）
 
-每个 Agent 会话进入 Project PKS Instance 后，默认只加载以下固定规则文件（**不超过 4 个**）：
+每个 Agent 会话进入 Project PKS Instance 后，默认只加载以下固定规则文件（**不超过 4 个**）；可选本地扩展仅在存在时额外加载：
 
 1. 实例入口文件：实例根 `AGENTS.md`（Claude Code 经实例根 `CLAUDE.md` 的 `@AGENTS.md` 引用同一入口，引用文件不增加规则正文）；
 2. `agent-system/CORE-RULES.md`；
 3. `agent-system/CONTEXT-POLICY.md`（本文件）；
 4. `retrieval/TASK-ROUTING.md`。
 
-固定规则上下文不包含下方入口定位文件，也不包含三份 Role Profile 全文、`project/PROFILE.yaml` 全文、`knowledge/` 内容、`work/` 历史记录、`.pks/bootstrap-state.yaml`、`state/` 投影和任何业务文档。
+可选的 `CORE-RULES.local.md` 仅在存在时额外读取，不计入默认四文件固定规则集。固定规则上下文不包含下方入口定位文件，也不包含三份 Role Profile 全文、`project/PROFILE.yaml` 全文、`knowledge/` 内容、`work/` 历史记录、`.pks/bootstrap-state.yaml`、`state/` 投影和任何业务文档。
 
 ### 1.2 入口定位开销（Bootstrap / Locator Overhead）
 
@@ -38,6 +38,7 @@
 1. 入口或启动集文件缺失时，先提示缺失清单，再按只读安全模式继续：不做写入、不做破坏性操作，建议先完成初始化。
 2. `.pks/config.yaml` 缺失或仓库路径不可解析时，不猜测路径；向用户确认后继续。
 3. Profile 未建立（B1 未完成）时允许继续任务，但涉及项目事实的结论一律标记 `unknown` / `pending`。
+4. Repository 生命周期以 `.pks/config.yaml` 为操作依据，`project/PROFILE.yaml` 的 `lifecycle_status` 是可读投影：使用 Repository 相关事实时检查其 Scope 与生命周期状态；Retired 仅供历史追溯，Pending Revalidation 不得用于正常代码修改、构建和部署。
 
 ## 4. 工作流资产缺失降级矩阵
 
