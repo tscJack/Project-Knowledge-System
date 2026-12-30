@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -261,6 +262,45 @@ class RuntimeCliTests(unittest.TestCase):
             self.assertEqual(execute.call_args.args[:3], (
                 "bug", ["intake", "--instance", "D:/demo/project-pks"], PRODUCT_ROOT
             ))
+
+    def test_runtime_and_legacy_cli_execute_real_subprocesses(self):
+        def run_cli(*args):
+            return subprocess.run(
+                [sys.executable, str(PRODUCT_ROOT / "pks.py"), *args],
+                cwd=str(PRODUCT_ROOT),
+                shell=False,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+
+        listed = run_cli("runtime", "list", "--json")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(
+            [item["tool_id"] for item in json.loads(listed.stdout)["tools"]],
+            ["route", "bug", "feature", "knowledge", "check"],
+        )
+
+        checked = run_cli("runtime", "check", "--json")
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+        self.assertEqual(json.loads(checked.stdout)["status"], "passed")
+
+        runtime_help = run_cli("runtime", "run", "route", "--help")
+        self.assertEqual(runtime_help.returncode, 0, runtime_help.stderr)
+        self.assertIn("usage:", runtime_help.stdout.lower())
+
+        legacy_help = run_cli("workflow", "route", "--help")
+        self.assertEqual(legacy_help.returncode, 0, legacy_help.stderr)
+        self.assertEqual(runtime_help.stdout, legacy_help.stdout)
+
+        wrapped_help = run_cli("runtime", "run", "--json", "route", "--help")
+        self.assertEqual(wrapped_help.returncode, 0, wrapped_help.stderr)
+        wrapped = json.loads(wrapped_help.stdout)
+        self.assertEqual(wrapped["tool_id"], "route")
+        self.assertEqual(wrapped["exit_code"], 0)
+        self.assertIn("usage:", wrapped["stdout"].lower())
+        self.assertNotIn("argv", wrapped)
 
     def test_runtime_run_json_option_is_not_forwarded(self):
         with mock.patch.object(pks, "execute_tool", return_value=0) as execute:
