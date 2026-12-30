@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import stat
 import subprocess
@@ -232,6 +233,8 @@ def execute_tool(
         args = args[1:]
     script = root.joinpath(*PurePosixPath(tool.entry_point).parts)
     command = [sys.executable, str(script), *args]
+    child_env = os.environ.copy()
+    child_env["PYTHONIOENCODING"] = "utf-8"
 
     try:
         if json_output:
@@ -243,6 +246,7 @@ def execute_tool(
                 text=True,
                 encoding="utf-8",
                 errors="replace",
+                env=child_env,
             )
             code = int(result.returncode)
             _emit_json({
@@ -255,7 +259,7 @@ def execute_tool(
             })
             return code
 
-        result = subprocess.run(command, cwd=str(root), shell=False)
+        result = subprocess.run(command, cwd=str(root), shell=False, env=child_env)
         return int(result.returncode)
     except OSError as exc:
         message = (

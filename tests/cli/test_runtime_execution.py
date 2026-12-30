@@ -167,7 +167,9 @@ class RuntimeExecutionTests(unittest.TestCase):
         )
         self.assertEqual(command[2:], ["intake", "--instance", "D:/work/project-pks"])
         self.assertIs(run.call_args.kwargs["shell"], False)
-        self.assertEqual(run.call_args.kwargs["cwd"], str(self.tmp))
+        self.assertEqual(
+            Path(run.call_args.kwargs["cwd"]).resolve(), self.tmp.resolve()
+        )
         self.assertNotIn("capture_output", run.call_args.kwargs)
 
     def test_execution_removes_only_cli_separator(self):
