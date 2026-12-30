@@ -56,6 +56,12 @@ python /path/to/Project-Knowledge-System/pks.py runtime list --json
 python /path/to/Project-Knowledge-System/pks.py runtime check
 python /path/to/Project-Knowledge-System/pks.py runtime check --json
 
+# 查询工具能力与参数契约（直接读取底层 argparse 帮助，不维护重复参数表）
+python /path/to/Project-Knowledge-System/pks.py runtime describe route --json
+python /path/to/Project-Knowledge-System/pks.py runtime describe bug --json
+python /path/to/Project-Knowledge-System/pks.py runtime describe bug create --json
+python /path/to/Project-Knowledge-System/pks.py runtime describe feature create --json
+
 # 通过统一 Runtime 执行现有工作流
 python /path/to/Project-Knowledge-System/pks.py runtime run route --instance "D:/work/my-app/project-pks" --request "任务描述"
 python /path/to/Project-Knowledge-System/pks.py runtime run bug --help
