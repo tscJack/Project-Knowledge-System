@@ -153,18 +153,22 @@ python pks.py agent check --workspace <Workspace Path>
 
 该检查不会修改任何入口文件，也不能证明当前 Harness 已在运行时读取文件；具体 Agent 加载状态仍需在对应 Workspace 内实际验证。
 
-日常 BUG、Feature、Route、Knowledge 和 Checker 工具可通过统一薄入口调用：
+日常 BUG、Feature、Route、Knowledge 和 Checker 工具优先通过受控 Runtime 入口发现、检查和执行：
 
 ```powershell
-python pks.py workflow --help
-python pks.py workflow bug --help
-python pks.py workflow feature --help
-python pks.py workflow route --help
-python pks.py workflow knowledge --help
-python pks.py workflow check --help
+# 查看静态注册的五类工具并检查固定入口
+python pks.py runtime list
+python pks.py runtime check
+
+# 查看或执行各类工作流
+python pks.py runtime run route --help
+python pks.py runtime run bug --help
+python pks.py runtime run feature --help
+python pks.py runtime run knowledge --help
+python pks.py runtime run check --help
 ```
 
-底层脚本仍独立维护，统一入口只转发参数和退出码。
+Runtime 只开放静态注册的五类工具，不扫描开放任意脚本或 Shell 命令；底层脚本仍独立维护，统一入口只负责固定工具分发、参数转发和结果包装。原有 `pks.py workflow` 命令继续兼容，并与 Runtime 共用执行器。
 
 ## 删除操作安全
 
