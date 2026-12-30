@@ -647,63 +647,67 @@ class TestLifecycleLightweight(unittest.TestCase):
         self.assertEqual(all_rules, [])  # 不维护模型专属规则副本
 
     def test_t09_candidates_excluded_from_default_startup(self):
+        """Candidate 目录不属于默认启动集，仅在有明确线索时加载。"""
         ctx = (PRODUCT_ROOT / "core" / "agent-system" / "CONTEXT-POLICY.md").read_text(encoding="utf-8")
         self.assertIn("knowledge/candidates/", ctx)
-        self.assertIn("不", ctx[ctx.index("knowledge/candidates/"):ctx.index("knowledge/candidates/") + 120])
+        line = next(line for line in ctx.splitlines() if "knowledge/candidates/" in line)
+        self.assertTrue("仅" in line or "只有" in line)
 
 
 class TestActivationRules(unittest.TestCase):
-    """PKS-PRODUCT-DESIGN-001 知识激活规则落地验证（KA-IMPL-001 批次 2）。
+    """验证简化后的知识激活契约：按需检索、轻量使用证据、可信边界不变。"""
 
-    覆盖：固定启动集不变、检索触发/豁免与停止、适用性六项判断、偏离规则、
-    使用证据规则、受管副本三处同步、INDEX 定位一致、search 0 hits 行为。
-    """
-
-    def test_startup_set_unchanged(self):
-        """固定启动集仍不超过 4 文件，激活规则文件不在启动集内（按需加载）。"""
+    def test_startup_set_is_minimal_and_on_demand(self):
+        """默认只加载入口与核心规则，策略文件和知识库按需加载。"""
         ctx = (PRODUCT_ROOT / "core" / "agent-system" / "CONTEXT-POLICY.md").read_text(encoding="utf-8")
-        startup = ctx.split("## 1. 固定启动集")[1].split("## 2.")[0]
-        self.assertIn("不超过 4 个", startup)
+        startup = ctx.split("## 1. 默认启动集")[1].split("## 2. 按需加载")[0]
+        self.assertIn("AGENTS.md", startup)
         self.assertIn("CORE-RULES.md", startup)
-        self.assertIn("TASK-ROUTING.md", startup)
-        self.assertNotIn("RETRIEVAL-POLICY", startup)
-        self.assertNotIn("KNOWLEDGE-LIFECYCLE", startup)
+        self.assertIn("CORE-RULES.local.md", startup)
+        self.assertNotIn("TASK-ROUTING.md", startup)
+        self.assertNotIn("RETRIEVAL-POLICY.md", startup)
+        self.assertNotIn("KNOWLEDGE-LIFECYCLE.md", startup)
+        self.assertIn("不是默认启动文件", ctx)
 
-    def test_retrieval_policy_has_trigger_rules(self):
-        """检索触发/豁免与停止规则第 5 条已落地。"""
+    def test_retrieval_is_signal_driven_and_bounded(self):
+        """检索由历史或知识线索触发；简单任务可跳过，不为每类任务全库扫描。"""
         r = (PRODUCT_ROOT / "core" / "retrieval" / "RETRIEVAL-POLICY.md").read_text(encoding="utf-8")
         self.assertIn("知识检索的触发与豁免", r)
-        self.assertIn("可跳过检索", r)
-        self.assertIn("不做无边界反复搜索", r)
+        self.assertIn("简单局部任务默认不检索", r)
+        self.assertIn("不得仅因为 Task Type", r)
+        self.assertIn("一次精准检索", r)
         self.assertIn("知识检索停止", r)
         self.assertIn("0 hits", r)
 
-    def test_retrieval_policy_has_six_assessment_items(self):
-        """适用性最小六项齐备，且区分知识可信与任务适用。"""
+    def test_retrieval_applicability_is_lightweight_but_trustworthy(self):
+        """知识适用性检查保留范围、可信状态与必要的来源/时效，不要求六项清单。"""
         r = (PRODUCT_ROOT / "core" / "retrieval" / "RETRIEVAL-POLICY.md").read_text(encoding="utf-8")
-        for item in ("**Scope**", "**Status**", "**Verification**", "**Freshness**", "**Caveats**", "**Evidence**"):
-            self.assertIn(item, r)
-        self.assertIn("两个独立判断", r)
-        self.assertIn("不等于对当前任务无条件适用", r)
+        self.assertIn("三个快速判断", r)
+        self.assertIn("适用范围", r)
+        self.assertIn("当前可信度", r)
+        self.assertIn("时效与来源", r)
+        self.assertIn("verification: verified", r)
+        self.assertIn("不要求逐项填写检查表", r)
 
-    def test_retrieval_policy_has_deviation_rules(self):
-        """偏离规则：证据优先、保留 unknown、不改写 Canonical、修订走 Evolution。"""
+    def test_retrieval_deviation_preserves_evidence_and_canonical(self):
+        """偏离时保留 unknown，单次偏离不改写 Canonical，必要修订走 Evolution。"""
         r = (PRODUCT_ROOT / "core" / "retrieval" / "RETRIEVAL-POLICY.md").read_text(encoding="utf-8")
-        self.assertIn("偏离规则", r)
-        self.assertIn("保留 `unknown`", r)
-        self.assertIn("不自动修改或废弃 Canonical Knowledge", r)
+        self.assertIn("证据不足", r)
+        self.assertIn("unknown", r)
+        self.assertIn("单次不适用或小范围偏离不自动修改知识状态", r)
         self.assertIn("knowledge_evolve.py", r)
+        self.assertIn("存在冲突时先回源验证", r)
 
-    def test_lifecycle_has_usage_evidence_rules(self):
-        """使用证据规则：applied/deviated、不记录命中读取、不改知识三轴、不替代验证。"""
+    def test_lifecycle_records_only_material_knowledge_use(self):
+        """知识使用只在实质影响后续工作时记录，不改变可信状态。"""
         k = (PRODUCT_ROOT / "core" / "agent-system" / "KNOWLEDGE-LIFECYCLE.md").read_text(encoding="utf-8")
         self.assertIn("知识使用与证据", k)
         self.assertIn("applied", k)
         self.assertIn("deviated", k)
-        self.assertIn("不要求记录检索命中与读取", k)
-        self.assertIn("不因使用而修改", k)
-        self.assertIn("使用证据不替代知识本身的验证", k)
-        # 既有状态机未改变：Candidate 三态仍在
+        self.assertIn("不记录日常使用过程", k)
+        self.assertIn("不为记录知识使用而新建工作记录", k)
+        self.assertIn("使用证据不能替代知识本身验证", k)
+        self.assertIn("不要求每个任务", k)
         self.assertIn("`proposed` / `promoted` / `rejected`", k)
 
     def test_managed_copies_in_sync(self):

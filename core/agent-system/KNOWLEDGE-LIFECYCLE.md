@@ -20,8 +20,8 @@
 
 1. **不记录日常使用过程：** 仅按现有约定完成常规工作、读取后未采用、或对结果没有实质影响的知识，不写 `applied` / `deviated` 日志。
 2. **有持续复用价值时再记录：** 在已经存在的 BUG / Feature / Handoff 记录中写 KNOW-ID（或路径）和一句影响说明；不为记录知识使用而新建工作记录、Handoff 或报告。
-3. **偏离不自动修改知识：** 当前证据与 Canonical 冲突且影响后续任务时，记录差异并按需进入 Evolution；单次不适用不改变知识状态。
-4. 使用证据不能替代知识本身验证，不能把 `inferred` / `pending` 变成 `verified`。
+3. **偏离不自动修改知识：** 当前证据与 Canonical 冲突且影响后续任务时，记录差异并按需进入 Evolution；单次不适用或小范围偏离不自动修改知识状态。证据不足时保留 `unknown`，不得为填满字段而推断；不得直接改写或废弃 Canonical 来迁就单次任务结论。
+4. 使用证据不能替代知识本身验证，不能把 `inferred` / `pending` 变成 `verified`；知识的 `status`、`verification` 与 Freshness 三轴不因单次使用或偏离而改变。
 
 ## 4. 核心门禁
 
