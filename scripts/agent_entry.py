@@ -15,19 +15,19 @@ _ACTION_RE = re.compile(
 )
 _NEGATED_ACTION_RE = re.compile(
     r"(?:不(?:要|应|得|可|能|会)?|禁止|避免|"
-    r"\\b(?:never|not)\\b|do\\s+not|don't|must\\s+not|should\\s+not)",
+    r"\b(?:never|not)\b|do\s+not|don't|must\s+not|should\s+not)",
     re.IGNORECASE,
 )
-_POINTER_RE = re.compile(r"\\.pks-workspace\\.yaml", re.IGNORECASE)
-_INSTANCE_FIELD_RE = re.compile(r"\\bpks_instance_path\\b", re.IGNORECASE)
-_AGENTS_FILE_RE = re.compile(r"\\bAGENTS\\.md\\b", re.IGNORECASE)
-_INSTANCE_AGENT_RE = re.compile(r"project-pks[\\\\/]+AGENTS\\.md", re.IGNORECASE)
+_POINTER_RE = re.compile(r"\.pks-workspace\.yaml", re.IGNORECASE)
+_INSTANCE_FIELD_RE = re.compile(r"\bpks_instance_path\b", re.IGNORECASE)
+_AGENTS_FILE_RE = re.compile(r"\bAGENTS\.md\b", re.IGNORECASE)
+_INSTANCE_AGENT_RE = re.compile(r"project-pks[\\/]+AGENTS\.md", re.IGNORECASE)
 
 
 def _active_instruction_text(text: str) -> str:
     """移除 HTML 注释和围栏代码块，避免示例或注释被误认作真实指令。"""
     content = re.sub(r"(?s)<!--.*?-->", " ", text)
-    return re.sub(r"(?ms)^\\s*```.*?^\\s*```\\s*$", " ", content)
+    return re.sub(r"(?ms)^\s*\x60{3}.*?^\s*\x60{3}\s*$", " ", content)
 
 
 def _has_positive_action_before(line: str, target_start: int) -> bool:
