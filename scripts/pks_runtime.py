@@ -99,7 +99,7 @@ def _entry_error(product_root: Path, tool: RuntimeTool) -> str | None:
     root = Path(product_root).resolve()
     scripts_root = root / "scripts"
     if _is_reparse_point(scripts_root):
-        return "产品 scripts 目录是 Symbolic Link / Junction / Reparse Point，已阻断"
+        return "产品 scripts 目录是符号链接 / Junction / Reparse Point，已阻断"
     if not scripts_root.is_dir():
         return "产品 scripts 目录不存在或不是目录"
 
@@ -121,7 +121,7 @@ def _entry_error(product_root: Path, tool: RuntimeTool) -> str | None:
 
     candidate = root.joinpath(*rel.parts)
     if _is_reparse_point(candidate):
-        return "注册脚本是 Symbolic Link / Junction / Reparse Point，已阻断"
+        return "注册脚本是符号链接 / Junction / Reparse Point，已阻断"
     if not candidate.is_file():
         return "注册脚本不存在或不是普通文件"
     try:
