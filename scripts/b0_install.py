@@ -104,7 +104,7 @@ def check_entry(workspace: Path, entry_name: str) -> tuple[str, str | None]:
     project-pks/AGENTS.md 路径）才算已接入；普通提及、注释和代码示例不算。
     """
     entry_path = workspace / entry_name
-    if entry_path.exists():
+    if entry_path.is_symlink() or entry_path.exists():
         if entry_path.is_symlink() or not entry_path.is_file():
             return (
                 "exists_suggestion",
