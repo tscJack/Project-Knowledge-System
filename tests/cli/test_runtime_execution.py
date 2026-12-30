@@ -39,8 +39,11 @@ class RuntimeRegistryTests(unittest.TestCase):
 
         core_rules = (PRODUCT_ROOT / "core/agent-system/CORE-RULES.md").read_text(encoding="utf-8")
         task_routing = (PRODUCT_ROOT / "core/retrieval/TASK-ROUTING.md").read_text(encoding="utf-8")
+        self.assertIn("runtime run <Tool ID>", core_rules)
         for tool_id in ("route", "bug", "feature", "knowledge", "check"):
-            self.assertIn(f"runtime run {tool_id}", core_rules + task_routing)
+            self.assertIn(f"`{tool_id}`", core_rules)
+        self.assertIn("runtime run route", task_routing)
+        self.assertIn("runtime run bug", task_routing)
         self.assertIn("runtime bind", core_rules)
         self.assertIn("不得", core_rules)
 
