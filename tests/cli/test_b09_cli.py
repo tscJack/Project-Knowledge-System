@@ -406,6 +406,33 @@ class TestWizard(B09TestBase):
         plan, entry = pks.build_init_plan(args, interactive=False)
         return plan, entry, prompts, args
 
+    def test_wizard_back_from_repository_step_edits_project_and_restarts_repository_input(self):
+        answers = iter([
+            "", "1", "1", "", "",  # 项目名称、远端、Monorepo、Workspace、Instance
+            "https://git.example.com/org/old-mono.git", ":back",  # 在分支提示中返回
+            "new-project", "", "2", "", "",  # 修改名称、保留远端、改为前后端分离、保留路径
+            "https://git.example.com/org/backend.git", "",
+            "https://git.example.com/org/frontend.git", "",
+            "", "",  # 附加仓库结束、Project ID 自动
+        ])
+        prompts = []
+
+        def fake_input(prompt):
+            prompts.append(prompt)
+            return next(answers)
+
+        args = self._args()
+        with mock.patch.object(pks, "init_cwd", return_value=self.tmp):
+            with mock.patch("builtins.input", side_effect=fake_input):
+                pks.wizard_collect(args, prompt_source_mode=True)
+        plan, _entry = pks.build_init_plan(args, interactive=False)
+
+        self.assertEqual(plan.project_name, "new-project")
+        self.assertEqual(args.remote_topology, "split")
+        self.assertEqual([repo.id for repo in plan.repositories], ["backend", "frontend"])
+        self.assertNotIn("app", [repo.id for repo in plan.repositories])
+        self.assertTrue(any(":back" in prompt for prompt in prompts))
+
     def test_wizard_full_flow_backend_frontend(self):
         # B09 增量：向导顺序改为 项目名称 → Workspace → 仓库地址/分支 → 附加仓库 → ID
         answers = iter([

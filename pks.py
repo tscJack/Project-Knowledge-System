@@ -2273,11 +2273,21 @@ def prepare_resume_plan(args, interactive: bool) -> tuple[InitPlan, dict, str]:
     return plan, state, entry
 
 
+class WizardBackToProject(Exception):
+    """交互向导在仓库配置阶段请求返回项目配置。"""
+
+
+_WIZARD_NAVIGATION_STEP = 0
+
+
 def ask_input(prompt: str) -> str:
     try:
-        return input(prompt)
+        value = input(prompt)
     except EOFError:
         raise SystemExitWithCode(EXIT_USAGE, "[取消] 无法读取输入（非交互环境）。")
+    if _WIZARD_NAVIGATION_STEP == 2 and value.strip().lower() == ":back":
+        raise WizardBackToProject()
+    return value
 
 
 # ---------------------------------------------------------------- 输入收集与 InitPlan 构建
@@ -2594,6 +2604,159 @@ def collect_remote_repository_inputs(
             args.repo_branch.append(f"{rid}={branch}")
 
 
+def edit_project_settings_before_repository_step(
+    args, *, prompt_source_mode: bool
+) -> None:
+    """从仓库配置返回项目配置；回车保留当前值，所有路径重新执行安全校验。"""
+    out("")
+    out(ui.section("返回项目配置", stream=sys.stdout))
+    out("回车保留当前值；修改代码来源或仓库结构后，下一步需要重新录入仓库。")
+
+    current_name = str(getattr(args, "project_name", None) or "")
+    name_label = current_name or "自动生成"
+    raw = ask_input(f"项目名称 [回车保持：{name_label}]：").strip()
+    if raw:
+        args.project_name = raw
+
+    was_local_mode = bool(getattr(args, "local_mode", False))
+    if prompt_source_mode:
+        current_source = "已有本地仓库" if was_local_mode else "远端仓库"
+        choice = ask_input(
+            f"代码来源 [回车保持：{current_source} / 1=远端仓库 / 2=已有本地仓库]："
+        ).strip()
+        while choice and choice not in ("1", "2"):
+            _status("warning", "代码来源选项无效", "请输入 1、2 或回车保持当前选择。")
+            choice = ask_input(
+                f"代码来源 [回车保持：{current_source} / 1=远端仓库 / 2=已有本地仓库]："
+            ).strip()
+        if choice:
+            args.local_mode = choice == "2"
+
+    topology = getattr(args, "remote_topology", None)
+    if not args.local_mode:
+        topology_labels = {
+            "monorepo": "单仓库 / Monorepo",
+            "split": "前后端分离",
+            "custom": "自定义多仓库",
+        }
+        if was_local_mode or topology not in topology_labels:
+            args.remote_topology = ask_remote_repository_topology()
+        else:
+            current_topology = topology_labels[topology]
+            choice = ask_input(
+                f"仓库结构 [回车保持：{current_topology} / "
+                "1=单仓库 / 2=前后端分离 / 3=自定义多仓库]："
+            ).strip()
+            choices = {"1": "monorepo", "2": "split", "3": "custom"}
+            while choice and choice not in choices:
+                _status("warning", "仓库结构选项无效", "请输入 1、2、3 或回车保持当前选择。")
+                choice = ask_input(
+                    f"仓库结构 [回车保持：{current_topology} / "
+                    "1=单仓库 / 2=前后端分离 / 3=自定义多仓库]："
+                ).strip()
+            if choice:
+                args.remote_topology = choices[choice]
+    else:
+        args.remote_topology = None
+
+    old_workspace = Path(args.workspace).expanduser().resolve()
+    old_workspace_was_default = bool(getattr(args, "_workspace_was_default", False))
+    raw = ask_input(f"Workspace 路径 [回车保持：{old_workspace}]：").strip()
+    workspace = (
+        Path(os.path.expandvars(raw)).expanduser().absolute()
+        if raw else old_workspace
+    )
+    while True:
+        errors = workspace_quick_check(
+            workspace,
+            require_parent=bool(args.local_mode),
+            allow_existing_contents=bool(args.local_mode),
+        )
+        if not errors:
+            break
+        _status("warning", "Workspace 路径不可用")
+        for error in errors:
+            out(f"  {error}")
+        raw = ask_input(
+            "请输入其他 Workspace 路径 [回车恢复原路径；输入 :cancel 取消初始化]："
+        ).strip()
+        if raw.lower() in (":cancel", "cancel", "取消"):
+            raise SystemExitWithCode(EXIT_USAGE, "[取消] 用户取消初始化。")
+        workspace = (
+            Path(os.path.expandvars(raw)).expanduser().absolute()
+            if raw else old_workspace
+        )
+    args.workspace = str(workspace)
+    args._workspace_was_default = (
+        old_workspace_was_default if same_path(workspace, old_workspace) else False
+    )
+
+    old_instance = Path(args.instance_path).expanduser().resolve()
+    instance_was_default = same_path(old_instance, old_workspace / INSTANCE_NAME)
+    workspace_changed = not same_path(workspace, old_workspace)
+    suggested_instance = (
+        workspace / INSTANCE_NAME
+        if workspace_changed and instance_was_default else old_instance
+    )
+    raw = ask_input(
+        f"PKS Instance 路径 [回车使用建议值：{suggested_instance}]："
+    ).strip()
+    instance = (
+        interactive_instance_path(raw, workspace, local_mode=bool(args.local_mode))
+        if raw else suggested_instance
+    )
+    while True:
+        errors = instance_quick_check(workspace, instance)
+        if not errors:
+            break
+        _status("warning", "PKS Instance 路径不可用")
+        for error in errors:
+            out(f"  {error}")
+        raw = ask_input(
+            "请输入其他 PKS Instance 路径 [输入 :cancel 取消初始化]："
+        ).strip()
+        if raw.lower() in (":cancel", "cancel", "取消"):
+            raise SystemExitWithCode(EXIT_USAGE, "[取消] 用户取消初始化。")
+        if not raw:
+            raise SystemExitWithCode(
+                EXIT_USAGE,
+                "[取消] PKS Instance 路径仍不可用；请重新运行 init 并选择有效路径。",
+            )
+        instance = interactive_instance_path(
+            raw, workspace, local_mode=bool(args.local_mode)
+        )
+    args.instance_path = str(instance)
+
+    current_project_id = str(getattr(args, "project_id", None) or "")
+    if current_project_id:
+        while True:
+            raw = ask_input(
+                f"Project ID [回车保持：{current_project_id}]："
+            ).strip()
+            if not raw:
+                break
+            if REPO_ID_RE.fullmatch(raw):
+                args.project_id = raw
+                break
+            _status(
+                "warning",
+                f"Project ID 不符合命名规则：{raw}",
+                "只能使用小写字母、数字和连字符，例如 my-project。",
+            )
+
+
+def reset_wizard_repository_inputs(args) -> None:
+    """返回项目配置后清空旧仓库输入，防止与新来源/结构混合。"""
+    for name in (
+        "backend", "frontend", "app",
+        "backend_branch", "frontend_branch", "app_branch",
+    ):
+        setattr(args, name, None)
+    args.repo = []
+    args.repo_branch = []
+    args.local_repo = []
+
+
 def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
     """交互向导：就地填充 args 的项目名称 / 路径 / 仓库 / 分支 / Project ID 字段。
 
@@ -2703,119 +2866,140 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
         chosen_inst = Path(os.path.expandvars(inst_raw)).expanduser().absolute()
     args.instance_path = str(chosen_inst)
 
-    # 4) 按已选来源收集仓库：本地路径 / 远端 Git URL，互斥。
-    _step(2)
-    _section("代码仓库配置")
-    if args.local_mode:
-        collect_local_repository_specs_interactive(args)
-    else:
-        args.repo_branch = list(getattr(args, "repo_branch", None) or [])
-        topology = getattr(args, "remote_topology", None)
-        if topology == "monorepo":
-            out("[单仓库 / Monorepo]")
-            out("一个仓库包含完整项目代码，例如前后端位于同一仓库。")
-            args.app = ask_required_remote_url("单仓库 / Monorepo", "app", args)
-            args.app_branch = ask_branch(
-                "代码分支 [回车使用远端默认分支]：", rid="app"
-            )
-        elif topology == "split":
-            out("[前后端分离]")
-            out("需要分别提供 Backend 和 Frontend 两个 Git 仓库。")
-            args.backend = ask_required_remote_url("Backend", "backend", args)
-            args.backend_branch = ask_branch(
-                "Backend 代码分支 [回车使用远端默认分支]：", rid="backend"
-            )
-            args.frontend = ask_required_remote_url("Frontend", "frontend", args)
-            args.frontend_branch = ask_branch(
-                "Frontend 代码分支 [回车使用远端默认分支]：", rid="frontend"
-            )
-        elif topology == "custom":
-            collect_remote_repository_inputs(
-                args,
-                title="自定义多仓库",
-                description=(
-                    "按需录入一个或多个仓库；格式：<仓库ID>=<Git地址>。"
-                    "例如 backend=https://git.example.com/org/api.git。"
-                ),
-                prompt="请输入仓库 [回车结束]：",
-                require_at_least_one=True,
-            )
+    global _WIZARD_NAVIGATION_STEP
+    while True:
+        _WIZARD_NAVIGATION_STEP = 2
+        try:
+            out("如需修改前面的项目配置，可在本步骤任意输入提示中输入 :back 返回项目配置。")
+        # 4) 按已选来源收集仓库：本地路径 / 远端 Git URL，互斥。
+        _step(2)
+        _section("代码仓库配置")
+        if args.local_mode:
+            collect_local_repository_specs_interactive(args)
         else:
-            # 已通过命令行提供部分 URL，或兼容未经过新结构选择器的内部调用。
-            out("可以分别配置后端和前端仓库；两者都不配置时，需要提供一个完整的项目仓库。")
-            if not args.backend:
-                out("[后端仓库]")
-                out(ui.field_block("Git 地址", "后端仓库地址（HTTPS / SSH / 内网 HTTP）。",
-                                   stream=sys.stdout))
-                args.backend = ask_url(
-                    "请输入 Git 地址 [回车跳过]：",
-                    repo_id="backend",
-                    args=args,
-                )
-                if args.backend:
-                    args.backend_branch = ask_branch(
-                        "代码分支 [回车使用远端默认分支]：", rid="backend"
-                    )
-                out("")
-            if not args.frontend:
-                out("[前端仓库]")
-                out(ui.field_block("Git 地址", "前端仓库地址（HTTPS / SSH / 内网 HTTP）。",
-                                   stream=sys.stdout))
-                args.frontend = ask_url(
-                    "请输入 Git 地址 [回车跳过]：",
-                    repo_id="frontend",
-                    args=args,
-                )
-                if args.frontend:
-                    args.frontend_branch = ask_branch(
-                        "代码分支 [回车使用远端默认分支]：", rid="frontend"
-                    )
-                out("")
-            if not (args.backend or args.frontend or args.app):
+            args.repo_branch = list(getattr(args, "repo_branch", None) or [])
+            topology = getattr(args, "remote_topology", None)
+            if topology == "monorepo":
                 out("[单仓库 / Monorepo]")
-                out(ui.field_block(
-                    "Git 地址", "前后端均为空时必填。",
-                    required=True, stream=sys.stdout
-                ))
-                args.app = ask_required_remote_url(
-                    "单仓库 / Monorepo", "app", args
-                )
+                out("一个仓库包含完整项目代码，例如前后端位于同一仓库。")
+                args.app = ask_required_remote_url("单仓库 / Monorepo", "app", args)
                 args.app_branch = ask_branch(
                     "代码分支 [回车使用远端默认分支]：", rid="app"
                 )
-                out("")
-
-        if topology != "custom":
-            collect_remote_repository_inputs(
-                args,
-                title="附加仓库",
-                description=(
-                    "可选。格式：<仓库ID>=<Git地址>，"
-                    "例如 docs=https://git.example.com/org/docs.git；可输入多个。"
-                ),
-                prompt="请输入附加仓库 [回车结束]：",
-            )
-
-    # 项目标识（Project ID）：默认推导依赖仓库名，故保留在仓库配置之后询问；
-    # 仅优化中文标题与说明，不改变输入顺序与生成逻辑。
-    if getattr(args, "project_id", None) and not REPO_ID_RE.fullmatch(str(args.project_id)):
-        _status("warning", f"Project ID 不符合命名规则：{args.project_id}",
-                "只能使用小写字母、数字和连字符；请输入合法值或留空自动生成。")
-        args.project_id = None
-    if not getattr(args, "project_id", None):
-        out("")
-        out(ui.field_block("项目标识", "用于唯一识别当前项目；留空时由 PKS 自动生成。",
-                           auto="技术字段名：Project ID。", stream=sys.stdout))
-        while True:
-            id_raw = ask_input("请输入项目标识 [回车自动生成]：").strip()
-            if not id_raw:
+            elif topology == "split":
+                out("[前后端分离]")
+                out("需要分别提供 Backend 和 Frontend 两个 Git 仓库。")
+                args.backend = ask_required_remote_url("Backend", "backend", args)
+                args.backend_branch = ask_branch(
+                    "Backend 代码分支 [回车使用远端默认分支]：", rid="backend"
+                )
+                args.frontend = ask_required_remote_url("Frontend", "frontend", args)
+                args.frontend_branch = ask_branch(
+                    "Frontend 代码分支 [回车使用远端默认分支]：", rid="frontend"
+                )
+            elif topology == "custom":
+                collect_remote_repository_inputs(
+                    args,
+                    title="自定义多仓库",
+                    description=(
+                        "按需录入一个或多个仓库；格式：<仓库ID>=<Git地址>。"
+                        "例如 backend=https://git.example.com/org/api.git。"
+                    ),
+                    prompt="请输入仓库 [回车结束]：",
+                    require_at_least_one=True,
+                )
+            else:
+                # 已通过命令行提供部分 URL，或兼容未经过新结构选择器的内部调用。
+                out("可以分别配置后端和前端仓库；两者都不配置时，需要提供一个完整的项目仓库。")
+                if not args.backend:
+                    out("[后端仓库]")
+                    out(ui.field_block("Git 地址", "后端仓库地址（HTTPS / SSH / 内网 HTTP）。",
+                                       stream=sys.stdout))
+                    args.backend = ask_url(
+                        "请输入 Git 地址 [回车跳过]：",
+                        repo_id="backend",
+                        args=args,
+                    )
+                    if args.backend:
+                        args.backend_branch = ask_branch(
+                            "代码分支 [回车使用远端默认分支]：", rid="backend"
+                        )
+                    out("")
+                if not args.frontend:
+                    out("[前端仓库]")
+                    out(ui.field_block("Git 地址", "前端仓库地址（HTTPS / SSH / 内网 HTTP）。",
+                                       stream=sys.stdout))
+                    args.frontend = ask_url(
+                        "请输入 Git 地址 [回车跳过]：",
+                        repo_id="frontend",
+                        args=args,
+                    )
+                    if args.frontend:
+                        args.frontend_branch = ask_branch(
+                            "代码分支 [回车使用远端默认分支]：", rid="frontend"
+                        )
+                    out("")
+                if not (args.backend or args.frontend or args.app):
+                    out("[单仓库 / Monorepo]")
+                    out(ui.field_block(
+                        "Git 地址", "前后端均为空时必填。",
+                        required=True, stream=sys.stdout
+                    ))
+                    args.app = ask_required_remote_url(
+                        "单仓库 / Monorepo", "app", args
+                    )
+                    args.app_branch = ask_branch(
+                        "代码分支 [回车使用远端默认分支]：", rid="app"
+                    )
+                    out("")
+    
+            if topology != "custom":
+                collect_remote_repository_inputs(
+                    args,
+                    title="附加仓库",
+                    description=(
+                        "可选。格式：<仓库ID>=<Git地址>，"
+                        "例如 docs=https://git.example.com/org/docs.git；可输入多个。"
+                    ),
+                    prompt="请输入附加仓库 [回车结束]：",
+                )
+    
+        # 项目标识（Project ID）：默认推导依赖仓库名，故保留在仓库配置之后询问；
+        # 仅优化中文标题与说明，不改变输入顺序与生成逻辑。
+        if getattr(args, "project_id", None) and not REPO_ID_RE.fullmatch(str(args.project_id)):
+            _status("warning", f"Project ID 不符合命名规则：{args.project_id}",
+                    "只能使用小写字母、数字和连字符；请输入合法值或留空自动生成。")
+            args.project_id = None
+        if not getattr(args, "project_id", None):
+            out("")
+            out(ui.field_block("项目标识", "用于唯一识别当前项目；留空时由 PKS 自动生成。",
+                               auto="技术字段名：Project ID。", stream=sys.stdout))
+            while True:
+                id_raw = ask_input("请输入项目标识 [回车自动生成]：").strip()
+                if not id_raw:
+                    break
+                if not REPO_ID_RE.fullmatch(id_raw):
+                    _status("warning", f"Project ID 不符合命名规则：{id_raw}",
+                            "只能使用小写字母、数字和连字符，例如 my-project。")
+                    continue
+                args.project_id = id_raw
                 break
-            if not REPO_ID_RE.fullmatch(id_raw):
-                _status("warning", f"Project ID 不符合命名规则：{id_raw}",
-                        "只能使用小写字母、数字和连字符，例如 my-project。")
-                continue
-            args.project_id = id_raw
+        except WizardBackToProject:
+            _WIZARD_NAVIGATION_STEP = 1
+            _status(
+                "info",
+                "返回项目配置",
+                "此前本轮仓库录入将清空，修改完成后请重新录入，避免新旧配置混合。",
+            )
+            edit_project_settings_before_repository_step(
+                args, prompt_source_mode=prompt_source_mode
+            )
+            reset_wizard_repository_inputs(args)
+            continue
+        else:
             break
+        finally:
+            _WIZARD_NAVIGATION_STEP = 0
 
 
 def remote_repository_conflict(rid: str, clean_url: str, args) -> str:
