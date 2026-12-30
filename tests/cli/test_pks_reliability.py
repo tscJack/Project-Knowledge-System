@@ -118,6 +118,230 @@ class TestExceptionHandling(unittest.TestCase):
         self.assertIn("Traceback", err_buf.getvalue())
 
 
+
+class TestAgentEntryReliability(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="pks-agent-entry-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def _make_workspace_fixture(self, linked=True):
+        import yaml
+        workspace = self.tmp / ("workspace-linked" if linked else "workspace-unlinked")
+        instance = self.tmp / ("instance-linked" if linked else "instance-unlinked")
+        workspace.mkdir()
+        instance.mkdir()
+        if linked:
+            agent_text = (PRODUCT_ROOT / "adapters" / "AGENTS.md").read_text(encoding="utf-8")
+        else:
+            agent_text = (
+                "# Existing instructions\n"
+                "The project-pks directory is data only.\n"
+                "The .pks-workspace.yaml file may be used by a separate tool.\n"
+            )
+        (workspace / "AGENTS.md").write_text(agent_text, encoding="utf-8")
+        (workspace / ".pks-workspace.yaml").write_text(
+            yaml.safe_dump({
+                "schema_version": 1,
+                "workspace_root": ".",
+                "pks_instance_path": str(instance.resolve()),
+                "agent_entry_status": "created",
+                "created_at": "2026-12-30",
+            }, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        (instance / ".pks").mkdir()
+        config = {
+            "schema_version": 1,
+            "pks": {
+                "product_version": "0.1.0",
+                "instance_name": "project-pks",
+                "instance_root": ".",
+            },
+            "workspace": {
+                "root": "..",
+                "agent_entry_mode": "workspace-root",
+            },
+            "repositories": {},
+            "privacy": {
+                "never_store_secrets": True,
+                "never_store_personal_data": True,
+                "inspect_secret_file_contents": False,
+            },
+        }
+        (instance / ".pks" / "config.yaml").write_text(
+            yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        (instance / "AGENTS.md").write_text(
+            "- agent-system/CORE-RULES.md\n"
+            "- agent-system/CONTEXT-POLICY.md\n"
+            "- retrieval/TASK-ROUTING.md\n",
+            encoding="utf-8",
+        )
+        for relative in (
+            "agent-system/CORE-RULES.md",
+            "agent-system/CONTEXT-POLICY.md",
+            "retrieval/TASK-ROUTING.md",
+        ):
+            target = instance / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("# fixture\n", encoding="utf-8")
+        return workspace, instance
+
+    def test_classifier_requires_explicit_active_locator_chain(self):
+        adapter = (PRODUCT_ROOT / "adapters" / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertTrue(pks.agent_entry_is_linked(adapter))
+        self.assertTrue(pks.claude_entry_delegates_to_agents("@AGENTS.md\n"))
+        fence = chr(96) * 3
+        self.assertFalse(pks.claude_entry_delegates_to_agents(fence + "md\n@AGENTS.md\n" + fence + "\n"))
+
+        false_positives = (
+            "The project-pks directory stores PKS data.\n",
+            "The .pks-workspace.yaml file may exist here.\n",
+            "<!-- 读取 .pks-workspace.yaml 并解析 pks_instance_path -->\n",
+            fence + "md\n"
+            "- 读取 .pks-workspace.yaml 并解析 pks_instance_path；\n"
+            "- 进入实例根后读取实例 AGENTS.md；\n"
+            + fence + "\n",
+            "不要读取 .pks-workspace.yaml，也不要进入 project-pks/AGENTS.md。\n",
+        )
+        for text in false_positives:
+            with self.subTest(text=text):
+                self.assertFalse(pks.agent_entry_is_linked(text))
+
+        self.assertTrue(pks.agent_entry_is_linked(
+            "启动时读取 project-pks/AGENTS.md 作为项目入口。\n"
+        ))
+
+    def test_init_decision_does_not_accept_plain_directory_mention(self):
+        workspace = self.tmp / "decision-workspace"
+        workspace.mkdir()
+        entry = workspace / "AGENTS.md"
+        entry.write_text(
+            "# User rules\nThe project-pks directory stores PKS metadata.\n",
+            encoding="utf-8",
+        )
+        before = entry.read_bytes()
+        self.assertEqual(pks.decide_agent_entry(workspace), ("none", "needs_manual_merge"))
+        self.assertEqual(entry.read_bytes(), before)
+
+        entry.write_text(
+            (PRODUCT_ROOT / "adapters" / "AGENTS.md").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        self.assertEqual(pks.decide_agent_entry(workspace), ("AGENTS.md", "already_linked"))
+
+    def test_b0_preserves_existing_unlinked_agent_file(self):
+        import b0_install
+        workspace = self.tmp / "b0-workspace"
+        workspace.mkdir()
+        entry = workspace / "AGENTS.md"
+        content = "# Existing rules\nThe project-pks folder stores metadata only.\n"
+        entry.write_text(content, encoding="utf-8")
+        before = entry.read_bytes()
+
+        status, note = b0_install.check_entry(workspace, "AGENTS.md")
+
+        self.assertEqual(status, "exists_suggestion")
+        self.assertIn("未做任何修改", note)
+        self.assertEqual(entry.read_bytes(), before)
+
+    def test_b0_accepts_claude_delegate_only_when_agents_target_is_linked(self):
+        import b0_install
+        workspace = self.tmp / "claude-workspace"
+        workspace.mkdir()
+        (workspace / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+        agents = workspace / "AGENTS.md"
+        agents.write_text(
+            (PRODUCT_ROOT / "adapters" / "AGENTS.md").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        status, note = b0_install.check_entry(workspace, "CLAUDE.md")
+        self.assertEqual(status, "exists_ok", note)
+
+        agents.write_text(
+            "# Existing rules\nThe project-pks folder is only a data directory.\n",
+            encoding="utf-8",
+        )
+        before = (workspace / "CLAUDE.md").read_bytes()
+        status, note = b0_install.check_entry(workspace, "CLAUDE.md")
+        self.assertEqual(status, "exists_suggestion")
+        self.assertIn("未做任何修改", note)
+        self.assertEqual((workspace / "CLAUDE.md").read_bytes(), before)
+
+    def test_agent_check_accepts_real_locator_chain(self):
+        import json
+        workspace, _instance = self._make_workspace_fixture(linked=True)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            rc = pks.main(["agent", "check", "--workspace", str(workspace), "--json"])
+        self.assertEqual(rc, pks.EXIT_OK, output.getvalue())
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["status"], "passed")
+        self.assertEqual(report["harness_runtime_status"], "not_verifiable")
+        entry_check = next(
+            item for item in report["checks"]
+            if item["name"] == "Workspace AGENTS.md → Instance 定位"
+        )
+        self.assertEqual(entry_check["status"], "passed")
+
+    def test_agent_check_blocks_plain_mentions_even_when_pointer_claims_created(self):
+        import json
+        workspace, _instance = self._make_workspace_fixture(linked=False)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            rc = pks.main(["agent", "check", "--workspace", str(workspace), "--json"])
+        self.assertEqual(rc, pks.EXIT_BLOCKED, output.getvalue())
+        report = json.loads(output.getvalue())
+        entry_check = next(
+            item for item in report["checks"]
+            if item["name"] == "Workspace AGENTS.md → Instance 定位"
+        )
+        self.assertEqual(entry_check["status"], "blocked")
+        self.assertTrue(any(
+            item["status"] == "blocked"
+            and item["name"] == "指针记录的入口状态"
+            for item in report["checks"]
+        ))
+
+    def test_agent_check_validates_claude_delegate_through_agents_target(self):
+        import json
+        workspace, _instance = self._make_workspace_fixture(linked=True)
+        (workspace / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            rc = pks.main(["agent", "check", "--workspace", str(workspace), "--json"])
+        self.assertEqual(rc, pks.EXIT_OK, output.getvalue())
+        report = json.loads(output.getvalue())
+        claude_check = next(
+            item for item in report["checks"]
+            if item["name"] == "Workspace CLAUDE.md"
+        )
+        self.assertEqual(claude_check["status"], "passed")
+
+    def test_finalize_does_not_promote_false_positive_to_linked(self):
+        workspace = self.tmp / "finalize-workspace"
+        workspace.mkdir()
+        (workspace / "AGENTS.md").write_text(
+            "The project-pks directory stores data only.\n",
+            encoding="utf-8",
+        )
+        plan = pks.InitPlan(
+            project_name="entry-test",
+            project_id="entry-test",
+            workspace=str(workspace),
+            instance_name=pks.INSTANCE_NAME,
+            repositories=[],
+        )
+        state = {"agent_entry_status": "already_linked", "pending_items": []}
+        with mock.patch.object(pks, "update_workspace_pointer"), mock.patch.object(pks, "save_state"):
+            _value, rendered = capture(
+                lambda: pks.finalize_agent_entry(plan, state, verbose=False)
+            )
+        self.assertEqual(state["agent_entry_status"], "needs_manual_merge")
+        self.assertIn("[警告] Agent 入口待人工合并", rendered)
+
+
 class TestProjectIdAndPrompts(unittest.TestCase):
     def test_chinese_name_hash_fallback(self):
         pid, used_hash = pks.make_project_id("测试项目")
