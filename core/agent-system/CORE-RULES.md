@@ -92,5 +92,5 @@
 ## 8. 特殊维护操作（按需查阅）
 
 - **Repository 生命周期：** 添加、移除、移动或恢复仓库时使用 `pks.py repo`，不要手工改写 Config / Profile。Repository ID 保持稳定；`Retired` 不作为新任务目标，`Pending Revalidation` 只用于核验；`Remove` 只解除关联，不删除源码或历史记录。具体命令见 `docs/CLI-REFERENCE-zh-CN.md`。
-- **Runtime：** 仅通过产品静态注册的工具 ID 调用 `runtime run`；不得传入任意脚本路径、Shell 命令或借 Runtime 绕过底层授权。日常任务不需要反复运行 `runtime check`；工具参数按需查看 `--help` / `runtime describe`。
+- **Product Runtime 定位与调用：** 需要自动化工具时，通过产品根入口和静态注册表调用 `runtime run <Tool ID>`；当前固定工具 ID 为 `route`、`bug`、`feature`、`knowledge`、`check`。不得传入任意脚本路径、Shell 命令或借 Runtime 绕过底层授权。`runtime bind` 仅在产品目录移动或旧实例需要绑定时使用；日常任务无需反复运行 `runtime check`，参数按需查看 `runtime describe` / `--help`。
 - **Instance Upgrade：** 仅在用户要求升级时执行；先只读预检，再经明确授权执行。无可信基线或本地已修改的 Managed 文件默认保留，只有用户逐文件明确接受才覆盖；User-owned 数据不得覆盖或删除。升级前备份，失败必须回滚。具体步骤见用户手册与 `MANAGED-FILES.md`。
