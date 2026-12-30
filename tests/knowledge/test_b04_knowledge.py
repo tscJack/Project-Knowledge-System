@@ -735,18 +735,20 @@ class TestActivationRules(unittest.TestCase):
                                 f"{base}: d 规则应使用与 a/b/c 一致的 3 空格缩进")
 
     def test_index_positioning_consistent(self):
-        """INDEX.md 定位统一为 User-owned 手工导航；程序化发现以 search 为准。"""
+        """INDEX.md 是可选导航；程序化发现以 search 为准，不要求人工持续维护。"""
         guide = (PRODUCT_ROOT / "docs" / "USER-GUIDE-zh-CN.md").read_text(encoding="utf-8")
         m = re.search(r"^\| `knowledge/INDEX\.md` \|(.*)$", guide, re.M)
         self.assertIsNotNone(m, "USER-GUIDE 缺少 INDEX.md 所有权行")
-        self.assertIn("User-owned", m.group(1))
+        self.assertIn("可选", m.group(1))
+        self.assertIn("不要求创建或同步维护", m.group(1))
         self.assertNotIn("Generated", m.group(1))
         r = (PRODUCT_ROOT / "core" / "retrieval" / "RETRIEVAL-POLICY.md").read_text(encoding="utf-8")
         self.assertIn("knowledge_check.py search", r)
         self.assertIn("补充导航", r)
         self.assertIn("不是唯一检索入口", r)
         k = (PRODUCT_ROOT / "core" / "agent-system" / "KNOWLEDGE-LIFECYCLE.md").read_text(encoding="utf-8")
-        self.assertIn("User-owned 人工导航文件", k)
+        self.assertIn("可选的人工导航", k)
+        self.assertIn("不要求创建或持续维护", k)
 
     def test_search_zero_hit_exit_zero(self):
         """知识域无命中时 search 正常退出（退出码 0），支持'无命中即停止'规则。"""
