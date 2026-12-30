@@ -327,7 +327,7 @@ class RuntimeCliTests(unittest.TestCase):
 
     def test_runtime_describe_rejects_subcommand_for_simple_tool(self):
         args = pks.build_parser().parse_args(["runtime", "describe", "route", "create"])
-        with self.assertRaises(SystemExitWithCode):
+        with self.assertRaises(pks.SystemExitWithCode):
             pks.cmd_runtime_describe(args)
 
     def test_runtime_run_parser_forwards_bottom_layer_arguments(self):
