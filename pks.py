@@ -1459,7 +1459,7 @@ def _print_b1_compact_summary(output_text: str) -> None:
         pending.append("项目用途")
     if frameworks == "尚未识别":
         pending.append("主要框架")
-    unknown_match = re.search(r"(d+)s*项", values.get("未知信息", ""))
+    unknown_match = re.search(r"([0-9]+)[ ]*项", values.get("未知信息", ""))
     unknown_count = int(unknown_match.group(1)) if unknown_match else 0
     if pending or unknown_count:
         detail = "、".join(pending) if pending else "其他信息"
