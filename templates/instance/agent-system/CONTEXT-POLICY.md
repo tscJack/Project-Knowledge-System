@@ -17,7 +17,7 @@
 3. `agent-system/CONTEXT-POLICY.md`（本文件）；
 4. `retrieval/TASK-ROUTING.md`。
 
-固定规则上下文不包含下方入口定位文件，也不包含三份 Role Profile 全文、`project/PROFILE.yaml` 全文、`knowledge/` 内容、`work/` 历史记录、`.pks/bootstrap-state.yaml`、`state/` 投影和任何业务文档。
+可选的 `CORE-RULES.local.md` 仅在存在时额外读取，不计入默认四文件固定规则集。固定规则上下文不包含下方入口定位文件，也不包含三份 Role Profile 全文、`project/PROFILE.yaml` 全文、`knowledge/` 内容、`work/` 历史记录、`.pks/bootstrap-state.yaml`、`state/` 投影和任何业务文档。
 
 ### 1.2 入口定位开销（Bootstrap / Locator Overhead）
 
