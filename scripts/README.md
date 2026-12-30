@@ -77,7 +77,7 @@ python -m pip install PyYAML jsonschema
 
 普通日常使用优先从产品根目录统一入口调用，避免记忆底层脚本文件名：
 
-\`\`\`bash
+```bash
 # Runtime 工具发现与检查
 python pks.py runtime list
 python pks.py runtime check
@@ -91,9 +91,9 @@ python pks.py runtime run check all --instance /path/to/project-pks
 
 # 兼容入口
 python pks.py workflow route --instance /path/to/project-pks --request "任务描述"
-\`\`\`
+```
 
-Runtime 第一版只公开五个静态注册工具（route / bug / feature / knowledge / check）；不扫描开放任意脚本，不接受用户提供脚本路径。旧 \`workflow\` 命令与 \`runtime run\` 共用注册表和执行器。底层参数、业务门禁和退出码保持不变；维护者仍可直接运行 \`python scripts/<script>.py ...\`。
+Runtime 第一版只公开五个静态注册工具（route / bug / feature / knowledge / check）；不扫描开放任意脚本，不接受用户提供脚本路径。旧 `workflow` 命令与 `runtime run` 共用注册表和执行器。底层参数、业务门禁和退出码保持不变；维护者仍可直接运行 `python scripts/<script>.py ...`。
 
 
 
