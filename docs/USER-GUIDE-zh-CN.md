@@ -725,7 +725,7 @@ flowchart TD
         L --> M["开发者描述当前任务"]
         M --> N{"是否需要任务路由？"}
         N -->|"否：纯咨询或纯阅读"| O["直接回答"]
-        N -->|"是"| P["route_task.py 识别 Task Type、Role 与 Primary Workflow"]
+        N -->|"是"| P["Runtime run route（调用 route_task.py）识别 Task Type、Role 与 Primary Workflow"]
         P --> Q["生成临时 Route Result（默认不持久化）"]
         Q --> R["按需检索：请求信息、工作记录、Canonical Knowledge、Profile、源码"]
         R --> S{"Primary Workflow"}
