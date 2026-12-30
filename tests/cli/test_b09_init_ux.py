@@ -474,7 +474,8 @@ class TestBranchExecution(BranchExecutionBase):
                          .read_text(encoding="utf-8").strip(), "feature/login")
         repos = self.profile(ws)["topology"]["repositories"]
         self.assertEqual(repos[0]["branch"], "feature/login")
-        self.assertIn("backend → feature/login", out)
+        self.assertIn("backend · feature/login", out)
+        self.assertIn(str((ws / "backend").resolve()), out)
         self.assertIn("代码分支    ：feature/login", pks.render_plan(
             plan, entry, "will_create", [], resume=False))
 
@@ -493,8 +494,10 @@ class TestBranchExecution(BranchExecutionBase):
         repos = {r["id"]: r for r in self.profile(ws)["topology"]["repositories"]}
         self.assertEqual(repos["backend"]["branch"], "develop")
         self.assertEqual(repos["frontend"]["branch"], "feature/ui")
-        self.assertIn("backend → develop", out)
-        self.assertIn("frontend → feature/ui", out)
+        self.assertIn("backend · develop", out)
+        self.assertIn(str((ws / "backend").resolve()), out)
+        self.assertIn("frontend · feature/ui", out)
+        self.assertIn(str((ws / "frontend").resolve()), out)
 
     def test_additional_repo_own_branch(self):
         ws = self.tmp / "ws-extra"
@@ -511,6 +514,10 @@ class TestBranchExecution(BranchExecutionBase):
         self.assertEqual(self.current_branch(ws / "docs"), "release/docs")
         repos = {r["id"]: r for r in self.profile(ws)["topology"]["repositories"]}
         self.assertEqual(repos["docs"]["branch"], "release/docs")
+        self.assertIn("backend · develop", out)
+        self.assertIn(str((ws / "backend").resolve()), out)
+        self.assertIn("docs · release/docs", out)
+        self.assertIn(str((ws / "docs").resolve()), out)
 
     def test_nonexistent_branch_fails_explicitly_without_fallback(self):
         ws = self.tmp / "ws-missing"
