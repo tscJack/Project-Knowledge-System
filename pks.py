@@ -6434,6 +6434,12 @@ def build_parser() -> argparse.ArgumentParser:
                            help="确认执行升级；不提供时只预览，不写入")
     p_upgrade.add_argument("--accept-managed", action="append", default=[], metavar="PATH",
                            help="逐文件明确接受覆盖本地修改或缺少历史基线的受管文件；可重复")
+    p_upgrade.add_argument("--show-diff", action="store_true",
+                           help="显示全部受影响受管文件的差异")
+    p_upgrade.add_argument("--diff-file", metavar="PATH",
+                           help="只显示指定受管文件的差异")
+    p_upgrade.add_argument("--details", action="store_true",
+                           help="显示完整文件处理清单")
     p_upgrade.set_defaults(func=cmd_instance_upgrade)
 
     p_runtime = sub.add_parser(
