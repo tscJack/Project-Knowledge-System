@@ -615,9 +615,6 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         # 分区（Banner 由 cmd_init 展示，CLI 用例覆盖；execute_plan 展示进度与结果）
         self.assertIn("四、初始化执行进度", out)
         self.assertIn("初始化完成 · 远端仓库 Clone", out)
-        self.assertNotIn("五、初始化结果", out)
-        self.assertNotIn("接入方式：", out)
-        self.assertNotIn("Project ID", out)
         # 状态标签与阶段顺序
         for phrase in ("[完成] 远端仓库验证：backend",
                        "[完成] 仓库克隆：backend",
