@@ -199,8 +199,7 @@ def format_navigation_hint(text: str, stream=None) -> str:
     prefix, sep, body = text.partition("：")
     if not sep:
         return highlight(text, "36", stream=stream)
-    body = body.replace(":back", highlight(":back", "33", stream=stream))
-    body = body.replace(":cancel", highlight(":cancel", "33", stream=stream))
+    # "back" / "cancel" 同时覆盖 :back / :cancel，避免重复包装 ANSI 序列。
     body = body.replace("back", highlight("back", "33", stream=stream))
     body = body.replace("cancel", highlight("cancel", "33", stream=stream))
     return highlight(prefix + sep, "36", stream=stream) + body

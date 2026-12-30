@@ -235,12 +235,12 @@ class TestWizardVisualEmphasis(unittest.TestCase):
         env, vt = self._color_env()
         with env, vt:
             rendered = ui.format_navigation_hint(
-                "可用操作：back=返回；cancel=取消。",
+                "可用操作：:back=返回；:cancel=取消。",
                 stream=_FakeStream(tty=True),
             )
         self.assertIn("\033[1;36m可用操作：", rendered)
-        self.assertIn("\033[1;33mback", rendered)
-        self.assertIn("\033[1;33mcancel", rendered)
+        self.assertIn(":\033[1;33mback", rendered)
+        self.assertIn(":\033[1;33mcancel", rendered)
 
     def test_no_color_environment_keeps_readable_plain_text(self):
         with mock.patch.dict(os.environ, {"NO_COLOR": "1"}, clear=True):

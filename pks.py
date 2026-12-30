@@ -2335,10 +2335,18 @@ def ask_input(prompt: str) -> str:
     while True:
         context = _WIZARD_NAVIGATION_CONTEXT
         if context in _WIZARD_NAVIGATION_HINTS:
-            out(ui.format_navigation_hint(_WIZARD_NAVIGATION_HINTS[context], stream=sys.stdout))
-            out(ui.format_note("提示：如需将 back/cancel 作为普通字段值，请输入 =back / =cancel。", stream=sys.stdout))
+            out(ui.format_navigation_hint(
+                _WIZARD_NAVIGATION_HINTS[context], stream=sys.stdout
+            ))
+            out(ui.format_note(
+                "提示：如需将 back/cancel 作为普通字段值，请输入 =back / =cancel。",
+                stream=sys.stdout,
+            ))
             if "路径" in prompt:
-                out(ui.format_note(r"路径提示：需要名为 back/cancel 的 Windows 相对目录时，可写 .\back / .\cancel。", stream=sys.stdout))
+                out(ui.format_note(
+                    r"路径提示：需要名为 back/cancel 的 Windows 相对目录时，可写 .\back / .\cancel。",
+                    stream=sys.stdout,
+                ))
 
         try:
             value = input(ui.format_prompt(prompt, stream=sys.stdout))
