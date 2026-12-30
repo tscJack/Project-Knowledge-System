@@ -954,7 +954,9 @@ class TestInitUxEndToEnd(BranchExecutionBase):
                         "项目画像：单仓库 · Java · Spring Boot · 后端开发",
                         normal_output,
                     )
-                    self.assertIn("待补充：项目用途（共 1 项未知信息）", normal_output)
+                    self.assertIn(
+                        "待补充：项目用途（画像中记录未知项 1 项）", normal_output
+                    )
                     self.assertNotIn("B1 internal success detail", normal_output)
                 else:
                     self.assertEqual(normal_output, "")
