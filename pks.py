@@ -2926,7 +2926,7 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
         show_wizard_navigation_hint()
         out(ui.field_block(
             "代码来源",
-            "1=远端仓库（Clone，默认）；2=已有本地仓库（原地关联）。",
+            "",
             required=True,
             mark="必选",
             stream=sys.stdout,
