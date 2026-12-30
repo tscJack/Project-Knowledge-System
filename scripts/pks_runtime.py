@@ -85,21 +85,29 @@ def list_tools() -> list[dict[str, str]]:
 
 
 def _is_reparse_point(path: Path) -> bool:
-    """识别 Symbolic Link / Junction / Windows Reparse Point。"""
-    try:
-        info = path.lstat()
-    except OSError:
-        return False
+    """识别 Symbolic Link / Junction / Windows Reparse Point。
+
+    检查错误由调用方区分处理：只有明确不存在才按缺失路径处理；
+    权限或 I/O 错误必须 fail closed，不能误判为普通文件系统对象。
+    """
+    info = path.lstat()
     if stat.S_ISLNK(info.st_mode):
         return True
     attributes = getattr(info, "st_file_attributes", 0)
     reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
     return bool(attributes & reparse_flag)
 
+
 def _entry_error(product_root: Path, tool: RuntimeTool) -> str | None:
     root = Path(product_root).resolve()
     scripts_root = root / "scripts"
-    if _is_reparse_point(scripts_root):
+    try:
+        scripts_is_reparse = _is_reparse_point(scripts_root)
+    except FileNotFoundError:
+        scripts_is_reparse = False
+    except OSError as exc:
+        return f"无法安全检查产品 scripts 目录：{exc.__class__.__name__}"
+    if scripts_is_reparse:
         return "产品 scripts 目录是符号链接 / Junction / Reparse Point，已阻断"
     if not scripts_root.is_dir():
         return "产品 scripts 目录不存在或不是目录"
@@ -121,7 +129,13 @@ def _entry_error(product_root: Path, tool: RuntimeTool) -> str | None:
         return "Runtime 入口只允许 Python 脚本"
 
     candidate = root.joinpath(*rel.parts)
-    if _is_reparse_point(candidate):
+    try:
+        candidate_is_reparse = _is_reparse_point(candidate)
+    except FileNotFoundError:
+        candidate_is_reparse = False
+    except OSError as exc:
+        return f"无法安全检查注册脚本：{exc.__class__.__name__}"
+    if candidate_is_reparse:
         return "注册脚本是符号链接 / Junction / Reparse Point，已阻断"
     if not candidate.is_file():
         return "注册脚本不存在或不是普通文件"
