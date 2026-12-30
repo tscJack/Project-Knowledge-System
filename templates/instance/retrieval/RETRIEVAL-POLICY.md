@@ -1,6 +1,6 @@
 # RETRIEVAL-POLICY（检索次序与停止规则）
 
-> 本文件定义任务上下文的检索次序、精确定位要求和停止条件。正文简体中文；机器标识保持英文。路由入口见 `retrieval/TASK-ROUTING.md`；启动集见 `agent-system/CONTEXT-POLICY.md`。
+> 本文件定义需要复用历史资料时的检索次序、精确定位要求和停止条件，按需加载，不属于默认启动集。路由入口见 `retrieval/TASK-ROUTING.md`；启动说明见 `agent-system/CONTEXT-POLICY.md`。
 
 ## 1. 检索次序
 
@@ -22,35 +22,21 @@
 
 ### 1.1 知识检索的触发与豁免
 
-1. 需要检索：`bug-incident`、`new-feature`、`continue-feature`、`refactoring`、`research-decision`，以及涉及既有约定或历史结论的 `test-verification` 与 `build-deploy`。
-2. 可跳过检索：纯咨询且无产出的任务；源码事实已完全明确、无既有结论可复用的局部 `quick-change`。不因体现 PKS 能力而检索；Route Result 未给出知识域且任务无历史结论诉求时，直接进入本节第 4–5 步。
-3. 重新检索仅在动态重路由（`TASK-ROUTING.md` §6）或已采用知识被新证据证伪时发生，不做无边界反复搜索。
+需要检索的信号包括：用户明确要求沿用既有做法或调查结论；提及历史 BUG / Feature / API / Knowledge ID；任务属于重复故障、复杂根因调查或跨会话续作；当前源码/测试线索显示已有知识可能避免重复调查；任务涉及高风险业务规则且需要核对已确认约束。
+
+**不得仅因为 Task Type 是 BUG、Feature、Refactoring 或 Research，就自动搜索整个知识库。** 新建记录前只在重复或续作可能性真实存在时检查相关目录；简单局部任务默认不检索。一次精准检索无相关结果且没有新线索时停止，不为了证明“没有知识”扩大范围。
+
+工具不可用时，只有确实需要历史知识才能安全继续的任务才走有限降级查找；其他任务直接基于当前证据完成，不虚报“已完成全面检索”。
 
 ### 1.2 知识命中后的处理
 
-检索命中不代表知识适用；读取不代表激活。命中后按以下顺序处理：
+知识命中后先做三个快速判断，不要求逐项填写检查表：
 
-1. 适用性判断（最小六项，缺一不可）：
-   - **Scope**：`scope` 的 `repository_ids` / `component_ids` / `modules` 是否覆盖当前任务目标；
-   - **Status**：`status: active` 才可作为约束依据；`deprecated` / `archived` 只作历史参考，不作依据；
-   - **Verification**：`verified` 可作为约束依据；`inferred` / `pending` 只作线索，结论必须另行核实；
-   - **Freshness**：`review_after` 已过期，或 `knowledge_check.py canonical --check-anchor` 报告来源源码已变化时，先核实当前源码再采用；
-   - **Caveats**：正文 Caveats 与 `scope` 边界之外的场景不适用；
-   - **Evidence**：`source` 指向的事实与当前源码是否一致（必要时抽查）。
-2. "知识本身可信"与"知识适用于本任务"是两个独立判断：`verified` 不等于对当前任务无条件适用，不得因 `verified` 跳过 Scope / Caveats 核查。
-3. 判断结论三选一：**采用**（按 4 应用，并按 `agent-system/KNOWLEDGE-LIFECYCLE.md` 留一行使用证据）/ **偏离**（按 5 处理）/ **不适用**（继续本节后续检索次序，不留记录）。
-4. 采用后的应用方式（自然融入任务，不建独立计划或报告）：
-   - 将知识作为方案约束：实现遵循已确认的机制与约定，不在无新证据时另起炉灶；
-   - 规避已知错误路径：根因分析时对照"已排除假设"，不重复已证伪的排查方向；
-   - 复用历史调查成果：直接引用知识中的结论与证据锚点，不重复调查；
-   - 补充针对性验证：知识覆盖的场景在回归 / 验收中显式覆盖；
-   - 影响范围识别：按 `scope` 检查知识关联模块是否受本次改动影响。
-5. 偏离规则：
-   - 优先用当前源码、测试、运行结果或用户明确决策等更强证据核实冲突；证据无法判定时保留 `unknown`，不静默选择任一知识当作事实；
-   - 偏离必须留一行证据（KNOW-ID + 当前证据 + 理由），不静默忽略；
-   - 偏离不自动修改或废弃 Canonical Knowledge，其 `status` / `verification` / Freshness 不因单次偏离改变；
-   - 确认知识本身需要修订时，进入既有 Knowledge Evolution（`scripts/knowledge_evolve.py`：correct / supersede / deprecate），按其证据与授权门禁执行；
-   - 多条知识冲突时按本文件 §4.1 报告冲突并暂停写入，交 Owner 裁决。
+1. **适用范围：** 知识的仓库、组件、模块和 Caveats 是否覆盖当前任务；不适用时忽略，不扩展检索。
+2. **当前可信度：** 只有 `status: active` 且 `verification: verified` 的知识可作为既定约束；`deprecated` / `archived` 只作历史参考，`inferred` / `pending` 仅作线索，必须由当前证据核实。
+3. **时效与来源：** 只有当知识会实质影响方案或修改时，才核对 `review_after`、来源锚点和必要的当前证据；过期、来源已变化或存在冲突时先回源验证。
+
+对确实相关的知识，Agent 自然地将其用于方案、排查或验证。不要为每条命中生成采用/偏离报告；仅当新证据实质推翻旧结论、出现安全/业务风险，或需要后续维护者注意时，才在已有工作记录中简要说明差异及依据。知识本身需要修订时，才进入既有 Knowledge Evolution；单次不适用或小范围偏离不自动修改知识状态。
 
 ## 2. 精确定位要求
 
