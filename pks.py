@@ -4653,6 +4653,9 @@ def cmd_instance_upgrade(args) -> int:
         PRODUCT_ROOT,
         apply=bool(args.yes),
         accept_managed=list(args.accept_managed or []),
+        show_diff=bool(getattr(args, "show_diff", False)),
+        diff_file=getattr(args, "diff_file", None),
+        details=bool(getattr(args, "details", False)),
     )
 
 
