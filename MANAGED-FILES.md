@@ -54,7 +54,8 @@
 
 | Instance Path | 创建时机 | 内容 |
 |---|---|---|
-| `agent-system/CORE-RULES.local.md` | Instance 按需创建 | 用户维护的项目专属规则补充；只允许增加约束，不得覆盖或解除产品 `CORE-RULES.md` 的安全底线；产品升级永不覆盖 |\n| `.pks/config.yaml` | B0 | 用户维护的 Workspace / Repository 配置与生命周期注册；升级器只允许单独更新 `pks.product_version`，其他字段保持不变 |
+| `agent-system/CORE-RULES.local.md` | Instance 按需创建 | 用户维护的项目专属规则补充；只允许增加约束，不得覆盖或解除产品 `CORE-RULES.md` 的安全底线；产品升级永不覆盖 |
+| `.pks/config.yaml` | B0 | 用户维护的 Workspace / Repository 配置与生命周期注册；升级器只允许单独更新 `pks.product_version`，其他字段保持不变 |
 | `.pks/bootstrap-state.yaml` | B0 | 初始化里程碑 |
 | `project/PROFILE.yaml` | B1 | 唯一项目档案（`topology.repositories[].lifecycle_status` 为 Config 生命周期投影） |
 | `work/`、`knowledge/`、`memory/` 下全部记录 | 真实任务 | BUG / Feature / Knowledge / Candidate 等 |
