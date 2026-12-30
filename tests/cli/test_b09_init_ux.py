@@ -199,6 +199,69 @@ class TestSharedUi(unittest.TestCase):
         self.assertIn("[失败] 远端仓库验证", text)
 
 
+class TestWizardVisualEmphasis(unittest.TestCase):
+    """关键字段、默认值和当前输入提示具有明确层级，且纯文本降级一致。"""
+
+    def _color_env(self):
+        return (
+            mock.patch.dict(os.environ, {"TERM": "xterm"}, clear=True),
+            mock.patch.object(ui, "_windows_vt_enabled", return_value=True),
+        )
+
+    def test_field_block_highlights_label_required_mark_and_default(self):
+        env, vt = self._color_env()
+        with env, vt:
+            rendered = ui.field_block(
+                "代码来源", "选择远端或本地仓库。",
+                required=True, mark="必选",
+                default="远端仓库（选项 1）",
+                stream=_FakeStream(tty=True),
+            )
+        self.assertIn("\033[1;36m代码来源", rendered)
+        self.assertIn("\033[1;33m必选", rendered)
+        self.assertIn("\033[1;32m远端仓库", rendered)
+
+    def test_prompt_highlights_question_and_options(self):
+        env, vt = self._color_env()
+        with env, vt:
+            rendered = ui.format_prompt(
+                "请选择代码来源 [1=远端仓库（默认） / 2=已有本地仓库]：",
+                stream=_FakeStream(tty=True),
+            )
+        self.assertIn("\033[1;36m请选择代码来源 ", rendered)
+        self.assertIn("\033[1;33m[1=远端仓库（默认） / 2=已有本地仓库]", rendered)
+
+    def test_navigation_commands_are_highlighted(self):
+        env, vt = self._color_env()
+        with env, vt:
+            rendered = ui.format_navigation_hint(
+                "可用操作：back=返回；cancel=取消。",
+                stream=_FakeStream(tty=True),
+            )
+        self.assertIn("\033[1;36m可用操作：", rendered)
+        self.assertIn("\033[1;33mback", rendered)
+        self.assertIn("\033[1;33mcancel", rendered)
+
+    def test_no_color_environment_keeps_readable_plain_text(self):
+        with mock.patch.dict(os.environ, {"NO_COLOR": "1"}, clear=True):
+            stream = _FakeStream(tty=True)
+            field = ui.field_block(
+                "项目名称", "留空时自动生成。", stream=stream
+            )
+            prompt = ui.format_prompt(
+                "请输入项目名称 [回车自动生成]：", stream=stream
+            )
+            nav = ui.format_navigation_hint(
+                "可用操作：back=返回；cancel=取消。", stream=stream
+            )
+        for rendered in (field, prompt, nav):
+            self.assertNotIn("\033[", rendered)
+        self.assertIn("项目名称（选填）", field)
+        self.assertIn("回车自动生成", prompt)
+        self.assertIn("back=返回", nav)
+        self.assertIn("cancel=取消", nav)
+
+
 class TestWizardPromptsZhAndBranches(unittest.TestCase):
     def _args(self):
         return argparse.Namespace(workspace=None, backend=None, frontend=None,
