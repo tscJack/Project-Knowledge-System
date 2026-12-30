@@ -365,6 +365,26 @@ class TestAgentEntryReliability(unittest.TestCase):
             for item in report["checks"]
         ))
 
+    def test_agent_check_reports_dangling_claude_symlink_as_warning(self):
+        import json
+        workspace, _instance = self._make_workspace_fixture(linked=True)
+        link = workspace / "CLAUDE.md"
+        try:
+            link.symlink_to(self.tmp / "missing-claude-target.md")
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"symlink creation unavailable: {exc}")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            rc = pks.main(["agent", "check", "--workspace", str(workspace), "--json"])
+        self.assertEqual(rc, pks.EXIT_OK, output.getvalue())
+        report = json.loads(output.getvalue())
+        claude_check = next(
+            item for item in report["checks"]
+            if item["name"] == "Workspace CLAUDE.md"
+        )
+        self.assertEqual(claude_check["status"], "warning")
+        self.assertIn("符号链接", claude_check["detail"])
+
     def test_agent_check_validates_claude_delegate_through_agents_target(self):
         import json
         workspace, _instance = self._make_workspace_fixture(linked=True)
