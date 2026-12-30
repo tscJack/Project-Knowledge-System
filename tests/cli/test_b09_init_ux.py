@@ -1038,7 +1038,11 @@ class TestBrownfieldAttach(BranchExecutionBase):
         # 本地接入同样只显示阶段进度；B0 / B1 成功明细默认隐藏。
         for phrase in (
             "[执行中] 创建独立 Project PKS Instance（B0）",
+            "[完成] 创建独立 Project PKS Instance（B0）",
             "[执行中] 生成项目最小画像（B1）",
+            "[完成] 生成项目最小画像（B1）",
+            "[执行中] 实例完整性校验",
+            "[完成] 实例完整性校验",
         ):
             self.assertIn(phrase, output)
         for hidden_detail in (
