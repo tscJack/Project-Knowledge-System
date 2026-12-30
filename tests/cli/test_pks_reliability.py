@@ -203,6 +203,14 @@ class TestAgentEntryReliability(unittest.TestCase):
             "- 读取 .pks-workspace.yaml 并解析 pks_instance_path；\n"
             "- 进入实例根后读取实例 AGENTS.md；\n"
             + fence + "\n",
+            "~" * 3 + "md\n"
+            "- 读取 .pks-workspace.yaml 并解析 pks_instance_path；\n"
+            "- 进入实例根后读取实例 AGENTS.md；\n"
+            + "~" * 3 + "\n",
+            chr(96) * 4 + "md\n"
+            "- 读取 .pks-workspace.yaml 并解析 pks_instance_path；\n"
+            "- 进入实例根后读取实例 AGENTS.md；\n"
+            + chr(96) * 4 + "\n",
             "不要读取 .pks-workspace.yaml，也不要进入 project-pks/AGENTS.md。\n",
             "不要读取 .pks-workspace.yaml；请读取 README 并解析 pks_instance_path，再读取 AGENTS.md。\n",
             "读取 .pks-workspace.yaml，但不要解析 pks_instance_path；随后读取 README 和 AGENTS.md。\n",
