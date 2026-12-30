@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 from typing import Sequence
@@ -89,8 +90,13 @@ def _entry_error(product_root: Path, tool: RuntimeTool) -> str | None:
     raw = tool.entry_point
     if not isinstance(raw, str) or not raw or "\\" in raw:
         return "注册入口必须是规范的相对 POSIX 路径"
+    raw_parts = raw.split("/")
     rel = PurePosixPath(raw)
-    if rel.is_absolute() or any(part in ("", ".", "..") for part in rel.parts):
+    if (
+        rel.is_absolute()
+        or any(part in ("", ".", "..") for part in raw_parts)
+        or any(part in ("", ".", "..") for part in rel.parts)
+    ):
         return "注册入口包含绝对路径或路径穿越"
     if len(rel.parts) != 2 or rel.parts[0] != "scripts":
         return "注册入口必须直接位于产品 scripts 目录下"
@@ -115,7 +121,16 @@ def check_runtime(product_root: Path, registry: Sequence[RuntimeTool] = TOOL_REG
     ids: set[str] = set()
     duplicate_ids: set[str] = set()
 
+    if not registry:
+        checks.append({
+            "name": "Tool Registry",
+            "status": "blocked",
+            "detail": "注册表为空；至少需要一个受控工具",
+        })
+
     for tool in registry:
+        if not isinstance(tool.tool_id, str) or not _TOOL_ID_RE.fullmatch(tool.tool_id):
+            continue
         if tool.tool_id in ids:
             duplicate_ids.add(tool.tool_id)
         ids.add(tool.tool_id)
@@ -130,9 +145,12 @@ def check_runtime(product_root: Path, registry: Sequence[RuntimeTool] = TOOL_REG
 
     for tool in registry:
         problems = []
-        if not _TOOL_ID_RE.fullmatch(tool.tool_id):
+        if not isinstance(tool.tool_id, str) or not _TOOL_ID_RE.fullmatch(tool.tool_id):
             problems.append("Tool ID 格式非法")
-        if not tool.label.strip() or not tool.description.strip():
+        if (
+            not isinstance(tool.label, str) or not tool.label.strip()
+            or not isinstance(tool.description, str) or not tool.description.strip()
+        ):
             problems.append("名称或说明为空")
         entry_problem = _entry_error(product_root, tool)
         if entry_problem:
@@ -189,7 +207,7 @@ def execute_tool(
     if args[:1] == ["--"]:
         args = args[1:]
     script = root.joinpath(*PurePosixPath(tool.entry_point).parts)
-    command = [__import__("sys").executable, str(script), *args]
+    command = [sys.executable, str(script), *args]
 
     try:
         if json_output:
