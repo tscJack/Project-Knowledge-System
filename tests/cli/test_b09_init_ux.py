@@ -629,8 +629,12 @@ class TestInitUxEndToEnd(BranchExecutionBase):
                        "[完成] 创建 PKS 项目实例（B0）",
                        "[完成] 生成项目最小画像（B1）",
                        "[完成] 实例完整性校验",
-                       "[完成] 临时目录清理"):
+                       "[完成] 临时目录清理",
+                       "[完成] Agent 入口配置"):
             self.assertIn(phrase, out)
+        self.assertEqual(out.count("临时目录清理"), 1)
+        self.assertNotIn("已清理本次初始化过程目录", out)
+        self.assertNotIn("AGENTS.md=已创建；CLAUDE.md=已创建", out)
         self.assertIn("[执行中]", out)
         # 正常模式只显示阶段级进度，不输出 B0 / B1 子脚本内部明细。
         for phrase in (
@@ -654,6 +658,9 @@ class TestInitUxEndToEnd(BranchExecutionBase):
             "阶段状态：B1=completed",
         ):
             self.assertNotIn(hidden_detail, out)
+        # B1 的用户价值结果应保留为压缩画像，而不是随内部日志一起隐藏。
+        self.assertIn("项目画像：单仓库 · Java · 后端开发", out)
+        self.assertIn("待补充：项目用途、主要框架", out)
         # 最终结果页：成功状态简洁、重复字段隐藏、关键边界保留。
         result = out.split("初始化完成 · 远端仓库 Clone", 1)[1]
         for phrase in (
@@ -752,8 +759,89 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         rendered = output.getvalue()
         self.assertIn("接收对象 10%", rendered)
         self.assertNotIn("接收对象 19%", rendered)
-        self.assertIn("接收对象 20%", rendered)
+        self.assertNotIn("接收对象 20%", rendered)
+        self.assertIn("接收对象 25%", rendered)
+        self.assertIn("接收对象 50%", rendered)
+        self.assertIn("接收对象 75%", rendered)
+        self.assertIn("接收对象 100%", rendered)
         self.assertIn("解析差异 100%", rendered)
+
+    def test_clone_progress_callback_uses_single_dynamic_line_on_tty(self):
+        class TTYBuffer(io.StringIO):
+            def isatty(self):
+                return True
+
+        output = TTYBuffer()
+        with mock.patch.object(pks.sys, "stdout", output):
+            report = pks.clone_progress_callback("backend")
+            report("Receiving objects:  10% (1/10)")
+            report("Receiving objects:  20% (2/10)")
+            report("Receiving objects:  60% (6/10)")
+            report("Resolving deltas:  40% (4/10)")
+            report("Resolving deltas: 100% (10/10)")
+            report.finish()
+
+        rendered = output.getvalue()
+        self.assertIn("\\r", rendered)
+        self.assertIn("接收对象 10%", rendered)
+        self.assertIn("接收对象 60%", rendered)
+        self.assertIn("解析差异 100%", rendered)
+        # 两个阶段各占一行，阶段内部百分比通过回车原位更新。
+        self.assertEqual(rendered.count("\\n"), 2)
+
+    def test_cleanup_run_state_reports_real_result_and_preserves_unowned_files(self):
+        workspace = self.tmp / "cleanup-preserve"
+        state = {"run_id": "cleanup-run-001"}
+        state_path = pks.state_file(workspace)
+        state_path.parent.mkdir(parents=True)
+        state_path.write_text(json.dumps(state), encoding="utf-8")
+        staging = pks.staging_root_for(workspace, state["run_id"])
+        staging.mkdir(parents=True)
+        (staging / "temporary.txt").write_text("owned by this run", encoding="utf-8")
+        backup = state_path.with_name("state.json.bak")
+        backup.write_text("preserve", encoding="utf-8")
+
+        cleaned, detail = pks.cleanup_run_state(workspace, state)
+        self.assertTrue(cleaned)
+        self.assertIn("保留未授权删除的备份/其他文件", detail)
+        self.assertIn("state.json.bak", detail)
+        self.assertFalse(staging.exists())
+        self.assertTrue(backup.is_file())
+        self.assertTrue(state_path.parent.is_dir())
+
+        mismatch_workspace = self.tmp / "cleanup-mismatch"
+        mismatch_state = {"run_id": "current-run"}
+        mismatch_path = pks.state_file(mismatch_workspace)
+        mismatch_path.parent.mkdir(parents=True)
+        mismatch_path.write_text(
+            json.dumps({"run_id": "different-run"}), encoding="utf-8"
+        )
+        mismatch_staging = pks.staging_root_for(
+            mismatch_workspace, mismatch_state["run_id"]
+        )
+        mismatch_staging.mkdir(parents=True)
+        (mismatch_staging / "keep.txt").write_text("keep", encoding="utf-8")
+
+        cleaned, detail = pks.cleanup_run_state(mismatch_workspace, mismatch_state)
+        self.assertFalse(cleaned)
+        self.assertIn("run_id 与本次执行不一致", detail)
+        self.assertTrue(mismatch_staging.is_dir())
+        self.assertTrue(mismatch_path.is_file())
+
+    def test_cleanup_run_state_keeps_malformed_state_for_diagnosis(self):
+        workspace = self.tmp / "cleanup-malformed"
+        state = {"run_id": "malformed-run"}
+        state_path = pks.state_file(workspace)
+        state_path.parent.mkdir(parents=True)
+        state_path.write_text("{not-json", encoding="utf-8")
+        staging = pks.staging_root_for(workspace, state["run_id"])
+        staging.mkdir(parents=True)
+
+        cleaned, detail = pks.cleanup_run_state(workspace, state)
+        self.assertFalse(cleaned)
+        self.assertIn("状态文件无法读取", detail)
+        self.assertTrue(staging.is_dir())
+        self.assertTrue(state_path.is_file())
 
     def test_verbose_shows_details_and_raw_output(self):
         ws = self.tmp / "ws-verbose"
@@ -793,13 +881,31 @@ class TestInitUxEndToEnd(BranchExecutionBase):
                 f"== PKS 初始化阶段：{label} 内部执行 ==\n"
                 f"{label} internal success detail\n"
             )
+            if label == "B1":
+                stdout += (
+                    "== PKS 初始化阶段摘要：B1 最小项目画像 ==\n"
+                    "项目形态：单仓库（single-repo）\n"
+                    "项目用途：待确认\n"
+                    "主要语言：Java\n"
+                    "主要框架：Spring Boot\n"
+                    "项目能力：后端开发\n"
+                    "未知信息：1 项（见 PROFILE.yaml unknowns）\n"
+                )
             success = type("Process", (), {
                 "returncode": 0, "stdout": stdout, "stderr": ""
             })()
             with self.subTest(stage=label, mode="normal"):
                 with mock.patch.object(pks.subprocess, "run", return_value=success):
                     _value, normal_output = capture(lambda: invoke(False))
-                self.assertEqual(normal_output, "")
+                if label == "B1":
+                    self.assertIn(
+                        "项目画像：单仓库 · Java · Spring Boot · 后端开发",
+                        normal_output,
+                    )
+                    self.assertIn("待补充：项目用途（共 1 项未知信息）", normal_output)
+                    self.assertNotIn("B1 internal success detail", normal_output)
+                else:
+                    self.assertEqual(normal_output, "")
 
             with self.subTest(stage=label, mode="verbose"):
                 with mock.patch.object(pks.subprocess, "run", return_value=success):
