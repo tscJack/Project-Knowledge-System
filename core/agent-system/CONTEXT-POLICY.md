@@ -10,6 +10,8 @@
 2. `agent-system/CORE-RULES.md`；
 3. `agent-system/CORE-RULES.local.md`（可选，仅在存在时读取）。
 
+可选本地扩展仅在存在时额外加载；不存在时跳过，不要求创建空文件。
+
 `CLAUDE.md` 只通过 `@AGENTS.md` 引用同一入口，不重复加载规则正文。默认不自动加载本文件、`retrieval/TASK-ROUTING.md`、`retrieval/RETRIEVAL-POLICY.md`、`LANGUAGE-POLICY.md`、Role Profile、`PROFILE.yaml`、工作记录或知识库。
 
 ## 2. 按需加载
