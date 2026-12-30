@@ -154,7 +154,7 @@ from git_url import (  # noqa: E402  标准库实现，无第三方依赖
 )
 import pks_ui as ui  # noqa: E402  统一终端输出（标准库）
 from pks_runtime import (  # noqa: E402
-    TOOL_BY_ID, RuntimeExecutionError, check_runtime, execute_tool,
+    TOOL_BY_ID, RuntimeExecutionError, check_runtime, describe_tool, execute_tool,
     format_check_report, list_tools,
 )
 
