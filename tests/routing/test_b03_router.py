@@ -95,6 +95,26 @@ class TestRouterContract(unittest.TestCase):
         self.assertIsNone(result["role"]["primary"])
         self.assertTrue(any("目标角色未确定" in item for item in result["recheck_triggers"]))
 
+    def test_history_discovery_is_signal_driven(self):
+        """新 BUG / Feature 不默认扫描历史；续作、复发等明确线索才触发。"""
+        from route_task import discover_historical_records
+
+        tmp = Path(tempfile.mkdtemp(prefix="pks-history-on-demand-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+
+        new_feature = discover_historical_records(tmp, "新增一个导出按钮", "new-feature")
+        self.assertEqual(new_feature["features"]["status"], "not_checked")
+        self.assertEqual(new_feature["bugs"]["status"], "not_checked")
+        self.assertEqual(new_feature["api_contracts"]["status"], "not_checked")
+
+        new_bug = discover_historical_records(tmp, "修复登录页面的局部空指针", "bug-incident")
+        self.assertEqual(new_bug["features"]["status"], "not_checked")
+        self.assertEqual(new_bug["bugs"]["status"], "not_checked")
+
+        continuation = discover_historical_records(tmp, "继续上次未完成的权限功能", "continue-feature")
+        self.assertEqual(continuation["features"]["status"], "none")
+        self.assertEqual(continuation["bugs"]["status"], "none")
+
     def test_continue_feature_maps_feature_workflow(self):
         """验收：continue-feature 不产生独立工作流状态机。"""
         r = self.route("继续 FEAT-DEMO-001 的 Backend Workstream",
