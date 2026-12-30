@@ -6455,6 +6455,20 @@ def build_parser() -> argparse.ArgumentParser:
                                  help="输出机器可读检查结果")
     p_runtime_check.set_defaults(func=cmd_runtime_check)
 
+    p_runtime_describe = runtime_sub.add_parser(
+        "describe", help="查询工具能力与底层 CLI 参数契约（不执行工作流）"
+    )
+    p_runtime_describe.add_argument(
+        "runtime_tool", choices=sorted(TOOL_BY_ID), help="静态注册的 Tool ID"
+    )
+    p_runtime_describe.add_argument(
+        "subcommand", nargs="?", help="仅 bug / feature 支持子命令级帮助查询"
+    )
+    p_runtime_describe.add_argument(
+        "--json", action="store_true", help="输出机器可读能力与参数契约"
+    )
+    p_runtime_describe.set_defaults(func=cmd_runtime_describe)
+
     p_runtime_run = runtime_sub.add_parser(
         "run", help="执行静态允许列表中的工具；底层参数原样转发"
     )
