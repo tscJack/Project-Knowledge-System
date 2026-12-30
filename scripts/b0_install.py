@@ -24,6 +24,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agent_entry import (  # noqa: E402
+    agent_entry_is_linked,
+    claude_entry_delegates_to_agents,
+)
 from pks_bootstrap_common import (  # noqa: E402
     ADAPTER_DIR, EXIT_BLOCKED, EXIT_ERROR, EXIT_OK, EXIT_PAUSED, PRODUCT_ROOT,
     TEMPLATE_DIR, dump_yaml, exclusive_write_text, exclusive_write_yaml,
@@ -96,20 +100,30 @@ def install_template(target: Path) -> list[str]:
 def check_entry(workspace: Path, entry_name: str) -> tuple[str, str | None]:
     """B0-05：返回 (状态, 说明)。绝不覆盖已有入口文件。
 
-    状态：created（新建薄入口）/ exists_suggestion（已存在，输出合并建议）/ skipped。
-    有效引用判定（B09 增量增强）：入口包含 Workspace 指针 `.pks-workspace.yaml`
-    或经典 `project-pks` 实例引用，均视为已接入。
+    只有明确的 Workspace 指针 → Instance AGENTS.md 定位链（或旧式显式
+    project-pks/AGENTS.md 路径）才算已接入；普通提及、注释和代码示例不算。
     """
     entry_path = workspace / entry_name
-    if entry_path.exists():
+    if entry_path.is_symlink() or entry_path.exists():
+        if entry_path.is_symlink() or not entry_path.is_file():
+            return (
+                "exists_suggestion",
+                f"[B0-05] 已有 {entry_name} 不是普通文件（或为符号链接），未读取、未覆盖。",
+            )
         current = entry_path.read_text(encoding="utf-8", errors="replace")
-        if ".pks-workspace.yaml" in current or "project-pks" in current:
-            return "exists_ok", "已有入口已包含 PKS 实例引用（指针或经典路径）"
+        linked = agent_entry_is_linked(current)
+        if entry_name == "CLAUDE.md" and claude_entry_delegates_to_agents(current):
+            agents_path = workspace / "AGENTS.md"
+            if agents_path.is_file() and not agents_path.is_symlink():
+                agents_text = agents_path.read_text(encoding="utf-8", errors="replace")
+                linked = linked or agent_entry_is_linked(agents_text)
+        if linked:
+            return "exists_ok", "已有入口包含完整 PKS 定位链（未覆盖原文件）"
         suggestion = (
             f"[B0-05] Workspace Root 已存在 {entry_name}，未做任何修改。\n"
             f"  建议最小合并片段（由你确认后自行加入）：\n"
-            f"    - PKS 实例位置见 Workspace 根 `.pks-workspace.yaml` 的"
-            f" pks_instance_path（实例入口：实例目录/AGENTS.md）"
+            f"    - 读取本目录 .pks-workspace.yaml，解析 pks_instance_path，"
+            f"并读取对应实例的 AGENTS.md"
         )
         return "exists_suggestion", suggestion
     adapter = ADAPTER_DIR / entry_name
@@ -119,8 +133,6 @@ def check_entry(workspace: Path, entry_name: str) -> tuple[str, str | None]:
             return "created", f"已创建 {entry_name}（薄入口，仅含实例路径指针）"
         return "exists_suggestion", "入口文件在创建前被并发创建，未覆盖"
     return "skipped", f"产品仓库未提供 {entry_name} 模板"
-
-
 def _resolve_target(args: argparse.Namespace, workspace: Path):
     """解析实例目标目录与路径模式。
 

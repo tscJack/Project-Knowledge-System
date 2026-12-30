@@ -201,6 +201,14 @@ python "$PksRoot\pks.py" workflow check all --instance "$Workspace\project-pks"
 
 ## 8. 初始化后检查
 
+先只读检查 Workspace → Instance → Agent 入口定位链：
+
+```powershell
+python "$PksRoot\pks.py" agent check --workspace "$Workspace"
+```
+
+检查通过只代表本地入口文件、指针和规则文件形成有效定位链；不能证明当前 Agent / Harness 会话已经实际加载。普通提及 `project-pks` 或 `.pks-workspace.yaml` 不算有效接入。若检查提示入口待人工合并，请保留原有 `AGENTS.md` / `CLAUDE.md`，核对后再人工合并，不要直接覆盖。
+
 产品本身的检查从 PKS 产品仓库运行：
 
 ```powershell

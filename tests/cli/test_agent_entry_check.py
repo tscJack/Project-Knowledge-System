@@ -67,7 +67,7 @@ class AgentEntryCheckTests(unittest.TestCase):
             encoding="utf-8",
         )
         (self.workspace / "AGENTS.md").write_text(
-            "读取本目录 .pks-workspace.yaml，并使用 pks_instance_path 定位实例。\n",
+            (PRODUCT_ROOT / "adapters" / "AGENTS.md").read_text(encoding="utf-8"),
             encoding="utf-8",
         )
 

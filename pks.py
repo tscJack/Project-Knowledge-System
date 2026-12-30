@@ -78,12 +78,14 @@ REQUIRED_PRODUCT_FILES = [
     "scripts/validate_instance.py",
     "scripts/pks_check.py",
     "scripts/pks_bootstrap_common.py",
+    "scripts/agent_entry.py",
     "scripts/pks_delete_guard.py",
     "scripts/pks_instance_upgrade.py",
     "schemas/managed-files-lock.schema.json",
     "schemas/config.schema.json",
     "schemas/project-profile.schema.json",
     "schemas/bootstrap-state.schema.json",
+    "schemas/workspace-pointer.schema.json",
     "templates/instance/AGENTS.md",
     "adapters/AGENTS.md",
     "adapters/CLAUDE.md",
@@ -138,6 +140,10 @@ def err(*args) -> None:
 # 本文件仅保留兼容包装与编排层专用逻辑。
 
 sys.path.insert(0, str(PRODUCT_ROOT / "scripts"))
+from agent_entry import (  # noqa: E402
+    agent_entry_is_linked,
+    claude_entry_delegates_to_agents,
+)
 from git_url import (  # noqa: E402  标准库实现，无第三方依赖
     classify_git_failure as _git_classify_failure,
     redact_git_url,
@@ -751,13 +757,17 @@ def decide_agent_entry(workspace: Path) -> tuple[str, str]:
     返回 (entry, status)：status ∈ will_create / already_linked / needs_manual_merge。
     """
     ag = workspace / "AGENTS.md"
+    if ag.is_symlink():
+        return "none", "needs_manual_merge"
     if not ag.exists():
         return "AGENTS.md", "will_create"
+    if not ag.is_file():
+        return "none", "needs_manual_merge"
     try:
         text = ag.read_text(encoding="utf-8", errors="replace")
     except Exception:
         text = ""
-    if "project-pks" in text:
+    if agent_entry_is_linked(text):
         return "AGENTS.md", "already_linked"
     return "none", "needs_manual_merge"
 
@@ -1573,14 +1583,17 @@ def final_verification(plan: InitPlan,
     # 4) Agent 入口：按入口决策核对（needs_manual_merge 表示保留用户文件，属预期结果）
     ag = Path(plan.workspace).resolve() / "AGENTS.md"
     if entry_status == "needs_manual_merge":
-        row("Agent 入口保持人工合并（用户 AGENTS.md 未覆盖）", ag.exists(),
+        row("Agent 入口保持人工合并（用户 AGENTS.md 未覆盖）", ag.exists() or ag.is_symlink(),
             "如需接入，请将 PKS 指针加入 AGENTS.md 后重跑校验")
     else:
         ok_ag = False
-        if ag.exists():
-            text = ag.read_text(encoding="utf-8", errors="replace")
-            ok_ag = ".pks-workspace.yaml" in text or "project-pks" in text
-        row("Workspace AGENTS.md 引用实例定位（指针 / 经典路径）", ok_ag,
+        if ag.is_file() and not ag.is_symlink():
+            try:
+                text = ag.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                text = ""
+            ok_ag = agent_entry_is_linked(text)
+        row("Workspace AGENTS.md 引用实例定位（显式定位链）", ok_ag,
             "" if ok_ag else "入口文件不存在或未引用实例")
 
     # 4.5) Workspace 指针契约：存在、Schema 通过、指向本实例
@@ -2274,9 +2287,12 @@ def finalize_agent_entry(plan: InitPlan, state: dict, verbose: bool = False) -> 
     workspace = Path(plan.workspace).resolve()
     entry_status = state.get("agent_entry_status") or "unknown"
     ag = workspace / "AGENTS.md"
-    if ag.exists():
+    if ag.is_symlink() or (ag.exists() and not ag.is_file()):
+        # 不跟随 Workspace 入口符号链接，也不把目录等特殊对象当作入口。
+        entry_status = "needs_manual_merge"
+    elif ag.is_file():
         text = ag.read_text(encoding="utf-8", errors="replace")
-        linked = ".pks-workspace.yaml" in text or "project-pks" in text
+        linked = agent_entry_is_linked(text)
         if linked:
             if entry_status == "will_create":
                 entry_status = "created"
@@ -4552,12 +4568,16 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
         overall = "unknown"
 
     local_agent_file = workspace / "AGENTS.md"
-    if local_agent_file.exists():
+    if local_agent_file.is_symlink() or (
+        local_agent_file.exists() and not local_agent_file.is_file()
+    ):
+        local_agent_status = "needs_manual_merge"
+    elif local_agent_file.is_file():
         local_agent_text = local_agent_file.read_text(
             encoding="utf-8", errors="replace")
         local_agent_status = (
-            "linked" if ".pks-workspace.yaml" in local_agent_text
-            or "project-pks" in local_agent_text else "needs_manual_merge"
+            "linked" if agent_entry_is_linked(local_agent_text)
+            else "needs_manual_merge"
         )
     else:
         local_agent_status = "not_created" if entry == "AGENTS.md" else "not_selected"
@@ -4995,49 +5015,42 @@ def cmd_agent_check(args) -> int:
                 f"无法读取：{exc.__class__.__name__}: {exc}")
 
     if workspace_agent_text:
-        normalized_workspace_agent = workspace_agent_text.casefold()
-        try:
-            relative_instance = os.path.relpath(
-                str(instance), str(workspace)).replace("\\", "/").casefold()
-        except ValueError:
-            # Windows 不支持跨盘符计算相对路径；此场景使用 pointer / absolute path 判断。
-            relative_instance = ""
-        absolute_instance = str(instance).replace("\\", "/").casefold()
-        linked = (
-            ".pks-workspace.yaml" in normalized_workspace_agent
-            or absolute_instance in normalized_workspace_agent
-            or (relative_instance and relative_instance in normalized_workspace_agent)
-            or (
-                instance.name.casefold() == "project-pks"
-                and "project-pks" in normalized_workspace_agent
-            )
-        )
+        linked = agent_entry_is_linked(workspace_agent_text)
         if linked:
             workspace_entry_linked = True
-            add("Workspace AGENTS.md → Instance 定位", "passed",
-                "检测到指针或 Instance 路径引用")
+            add(
+                "Workspace AGENTS.md → Instance 定位",
+                "passed",
+                "检测到明确的 Workspace 指针 → Instance AGENTS.md 定位链",
+            )
         elif expects_workspace_entry:
-            add("Workspace AGENTS.md → Instance 定位", "blocked",
-                "文件已保留，但未检测到 .pks-workspace.yaml 或当前 Instance 路径引用；"
-                "请人工合并，不要覆盖原文件")
+            add(
+                "Workspace AGENTS.md → Instance 定位",
+                "blocked",
+                "文件已保留，但未检测到可执行的完整定位链；仅提到目录名、指针文件名、注释或代码示例不算接入。请人工合并，不要覆盖原文件",
+            )
         else:
-            add("Workspace AGENTS.md → Instance 定位", "warning",
-                f"当前入口模式为 {entry_mode}；Workspace 文件未包含 PKS 引用，已保留且不作为入口")
+            add(
+                "Workspace AGENTS.md → Instance 定位",
+                "warning",
+                f"当前入口模式为 {entry_mode}；Workspace 文件未包含有效定位链，已保留且不作为入口",
+            )
 
     claude_path = workspace / "CLAUDE.md"
-    if not claude_path.exists():
+    if claude_path.is_symlink():
+        add("Workspace CLAUDE.md", "warning", "是符号链接，未跟随读取")
+    elif not claude_path.exists():
         add("Workspace CLAUDE.md", "not_configured",
             "可选；仅在使用 Claude Code 时需要 Workspace 级入口")
-    elif claude_path.is_symlink() or not claude_path.is_file():
+    elif not claude_path.is_file():
         add("Workspace CLAUDE.md", "warning", "不是普通文件，未能验证")
     else:
         try:
             claude_text = claude_path.read_text(
                 encoding="utf-8").replace("\\", "/").casefold()
             claude_linked = (
-                ("@agents.md" in claude_text and workspace_entry_linked)
-                or ".pks-workspace.yaml" in claude_text
-                or str(instance).replace("\\", "/").casefold() in claude_text
+                (claude_entry_delegates_to_agents(claude_text) and workspace_entry_linked)
+                or agent_entry_is_linked(claude_text)
             )
             add("Workspace CLAUDE.md",
                 "passed" if claude_linked else "warning",
@@ -5048,7 +5061,14 @@ def cmd_agent_check(args) -> int:
                 f"无法读取：{exc.__class__.__name__}: {exc}")
 
     pointer_entry_status = pointer.get("agent_entry_status")
-    if pointer_entry_status == "pending":
+    if (pointer_entry_status in ("created", "already_linked")
+            and expects_workspace_entry and not workspace_entry_linked):
+        add(
+            "指针记录的入口状态",
+            "blocked",
+            "指针声称 Agent 入口已接入，但 Workspace AGENTS.md 未形成有效定位链",
+        )
+    elif pointer_entry_status == "pending":
         add("指针记录的入口状态", "warning",
             "Workspace 指针仍处于 pending；请确认初始化是否完整结束")
     elif pointer_entry_status == "needs_manual_merge":

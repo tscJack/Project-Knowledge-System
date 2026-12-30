@@ -27,6 +27,7 @@ python -m pip install PyYAML jsonschema
 | 脚本 | 职责 |
 |---|---|
 | `pks_bootstrap_common.py` | 共用库：YAML / Schema、路径解析、嵌套边界、状态派生、独占写入、敏感文件识别 |
+| `agent_entry.py` | 纯标准库入口识别：要求 Workspace 指针到 Instance AGENTS.md 的显式定位链，排除普通提及、注释和代码示例 |
 | `b0_install.py` | 安装实例模板、建立实例 Git 边界、关联源码仓库、写入 `.pks/config.yaml` 和初始化状态 |
 | `b1_profile.py` | 对源码仓库执行有限只读发现，生成 `project/PROFILE.yaml`；未知事实保留 unknown/pending |
 | `b2_first_task.py` | 使用统一 Router 执行首个真实任务的任务驱动发现，写入首任务发现里程碑 |

@@ -162,6 +162,7 @@
     "scripts/knowledge_evolve.py",
     "scripts/next_id.py",
     "scripts/pks_bootstrap_common.py",
+    "scripts/agent_entry.py",
     "scripts/pks_check.py",
     "scripts/pks_index.py",
     "scripts/pks_paths.py",
