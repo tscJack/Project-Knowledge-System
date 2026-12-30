@@ -1201,7 +1201,20 @@ python pks.py instance upgrade --instance <Instance Path>
 4. 当前产品是否已移除旧受管文件（只报告，不自动删除）；
 5. 本机 Product Runtime 路径是否需要更新。
 
-先查看预检摘要和文件差异。不要跳过兼容性阻断，也不要把“文件存在”误认为“文件可以安全覆盖”。
+默认只显示升级摘要和需要关注的文件。需要查看完整清单或差异时，按需使用：
+
+```powershell
+# 查看完整文件处理清单
+python pks.py instance upgrade --instance <Instance Path> --details
+
+# 查看全部受影响文件差异
+python pks.py instance upgrade --instance <Instance Path> --show-diff
+
+# 只查看指定文件差异
+python pks.py instance upgrade --instance <Instance Path> --diff-file "agent-system/CORE-RULES.md"
+```
+
+不要跳过兼容性阻断，也不要把“文件存在”误认为“文件可以安全覆盖”。
 
 ### 13.2 确认后执行升级
 
@@ -1221,6 +1234,14 @@ python pks.py instance upgrade --instance <Instance Path> --yes --accept-managed
 
 可重复提供 `--accept-managed`，但只应接受已经检查过差异的文件。旧 Instance 没有安装基线时，第一次升级不会猜测历史文件是否被修改：现有文件默认全部保留，缺失的受管文件可以安全新增。
 
+对于此前被保留为本地版本的 `agent-system/CORE-RULES.md`，先审查旧文件与当前产品规则的差异：只把项目专属约束、项目事实和本地偏好迁入 `agent-system/CORE-RULES.local.md`，不要把整份旧产品规则重复复制到本地扩展。确认本地扩展已纳入 Instance Git 并由入口加载后，再逐文件显式接受产品规则更新：
+
+```powershell
+python pks.py instance upgrade --instance <Instance Path> --yes --accept-managed "agent-system/CORE-RULES.md"
+```
+
+若无法确认旧文件的可信基线，或差异中存在无法判断归属的规则，先保留原文件并人工核对；不得自动删除或覆盖。
+
 ### 13.3 备份、回滚与数据保护
 
 - B0 初始化新 Instance 时会创建 `.pks/managed-files.lock.yaml`，记录受管文件的安装哈希、产品版本、内容修订号和升级协议；它不保存绝对路径或项目知识，并应随 Instance Git 管理。
@@ -1237,7 +1258,7 @@ python pks.py instance upgrade --instance <Instance Path> --yes --accept-managed
 | 类型 | 示例 | 升级动作 |
 |---|---|---|
 | Managed | `agent-system/`、`retrieval/`、`roles/`、实例入口 | 根据安装基线判断；无冲突自动更新，有本地差异先保留并由用户逐文件确认 |
-| User-owned | `PROFILE.yaml`、BUG、Feature、Knowledge、`.pks/config.yaml` 中的项目配置 | 永不整体覆盖或删除；只更新受控的产品版本字段 |
+| User-owned | `PROFILE.yaml`、BUG、Feature、Knowledge、`agent-system/CORE-RULES.local.md`、`.pks/config.yaml` 中的项目配置 | 永不整体覆盖或删除；只更新受控的产品版本字段 |
 | Generated | `state/ACTIVE-*.md` 的生成区域 | 不复制覆盖；由对应生成器重建，保留用户维护区域 |
 
 不要将整个新版 `templates/instance/` 直接复制覆盖已有实例。升级应始终从当前 Product Runtime 执行 `instance upgrade`，而不是重新运行初始化来替代升级。

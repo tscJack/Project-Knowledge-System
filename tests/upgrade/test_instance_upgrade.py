@@ -133,12 +133,14 @@ class InstanceUpgradeTest(unittest.TestCase):
                      "commit", "-m", "fixture")
         self.assertEqual(commit.returncode, 0, commit.stderr)
 
-    def _capture(self, *, apply=False, accept=None):
+    def _capture(self, *, apply=False, accept=None, show_diff=False,
+                 diff_file=None, details=False):
         output = io.StringIO()
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
             result = run_instance_upgrade(
                 self.instance, self.product, apply=apply,
-                accept_managed=list(accept or []),
+                accept_managed=list(accept or []), show_diff=show_diff,
+                diff_file=diff_file, details=details,
             )
         return result, output.getvalue()
 
@@ -147,8 +149,24 @@ class InstanceUpgradeTest(unittest.TestCase):
         source.write_text("新版核心规则\n", encoding="utf-8")
         result, output = self._capture()
         self.assertEqual(result, EXIT_OK, output)
-        self.assertIn("\n受管文件差异预览", output)
+        self.assertNotIn("受管文件差异预览", output)
+        self.assertNotIn("新版核心规则", output)
+        self.assertIn("文件处理摘要", output)
+        self.assertIn("需要关注", output)
+
+        result, output = self._capture(show_diff=True)
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertIn("受管文件差异预览", output)
         self.assertIn("新版核心规则", output)
+
+        result, output = self._capture(diff_file="agent-system/CORE-RULES.md")
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertIn("新版核心规则", output)
+        self.assertNotIn("README.md", output)
+
+        result, output = self._capture(details=True)
+        self.assertEqual(result, EXIT_OK, output)
+        self.assertIn("完整文件清单", output)
         self.assertEqual((self.instance / "agent-system" / "CORE-RULES.md").read_text(
             encoding="utf-8"), FILES["agent-system/CORE-RULES.md"])
 
@@ -164,6 +182,53 @@ class InstanceUpgradeTest(unittest.TestCase):
             encoding="utf-8"))
         self.assertEqual(lock["product_version"], "0.1.0")
         self.assertEqual(lock["managed_files"]["agent-system/CORE-RULES.md"]["state"], "managed")
+
+    def test_optional_local_core_rules_are_loaded_without_lowering_product_priority(self):
+        template_root = PRODUCT_ROOT / "templates" / "instance"
+        example_root = PRODUCT_ROOT / "examples" / "example-instance"
+        entry = (template_root / "AGENTS.md").read_text(encoding="utf-8")
+        example_entry = (example_root / "AGENTS.md").read_text(encoding="utf-8")
+        product_rules = (PRODUCT_ROOT / "core" / "agent-system" / "CORE-RULES.md").read_text(
+            encoding="utf-8"
+        )
+        instance_rules = (
+            template_root / "agent-system" / "CORE-RULES.md"
+        ).read_text(encoding="utf-8")
+        example_rules = (
+            example_root / "agent-system" / "CORE-RULES.md"
+        ).read_text(encoding="utf-8")
+        context = (
+            template_root / "agent-system" / "CONTEXT-POLICY.md"
+        ).read_text(encoding="utf-8")
+        example_context = (
+            example_root / "agent-system" / "CONTEXT-POLICY.md"
+        ).read_text(encoding="utf-8")
+
+        self.assertEqual(entry, example_entry)
+        self.assertEqual(product_rules, instance_rules)
+        self.assertEqual(product_rules, example_rules)
+        self.assertEqual(context, example_context)
+        self.assertIn("agent-system/CORE-RULES.local.md", entry)
+        self.assertIn("仅当文件存在时读取", entry)
+        self.assertIn("产品规则优先级高于所有 Instance 本地补充规则", entry)
+        self.assertIn("可选本地扩展仅在存在时额外加载", context)
+        self.assertIn("默认只加载以下固定规则文件（**不超过 4 个**）", context)
+
+    def test_cli_exposes_on_demand_upgrade_detail_options(self):
+        result = subprocess.run(
+            [PY, str(PRODUCT_ROOT / "pks.py"), "instance", "upgrade", "--help"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            shell=False, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for option in ("--details", "--show-diff", "--diff-file"):
+            self.assertIn(option, result.stdout)
+
+    def test_diff_file_rejects_unknown_or_unsafe_path(self):
+        for path in ("missing.md", "../outside.md", ".pks/config.yaml"):
+            result, output = self._capture(diff_file=path)
+            self.assertEqual(result, EXIT_BLOCKED, path + "\n" + output)
+            self.assertIn("--diff-file", output)
 
     def test_legacy_instance_without_baseline_reports_upgrade_even_when_files_match(self):
         lock_path = self.instance / ".pks" / "managed-files.lock.yaml"
@@ -308,7 +373,8 @@ class InstanceUpgradeTest(unittest.TestCase):
         result, output = self._capture(apply=True)
         self.assertEqual(result, EXIT_OK, output)
         self.assertTrue(retired_file.exists())
-        self.assertIn("[保留] 已从新版本清单移除", output)
+        self.assertIn("旧版遗留文件（仅保留，不自动删除）", output)
+        self.assertIn("[保留] README.md", output)
 
     def test_incompatible_instance_version_is_blocked_without_writes(self):
         cfg_path = self.instance / ".pks" / "config.yaml"

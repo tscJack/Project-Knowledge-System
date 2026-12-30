@@ -536,7 +536,7 @@ def _plan(instance: Path, product_root: Path,
         "retired": retired,
         "config_update": config_update,
         "lock_update": lock_update,
-        "diffs": _build_diffs(instance, actions),
+        "diffs": {},
         "local_paths_update": local_paths_update,
         "local_path_note": local_path_note,
         "needs_update": (
@@ -576,33 +576,76 @@ def _build_diffs(instance: Path, actions: list[dict]) -> dict[str, str]:
     return result
 
 
-def _print_plan(plan: dict) -> None:
-    print("Instance Upgrade 预检计划")
-    print(f"  Instance            ：{plan['instance']}")
-    print(f"  当前产品版本        ：{plan['installed_version']}")
-    print(f"  目标产品版本        ：{plan['target_version']}")
-    print(f"  Product Revision    ：{plan['revision'][:16]}")
-    print("  兼容性              ：通过")
-    print("")
+def _print_plan(
+    plan: dict, *, show_diff: bool = False,
+    diff_file: str | None = None, details: bool = False,
+    apply: bool = False,
+) -> None:
+    """默认输出升级摘要；完整清单和 Diff 按需展示。"""
     counts = {"current": 0, "update": 0, "add": 0, "accept": 0, "review": 0, "preserve": 0}
     for item in plan["actions"]:
         action = item["action"]
         counts[action] = counts.get(action, 0) + 1
+
+    print("Instance Upgrade 执行计划" if apply else "Instance Upgrade 预检")
+    print("──────────────────────────────────────────────")
+    print(f"Instance       ：{plan['instance']}")
+    print(f"产品版本       ：{plan['installed_version']} → {plan['target_version']}")
+    print(f"兼容性         ：通过")
+    print(f"升级状态       ：{'需要更新' if plan['needs_update'] else '无需更新'}")
+    print(f"旧版遗留文件   ：{len(plan['retired'])} 个（只报告，不自动删除）")
+    print(f"本机路径       ：{plan['local_path_note']}")
+    print("")
+    print("文件处理摘要")
+    for key, label in [
+        ("current", "当前"), ("update", "待更新"), ("add", "新增"),
+        ("accept", "确认覆盖"), ("review", "人工审查"), ("preserve", "本地保留"),
+    ]:
+        print(f"  {label:<10}：{counts[key]}")
+
+    attention = [
+        item for item in plan["actions"]
+        if item["action"] in ("update", "add", "accept", "review", "preserve")
+    ]
+    if attention:
+        print("\n需要关注")
         labels = {
-            "current": "当前",
-            "update": "更新",
-            "add": "新增",
-            "accept": "确认覆盖",
-            "review": "需人工审查",
-            "preserve": "保留本地",
+            "update": "待更新", "add": "新增", "accept": "确认覆盖",
+            "review": "需人工审查", "preserve": "本地保留",
         }
-        print(f"  [{labels.get(action, action)}] {item['destination']} — {item['reason']}")
-    if plan.get("diffs"):
+        for item in attention:
+            print(f"  [{labels[item['action']]}] {item['destination']}")
+            if item["action"] in ("review", "preserve"):
+                print(f"    {item['reason']}")
+            if item["destination"] == "agent-system/CORE-RULES.md" and item["action"] == "preserve":
+                print("    产品规则尚未同步；请先把项目专属规则迁入 CORE-RULES.local.md，审查后再显式接受产品文件更新。")
+
+    if plan["retired"]:
+        print("\n旧版遗留文件（仅保留，不自动删除）")
+        for path in plan["retired"]:
+            print(f"  [保留] {path}")
+
+    if details:
+        print("\n完整文件清单")
+        labels = {
+            "current": "当前", "update": "更新", "add": "新增",
+            "accept": "确认覆盖", "review": "需人工审查", "preserve": "保留本地",
+        }
+        for item in plan["actions"]:
+            print(f"  [{labels.get(item['action'], item['action'])}] {item['destination']} — {item['reason']}")
+
+    selected_diffs = plan.get("diffs", {})
+    if diff_file is not None:
+        selected_diffs = {diff_file: selected_diffs[diff_file]}
+    elif not show_diff:
+        selected_diffs = {}
+
+    if selected_diffs:
         print("\n受管文件差异预览（最多展示 400 行）：")
         remaining = 400
-        for path, diff in plan["diffs"].items():
+        for path, diff in selected_diffs.items():
             if remaining <= 0:
-                print("  ……其余差异已省略；请逐文件检查后再执行。")
+                print("  ……其余差异已省略；使用 --diff-file 指定文件查看。")
                 break
             print(f"\n--- {path} ---")
             rendered = diff.splitlines(keepends=True)
@@ -612,20 +655,12 @@ def _print_plan(plan: dict) -> None:
             if len(rendered) > 400:
                 print("  ……该文件差异过长，已截断。")
                 remaining = 0
-    if plan["retired"]:
-        print("")
-        print("  [保留] 已从新版本清单移除的旧文件（不会自动删除）：")
-        for path in plan["retired"]:
-            print(f"         {path}")
-    print("")
-    print("  文件统计：" + "，".join(
-        f"{label} {counts[key]}" for key, label in [
-            ("current", "当前"), ("update", "更新"), ("add", "新增"),
-            ("accept", "确认覆盖"), ("review", "需人工审查"), ("preserve", "保留本地")
-        ]))
-    print(f"  配置版本字段        ：{plan['installed_version']} -> {plan['target_version']}")
-    print(f"  本机路径            ：{plan['local_path_note']}")
-    print("  用户数据            ：不修改 PROFILE、Repository、BUG、Feature、Task、Knowledge、Skill 等项目自有内容")
+
+    if not apply:
+        print("\n下一步")
+        print("  查看详细清单：--details")
+        print("  查看全部差异：--show-diff")
+        print("  执行升级     ：添加 --yes")
 
 
 def _atomic_write(path: Path, data: bytes, mode: int | None = None) -> None:
@@ -780,9 +815,12 @@ def _apply(plan: dict) -> str:
     return str(backup_root)
 
 
-def run_instance_upgrade(instance_root: Path, product_root: Path, *,
-                         apply: bool = False,
-                         accept_managed: list[str] | None = None) -> int:
+def run_instance_upgrade(
+    instance_root: Path, product_root: Path, *,
+    apply: bool = False, accept_managed: list[str] | None = None,
+    show_diff: bool = False, diff_file: str | None = None,
+    details: bool = False,
+) -> int:
     """执行只读预检或受控升级；只有 apply=True 才会写入。"""
     try:
         accepts = {
@@ -790,7 +828,21 @@ def run_instance_upgrade(instance_root: Path, product_root: Path, *,
             for item in (accept_managed or [])
         }
         plan = _plan(Path(instance_root), Path(product_root), accepts)
-        _print_plan(plan)
+        selected_diff = None
+        if show_diff or diff_file is not None:
+            plan["diffs"] = _build_diffs(plan["instance"], plan["actions"])
+        if diff_file is not None:
+            selected_diff = _safe_relative(diff_file, "--diff-file").as_posix()
+            if selected_diff not in plan.get("diffs", {}):
+                raise UpgradeBlocked(
+                    f"--diff-file 指定的路径不属于本次可查看差异的受管文件：{selected_diff}"
+                )
+        _print_plan(
+            plan, show_diff=show_diff, diff_file=selected_diff,
+            details=details, apply=apply,
+        )
+        if not apply:
+            print("\n本次为只读预检；未写入 Instance 文件。")
         review = [item for item in plan["actions"] if item["action"] == "review"]
         if not apply:
             print("")
@@ -829,11 +881,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--yes", action="store_true", help="执行升级；不提供时仅做只读预检")
     parser.add_argument("--accept-managed", action="append", default=[], metavar="PATH",
                         help="显式接受覆盖一个本地修改或缺少历史基线的受管文件；可重复")
+    parser.add_argument("--show-diff", action="store_true",
+                        help="显示全部受影响受管文件的差异")
+    parser.add_argument("--diff-file", metavar="PATH",
+                        help="只显示指定受管文件的差异")
+    parser.add_argument("--details", action="store_true",
+                        help="显示完整文件处理清单")
     args = parser.parse_args(argv)
     product_root = Path(__file__).resolve().parents[1]
     return run_instance_upgrade(
         Path(args.instance), product_root,
         apply=bool(args.yes), accept_managed=args.accept_managed,
+        show_diff=bool(args.show_diff), diff_file=args.diff_file,
+        details=bool(args.details),
     )
 
 

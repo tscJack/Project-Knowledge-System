@@ -4,6 +4,12 @@
 >
 > 权威顺序：运行时规则以本文件与各工作流执行入口、JSON Schema、模板、Checker 和工具为准——Schema / 模板 / Checker 负责机器结构与自动化契约校验，语义规则以规则文件为权威，二者互补、不互替。本文件只声明边界，不复制各工作流的详细规则。
 
+## 产品规则与 Instance 本地扩展
+
+`agent-system/CORE-RULES.md` 是 PKS 产品管理的通用安全与执行规则，随产品版本升级。Instance 可选创建 `agent-system/CORE-RULES.local.md` 保存项目专属补充规则；该文件由项目维护者管理，不属于产品 Managed 文件，升级不得覆盖或删除。
+
+本地扩展只能增加项目事实、约束和偏好，不得覆盖、削弱、豁免或绕过本文件中的任何产品规则。发生冲突时始终以本文件为准，并向用户报告冲突。不得通过在本地文件中重述或改写产品规则来改变其含义。
+
 ## 1. 单一事实来源
 
 | 数据对象 | 唯一路径 | 边界 |
@@ -65,7 +71,7 @@
    - 目录删除必须显式使用 `--recursive` 进行预检；批量或递归删除必须逐项列出目标和影响，不得用通配符扩大范围。目标目录包含受保护文件、Git 元数据、链接或 Junction 时阻断。
    - 删除涉及 Git 已修改、未跟踪或尚未提交的文件时，必须提醒用户并取得明确授权；不得用 `git clean`、`git reset --hard`、宽范围 `git restore` 等命令绕过预检。
 6. 永久禁止 Agent 删除磁盘/文件系统根目录、操作系统目录、系统盘根、Program Files / ProgramData、用户主目录本身，以及任何包含这些路径的上级目录；不得通过更换命令、脚本、通配符或符号链接绕过。
-7. 永久保护 PKS Product Repository、Project PKS Instance、Workspace 根目录、Source Repository 根目录、`.git`、`.pks`、`.pks-workspace.yaml`、`.gitignore`、`AGENTS.md`、`CLAUDE.md`、`.env*`、`.ssh`、`.aws`、`.azure`、`.kube`、`.gnupg`、`.docker`、私钥、证书密钥库和凭据文件。预检阻断后不得自行覆盖保护规则。
+7. 永久保护 PKS Product Repository、Project PKS Instance、Workspace 根目录、Source Repository 根目录、`.git`、`.pks`、`.pks-workspace.yaml`、`.gitignore`、`AGENTS.md`、`CLAUDE.md`、`agent-system/CORE-RULES.md`、`agent-system/CORE-RULES.local.md`、`agent-system/CONTEXT-POLICY.md`、`agent-system/LANGUAGE-POLICY.md`、`agent-system/KNOWLEDGE-LIFECYCLE.md`、`retrieval/TASK-ROUTING.md`、`retrieval/RETRIEVAL-POLICY.md`、`.env*`、`.ssh`、`.aws`、`.azure`、`.kube`、`.gnupg`、`.docker`、私钥、证书密钥库和凭据文件。预检阻断后不得自行覆盖保护规则。
 8. 不得把“清理”“整理”“修复”理解为删除授权。用户没有明确要求删除时，优先提出候选清单；范围不清楚、产品规则缺失或预检无法完成时，一律停止删除并向用户说明。
 9. `pks safety delete-check` 是只读预检，不执行删除，也不是操作系统级沙箱。Agent 不得绕过它直接执行宽范围删除命令；外部 Harness / Shell 若具备权限限制能力，应继续使用最小权限与沙箱。
 

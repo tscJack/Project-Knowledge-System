@@ -174,6 +174,24 @@ class DeleteSafetyCLITest(unittest.TestCase):
         self.assertEqual(result.returncode, 4)
         self.assertIn("受保护", payload["errors"][0])
 
+    def test_pks_agent_rule_files_are_protected_from_deletion(self):
+        protected_paths = (
+            self.scope / "agent-system" / "CORE-RULES.md",
+            self.scope / "agent-system" / "CORE-RULES.local.md",
+            self.scope / "agent-system" / "CONTEXT-POLICY.md",
+            self.scope / "agent-system" / "LANGUAGE-POLICY.md",
+            self.scope / "agent-system" / "KNOWLEDGE-LIFECYCLE.md",
+            self.scope / "retrieval" / "TASK-ROUTING.md",
+            self.scope / "retrieval" / "RETRIEVAL-POLICY.md",
+        )
+        for target in protected_paths:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("PKS rule\n", encoding="utf-8")
+            result, payload = self.check(target)
+            self.assertEqual(result.returncode, 4, str(target) + "\n" + result.stdout)
+            self.assertEqual(payload["status"], "blocked")
+            self.assertIn("受保护", payload["errors"][0])
+
     def test_protected_dotenv_file_is_blocked(self):
         target = self.scope / ".env"
         target.write_text("SECRET=not-read\n", encoding="utf-8")
