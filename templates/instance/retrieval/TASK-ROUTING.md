@@ -59,7 +59,7 @@ Runtime 不注入确认参数或改变 BUG 工作流的准入、状态转换、�
 5. 记录创建或写入失败必须报告 `Blocked` 并保留现场；禁止在正式记录缺失时报告 bug-workflow 已完成。
 6. Route Result 是临时计划不持久化；正式工作记录按本节创建，两者互不替代。
 
-工作流资产缺失时按 `agent-system/CONTEXT-POLICY.md` §4 降级矩阵执行，不因规范文档缺失而进入只读模式中止正式记录创建。
+工作流资产缺失时按 `agent-system/CONTEXT-POLICY.md` §3.4 降级矩阵执行，不因规范文档缺失而进入只读模式中止正式记录创建。
 
 ### 2.2 quick-change 轻量执行边界
 
