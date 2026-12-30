@@ -536,7 +536,7 @@ def _plan(instance: Path, product_root: Path,
         "retired": retired,
         "config_update": config_update,
         "lock_update": lock_update,
-        "diffs": _build_diffs(instance, actions),
+        "diffs": {},
         "local_paths_update": local_paths_update,
         "local_path_note": local_path_note,
         "needs_update": (
@@ -579,6 +579,7 @@ def _build_diffs(instance: Path, actions: list[dict]) -> dict[str, str]:
 def _print_plan(
     plan: dict, *, show_diff: bool = False,
     diff_file: str | None = None, details: bool = False,
+    apply: bool = False,
 ) -> None:
     """默认输出升级摘要；完整清单和 Diff 按需展示。"""
     counts = {"current": 0, "update": 0, "add": 0, "accept": 0, "review": 0, "preserve": 0}
@@ -592,7 +593,7 @@ def _print_plan(
     print(f"产品版本       ：{plan['installed_version']} → {plan['target_version']}")
     print(f"兼容性         ：通过")
     print(f"升级状态       ：{'需要更新' if plan['needs_update'] else '无需更新'}")
-    print(f"待清理旧文件   ：{len(plan['retired'])} 个（只报告，不自动删除）")
+    print(f"旧版遗留文件   ：{len(plan['retired'])} 个（只报告，不自动删除）")
     print(f"本机路径       ：{plan['local_path_note']}")
     print("")
     print("文件处理摘要")
@@ -655,10 +656,11 @@ def _print_plan(
                 print("  ……该文件差异过长，已截断。")
                 remaining = 0
 
-    print("\n下一步")
-    print("  查看详细清单：--details")
-    print("  查看全部差异：--show-diff")
-    print("  执行升级     ：添加 --yes")
+    if not apply:
+        print("\n下一步")
+        print("  查看详细清单：--details")
+        print("  查看全部差异：--show-diff")
+        print("  执行升级     ：添加 --yes")
 
 
 def _atomic_write(path: Path, data: bytes, mode: int | None = None) -> None:
@@ -827,6 +829,8 @@ def run_instance_upgrade(
         }
         plan = _plan(Path(instance_root), Path(product_root), accepts)
         selected_diff = None
+        if show_diff or diff_file is not None:
+            plan["diffs"] = _build_diffs(plan["instance"], plan["actions"])
         if diff_file is not None:
             selected_diff = _safe_relative(diff_file, "--diff-file").as_posix()
             if selected_diff not in plan.get("diffs", {}):
@@ -834,7 +838,8 @@ def run_instance_upgrade(
                     f"--diff-file 指定的路径不属于本次可查看差异的受管文件：{selected_diff}"
                 )
         _print_plan(
-            plan, show_diff=show_diff, diff_file=selected_diff, details=details
+            plan, show_diff=show_diff, diff_file=selected_diff,
+            details=details, apply=apply,
         )
         if not apply:
             print("\n本次为只读预检；未写入 Instance 文件。")
