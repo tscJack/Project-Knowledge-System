@@ -24,6 +24,26 @@ class RuntimeRegistryTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         (self.tmp / "scripts").mkdir()
 
+    def test_managed_agent_rules_match_instance_templates_and_use_runtime(self):
+        managed_pairs = (
+            ("core/agent-system/CORE-RULES.md",
+             "templates/instance/agent-system/CORE-RULES.md"),
+            ("core/retrieval/TASK-ROUTING.md",
+             "templates/instance/retrieval/TASK-ROUTING.md"),
+        )
+        for source_rel, template_rel in managed_pairs:
+            source = (PRODUCT_ROOT / source_rel).read_text(encoding="utf-8")
+            template = (PRODUCT_ROOT / template_rel).read_text(encoding="utf-8")
+            self.assertEqual(source, template, f"{source_rel} differs from {template_rel}")
+            self.assertIn("runtime run", source)
+
+        core_rules = (PRODUCT_ROOT / "core/agent-system/CORE-RULES.md").read_text(encoding="utf-8")
+        task_routing = (PRODUCT_ROOT / "core/retrieval/TASK-ROUTING.md").read_text(encoding="utf-8")
+        for tool_id in ("route", "bug", "feature", "knowledge", "check"):
+            self.assertIn(f"runtime run {tool_id}", core_rules + task_routing)
+        self.assertIn("runtime bind", core_rules)
+        self.assertIn("不得", core_rules)
+
     def test_registry_is_static_and_contains_only_approved_tools(self):
         tools = pks_runtime.list_tools()
         ids = [item["tool_id"] for item in tools]
