@@ -15,7 +15,7 @@ _ACTION_RE = re.compile(
 )
 _NEGATED_ACTION_RE = re.compile(
     r"(?:不(?:要|应|得|可|能|会)?|禁止|避免|"
-    r"\b(?:never|not)\b|do\s+not|don't|must\s+not|should\s+not)",
+    r"\\b(?:never|not)\\b|do\\s+not|don't|cannot\\s+|must\\s+not|should\\s+not|avoid\\s+)",
     re.IGNORECASE,
 )
 _POINTER_RE = re.compile(r"\.pks-workspace\.yaml", re.IGNORECASE)
@@ -41,6 +41,8 @@ def _has_positive_action_before(line: str, target_start: int) -> bool:
     if not actions:
         return False
     action = actions[-1]
+    if re.search(r"[，,；;。.!?！？]", prefix[action.end():]):
+        return False
     action_prefix = prefix[max(0, action.start() - 32):action.start()]
     return not _NEGATED_ACTION_RE.search(action_prefix)
 
