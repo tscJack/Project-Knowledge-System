@@ -44,6 +44,20 @@ class RuntimeRegistryTests(unittest.TestCase):
         self.assertEqual(report["status"], "blocked")
         self.assertTrue(all(item["status"] == "blocked" for item in report["checks"]))
 
+    def test_empty_registry_is_blocked(self):
+        report = pks_runtime.check_runtime(self.tmp, [])
+        self.assertEqual(report["status"], "blocked")
+        self.assertEqual(report["checks"][0]["name"], "Tool Registry")
+
+    def test_registry_rejects_non_python_entry(self):
+        tool = pks_runtime.RuntimeTool(
+            "bad", "非法工具", "不应执行", "scripts/command.sh",
+            "Product", "unknown", "none", "none",
+        )
+        report = pks_runtime.check_runtime(self.tmp, [tool])
+        self.assertEqual(report["status"], "blocked")
+        self.assertIn("只允许 Python", report["checks"][0]["detail"])
+
     def test_registry_duplicate_ids_are_blocked(self):
         tool = pks_runtime.TOOL_REGISTRY[0]
         report = pks_runtime.check_runtime(self.tmp, [tool, tool])
