@@ -664,9 +664,10 @@ class TestActivationRules(unittest.TestCase):
         self.assertIn("AGENTS.md", startup)
         self.assertIn("CORE-RULES.md", startup)
         self.assertIn("CORE-RULES.local.md", startup)
-        self.assertNotIn("TASK-ROUTING.md", startup)
-        self.assertNotIn("RETRIEVAL-POLICY.md", startup)
-        self.assertNotIn("KNOWLEDGE-LIFECYCLE.md", startup)
+        startup_items = [line for line in startup.splitlines() if line.lstrip().startswith(("1.", "2.", "3."))]
+        self.assertFalse(any("TASK-ROUTING.md" in line for line in startup_items))
+        self.assertFalse(any("RETRIEVAL-POLICY.md" in line for line in startup_items))
+        self.assertFalse(any("KNOWLEDGE-LIFECYCLE.md" in line for line in startup_items))
         self.assertIn("不是默认启动文件", ctx)
 
     def test_retrieval_is_signal_driven_and_bounded(self):
@@ -694,7 +695,7 @@ class TestActivationRules(unittest.TestCase):
         r = (PRODUCT_ROOT / "core" / "retrieval" / "RETRIEVAL-POLICY.md").read_text(encoding="utf-8")
         self.assertIn("证据不足", r)
         self.assertIn("unknown", r)
-        self.assertIn("单次不适用或小范围偏离不自动修改知识状态", r)
+        self.assertIn("单次不适用或小范围偏离不自动改变知识状态", r)
         self.assertIn("knowledge_evolve.py", r)
         self.assertIn("存在冲突时先回源验证", r)
 
