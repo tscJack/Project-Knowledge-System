@@ -791,7 +791,7 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         for label, invoke in runners:
             stdout = (
                 f"== PKS 初始化阶段：{label} 内部执行 ==\n"
-                f"{label} internal success detail\\n"
+                f"{label} internal success detail\n"
             )
             success = type("Process", (), {
                 "returncode": 0, "stdout": stdout, "stderr": ""
