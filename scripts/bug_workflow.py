@@ -466,13 +466,9 @@ def cmd_transition(args) -> int:
         set_fm(fm, "next_action", "提交独立复核（P0/P1 非提交者；单人模式走等价自查）")
 
     elif to == "verified":
-        # verification 门禁 + 知识/契约处置 + P0/P1 复核规则（T17/T18）
+        # verification 门禁 + 适用契约处置 + P0/P1 复核规则（T17/T18）
         sev = fm.get("severity")
         reporter = str(fm.get("reporter") or "")
-        if not args.knowledge_disposition:
-            print_zh("[暂停] verified 需要 knowledge/contract 处置记录（--knowledge-disposition，"
-                     "如 'updated KNOW-...' 或 'not-needed: 理由'）。")
-            return EXIT_PAUSED
         if sev in ("P0", "P1"):
             if args.solo:
                 fixed_date = last_transition_date(body, "fixed") or fm.get("updated_at")
@@ -497,8 +493,13 @@ def cmd_transition(args) -> int:
         if (fm.get("api_ids") or []) and not args.contract_disposition:
             print_zh("[暂停] BUG 关联 API Contract：verified 需要契约处置说明（--contract-disposition）。")
             return EXIT_PAUSED
-        body = re.sub(r"(- 修复方案：)", rf"\g<1>\n- 复核人：{reviewer}\n- 知识处置：{args.knowledge_disposition}"
-                      + (f"\n- 契约处置：{args.contract_disposition}" if args.contract_disposition else ""),
+        verification_notes = [f"- 复核人：{reviewer}"]
+        if args.knowledge_disposition:
+            verification_notes.append(f"- 知识处置：{args.knowledge_disposition}")
+        if args.contract_disposition:
+            verification_notes.append(f"- 契约处置：{args.contract_disposition}")
+        body = re.sub(r"(- 修复方案：)",
+                      lambda m: m.group(1) + "\n" + "\n".join(verification_notes),
                       body, count=1)
         set_fm(fm, "verification", "verified")
         set_fm(fm, "next_action", "无未决 follow-up 后关闭")
@@ -733,7 +734,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--reviewer", default="")
     p.add_argument("--solo", action="store_true", help="单人模式等价复核")
     p.add_argument("--self-check-date", default=None, help="等价自查日期")
-    p.add_argument("--knowledge-disposition", default="")
+    p.add_argument("--knowledge-disposition", default="", help="可选：仅在知识处置对后续复用有意义时记录")
     p.add_argument("--contract-disposition", default="")
     p.add_argument("--followups-resolved", action="store_true")
     p.add_argument("--reason", default="")

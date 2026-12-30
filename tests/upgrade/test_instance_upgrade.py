@@ -212,7 +212,19 @@ class InstanceUpgradeTest(unittest.TestCase):
         self.assertIn("仅当文件存在时读取", entry)
         self.assertIn("产品规则优先级高于所有 Instance 本地补充规则", entry)
         self.assertIn("可选本地扩展仅在存在时额外加载", context)
-        self.assertIn("默认只加载以下固定规则文件（**不超过 4 个**）", context)
+        startup = context.split("## 1. 默认启动集", 1)[1].split("## 2. 按需加载", 1)[0]
+        startup_items = [
+            line.strip() for line in startup.splitlines()
+            if line.strip().startswith(("1.", "2.", "3."))
+        ]
+        self.assertIn("1. 实例根 `AGENTS.md`；", startup_items)
+        self.assertIn("2. `agent-system/CORE-RULES.md`；", startup_items)
+        self.assertIn(
+            "3. `agent-system/CORE-RULES.local.md`（可选，仅在存在时读取）。",
+            startup_items,
+        )
+        self.assertFalse(any("TASK-ROUTING.md" in line for line in startup_items))
+        self.assertFalse(any("RETRIEVAL-POLICY.md" in line for line in startup_items))
 
     def test_cli_exposes_on_demand_upgrade_detail_options(self):
         result = subprocess.run(

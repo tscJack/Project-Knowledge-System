@@ -9,7 +9,7 @@
 | `AGENTS.md` | Managed（薄入口） | 通用 Agent 入口；只引用 Core，不复制正文 |
 | `CLAUDE.md` | Managed（薄入口） | Claude Code 入口；引用 `AGENTS.md` |
 | `agent-system/CORE-RULES.md` | Managed | 执行边界与单一事实规则 |
-| `agent-system/CONTEXT-POLICY.md` | Managed | 固定启动集声明与按需加载规则 |
+| `agent-system/CONTEXT-POLICY.md` | Managed | 按需上下文加载与异常降级规则（不是默认启动文件） |
 | `agent-system/LANGUAGE-POLICY.md` | Managed | 语言规则（简体中文 + 英文机器标识） |
 | `agent-system/KNOWLEDGE-LIFECYCLE.md` | Managed | 知识生命周期入口与核心门禁 |
 | `retrieval/TASK-ROUTING.md` | Managed | 唯一任务与角色路由入口 |

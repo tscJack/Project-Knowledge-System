@@ -229,8 +229,7 @@ class TestAcEvidenceGate(IntegrityBase):
 
     def _advance_verified(self, fid):
         return run_script("feature_workflow.py", "advance", "--instance", str(self.instance),
-                          "--feature-id", fid, "--to", "verified",
-                          "--knowledge-disposition", "not-needed: 测试")
+                          "--feature-id", fid, "--to", "verified")
 
     def _check_acceptance(self):
         return run_script("pks_check.py", "all", "--instance", str(self.instance),

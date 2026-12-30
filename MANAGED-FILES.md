@@ -59,7 +59,7 @@
 | `.pks/bootstrap-state.yaml` | B0 | 初始化里程碑 |
 | `project/PROFILE.yaml` | B1 | 唯一项目档案（`topology.repositories[].lifecycle_status` 为 Config 生命周期投影） |
 | `work/`、`knowledge/`、`memory/` 下全部记录 | 真实任务 | BUG / Feature / Knowledge / Candidate 等 |
-| `knowledge/INDEX.md` | 首条 Canonical Knowledge | 只索引 Canonical Owner |
+| `knowledge/INDEX.md` | 可选 | 人工导航提示；不要求创建或持续维护，程序化检索以 `knowledge_check.py search` 为准 |
 | `skills/` | 项目维护者按需创建 | 项目专属 Agent Skill，由项目维护者管理，产品初始化不自动安装或覆盖 |
 | `.pks/id-sequences.yaml`（可选） | 需要本地序号计数时 | 无中央服务的轻量辅助 |
 

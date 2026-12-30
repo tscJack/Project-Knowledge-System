@@ -96,9 +96,13 @@ def _record_metadata(path: Path) -> tuple[dict, str]:
 def discover_historical_records(instance: Path, request: str, task_type: str) -> dict:
     """在实例 Canonical Path 做有限历史发现，返回候选及其生命周期状态。"""
     terms = _historical_terms(request)
-    history_intent = bool(re.search(r"之前|上次|昨天|继续|类似|再次|复发|重现|既有|历史|原来", request))
-    want_features = task_type in ("new-feature", "continue-feature") or history_intent
-    want_bugs = task_type == "bug-incident" or history_intent
+    history_intent = bool(
+        re.search(r"之前|上次|昨天|继续|续作|类似|再次|复发|重现|既有|历史|原来|重复|复用|previous|prior|continue|similar|recurrent|regression|duplicate", request, re.I)
+        or BUG_RE.search(request)
+        or FEAT_RE.search(request)
+    )
+    want_features = task_type == "continue-feature" or history_intent
+    want_bugs = history_intent
     want_apis = bool(RE_API.search(request) or RE_FIELD.search(request) or re.search(r"API|接口|端点|请求|响应|字段|错误码|分页|兼容|调用方|提供方", request, re.I))
     roots = {
         "features": (instance / "work" / "features", want_features, "FEATURE.md"),
@@ -147,7 +151,9 @@ def discover_historical_records(instance: Path, request: str, task_type: str) ->
                 })
         candidates.sort(key=lambda item: (-item["score"], item["id"]))
         candidates = candidates[:5]
-        if not candidates:
+        if not enabled:
+            status = "not_checked"
+        elif not candidates:
             status = "none"
         elif len(candidates) == 1:
             status = "unique"
