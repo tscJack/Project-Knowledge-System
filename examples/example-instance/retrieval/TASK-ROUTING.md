@@ -45,14 +45,14 @@ API Contract、Integration、Documentation 是条件 Overlay，不是主 Task Ty
 | 分流准入（B-01/B-02） | `python <product_root>/pks.py runtime run bug intake --request <描述> ...` | `scripts/bug_workflow.py intake` |
 | 正式记录创建（B-03，含 ID 独占分配） | `python <product_root>/pks.py runtime run bug create --instance <Instance Path> ...` | `scripts/bug_workflow.py create`、`scripts/next_id.py`、`templates/BUG-TEMPLATE.md` |
 | 记录 Schema | 由原有 BUG Workflow / Checker 校验 | `schemas/bug.schema.json` |
-| 证据 / 根因 / 状态机 / Closeout | `python <product_root>/pks.py runtime run bug <subcommand> --instance <Instance Path> ...` | 原 `scripts/bug_workflow.py` 子命令 |
+| 证据 / 根因 / 状态机 / 条件知识处置 | `python <product_root>/pks.py runtime run bug <subcommand> --instance <Instance Path> ...` | 原 `scripts/bug_workflow.py` 子命令 |
 | ACTIVE-BUGS 投影 | `python <product_root>/pks.py runtime run bug index --instance <Instance Path>` | `scripts/bug_workflow.py index`（`state/ACTIVE-BUGS.md` 只由索引生成器维护） |
 | 完整性检查 | `python <product_root>/pks.py runtime run bug integrity --instance <Instance Path>`；必要时使用 `runtime run check` | `scripts/bug_workflow.py integrity`、`scripts/pks_check.py` |
 
-Runtime 不注入确认参数或改变 BUG 工作流的准入、状态转换、知识收尾和退出码语义。任何需要用户授权的操作仍由原有 BUG Workflow 门禁负责。
+Runtime 不注入确认参数或改变 BUG 工作流的准入、状态转换、条件触发的知识处置和退出码语义。任何需要用户授权的操作仍由原有 BUG Workflow 门禁负责。
 保障条款（路由完成不等于工作流完成）：
 
-1. 需要正式追踪的缺陷（例如 P0/P1、反复出现、根因不明、多模块影响、需要跨会话跟踪或用户明确要求登记）执行 `bug-workflow`；此时确认是既有行为偏离且无可复用主记录后，必须创建正式 BUG 记录。范围明确、可直接复现、局部低风险且无需持续追踪的小修复可走 Quick Change，不强制创建 BUG 文件。
+1. 需要正式追踪的缺陷（例如 P0/P1、反复出现、根因不明、多模块影响、需要跨会话跟踪或用户明确要求登记）必须执行 `bug-workflow`；此时确认是既有行为偏离且无可复用主记录后，必须创建正式 BUG 记录。范围明确、可直接复现、局部低风险且无需持续追踪的小修复可走 Quick Change，不强制创建 BUG 文件。
 2. 已存在同一缺陷记录时更新原记录（`--similar-bug` / duplicate 处置），不新建重复记录。
 3. 未确认疑点按 intake 分流处理，不创建正式记录。
 4. 不得因用户未单独要求"创建文档"而跳过正式记录；正式工作记录不属于普通文档，普通文档创建限制不适用于它。
