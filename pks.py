@@ -1467,7 +1467,7 @@ def _print_b1_compact_summary(output_text: str) -> None:
     if pending or unknown_count:
         detail = "、".join(pending) if pending else "其他信息"
         if unknown_count:
-            detail += f"（共 {unknown_count} 项未知信息）"
+            detail += f"（画像中记录未知项 {unknown_count} 项）"
         out("  待补充：" + detail)
 
 
