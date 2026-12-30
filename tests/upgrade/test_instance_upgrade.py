@@ -183,6 +183,16 @@ class InstanceUpgradeTest(unittest.TestCase):
         self.assertEqual(lock["product_version"], "0.1.0")
         self.assertEqual(lock["managed_files"]["agent-system/CORE-RULES.md"]["state"], "managed")
 
+    def test_cli_exposes_on_demand_upgrade_detail_options(self):
+        result = subprocess.run(
+            [PY, str(PRODUCT_ROOT / "pks.py"), "instance", "upgrade", "--help"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            shell=False, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for option in ("--details", "--show-diff", "--diff-file"):
+            self.assertIn(option, result.stdout)
+
     def test_diff_file_rejects_unknown_or_unsafe_path(self):
         for path in ("missing.md", "../outside.md", ".pks/config.yaml"):
             result, output = self._capture(diff_file=path)
