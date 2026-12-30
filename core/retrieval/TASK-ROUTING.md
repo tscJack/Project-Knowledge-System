@@ -35,7 +35,7 @@ Route Result 默认只输出到标准输出，不持久化。除非用户明确�
 
 API Contract、Integration、Documentation 是条件 Overlay，不是主 Task Type。一个任务只有一个主工作流；组合角色不启动重复工作流或生成重复记录。
 
-### 2.1 bug-workflow 统一执行入口与正式记录保障
+### 2.1 bug-workflow 执行入口与正式记录保障（统一 Runtime）
 
 路由到 `bug-workflow` 后，优先通过静态注册的 Runtime 工具执行。先从 Instance 本机配置读取 `product_root`，再使用产品根目录的 `pks.py`；Runtime 将参数转交给原有工作流脚本，不复制业务逻辑：
 
