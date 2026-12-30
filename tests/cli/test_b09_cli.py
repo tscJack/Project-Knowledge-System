@@ -999,5 +999,111 @@ class TestSecurityStatics(B09TestBase):
             self.assertNotIn(bad, text)
 
 
+class TestWizardNavigationCommandContract(unittest.TestCase):
+    """初始化向导导航命令与逐输入提示的统一契约。"""
+
+    def test_back_and_legacy_alias_return_from_repository_stage(self):
+        for command in ("back", ":back"):
+            with self.subTest(command=command):
+                with mock.patch.object(pks, "out"), \
+                        mock.patch("builtins.input", return_value=command):
+                    with self.assertRaises(pks.WizardBackToProject):
+                        pks._run_with_wizard_navigation(
+                            "repositories", pks.ask_input, "仓库输入："
+                        )
+
+    def test_back_at_first_step_is_not_treated_as_a_path(self):
+        answers = iter(["back", r"D:\\work\\workspace"])
+        with mock.patch.object(pks, "out") as output, \
+                mock.patch("builtins.input", side_effect=lambda _prompt: next(answers)):
+            value = pks._run_with_wizard_navigation(
+                "project_setup", pks.ask_input, "请输入 Workspace 路径："
+            )
+        self.assertEqual(value, r"D:\\work\\workspace")
+        messages = [str(call.args[0]) for call in output.call_args_list if call.args]
+        self.assertEqual(sum("可用操作" in message for message in messages), 2)
+        self.assertTrue(any("当前已是第 1 步" in message for message in messages))
+        self.assertTrue(any("名为 back 的相对目录" in message for message in messages))
+
+    def test_explicit_relative_path_named_back_is_preserved(self):
+        with mock.patch.object(pks, "out"), \
+                mock.patch("builtins.input", return_value=r".\\back"):
+            value = pks._run_with_wizard_navigation(
+                "project_setup", pks.ask_input, "PKS Instance 路径："
+            )
+        self.assertEqual(value, r".\\back")
+
+    def test_back_during_plan_review_returns_to_repository_configuration(self):
+        with mock.patch.object(pks, "out"), \
+                mock.patch("builtins.input", return_value="back"):
+            self.assertEqual(pks.ask_plan_review_action(), "edit_repositories")
+        with mock.patch.object(pks, "out"), \
+                mock.patch("builtins.input", return_value=":back"):
+            self.assertEqual(pks.ask_plan_review_action(), "edit_repositories")
+
+    def test_back_during_an_edit_returns_to_plan_and_discards_partial_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "workspace"
+            workspace.mkdir()
+            plan = pks.InitPlan(
+                project_name="original-project",
+                project_id="original-project",
+                workspace=str(workspace),
+                instance_name=pks.INSTANCE_NAME,
+                repositories=[
+                    pks.RepositorySpec(
+                        "backend", "https://github.com/acme/api.git", "backend"
+                    )
+                ],
+                instance_path=str(workspace / pks.INSTANCE_NAME),
+            )
+            args = argparse.Namespace(
+                project_name=None,
+                project_id=None,
+                workspace=None,
+                instance_path=None,
+            )
+            before = pks._snapshot_init_wizard_args(args)
+            answers = iter(["partially-changed-name", "back"])
+            with mock.patch.object(pks, "out"), \
+                    mock.patch("builtins.input", side_effect=lambda _prompt: next(answers)):
+                with self.assertRaises(pks.WizardBackToPlan):
+                    pks._run_with_wizard_navigation(
+                        "edit_project",
+                        pks.edit_project_settings_interactive,
+                        args,
+                        plan,
+                        local_mode=False,
+                    )
+            pks._restore_init_wizard_args(args, before)
+            self.assertEqual(vars(args), before)
+
+    def test_cancel_and_legacy_alias_abort_the_wizard_from_any_stage(self):
+        for context in (
+            "project_setup", "repositories", "plan_review",
+            "edit_project", "edit_repositories",
+        ):
+            for command in ("cancel", ":cancel"):
+                with self.subTest(context=context, command=command):
+                    with mock.patch.object(pks, "out"), \
+                            mock.patch("builtins.input", return_value=command):
+                        with self.assertRaises(pks.SystemExitWithCode) as raised:
+                            pks._run_with_wizard_navigation(
+                                context, pks.ask_input, "测试输入："
+                            )
+                    self.assertEqual(raised.exception.code, pks.EXIT_USAGE)
+                    self.assertIn("未执行 Clone", raised.exception.message)
+
+    def test_back_during_edit_aborts_the_uncommitted_edit_context(self):
+        for context in ("edit_project", "edit_repositories"):
+            with self.subTest(context=context):
+                with mock.patch.object(pks, "out"), \
+                        mock.patch("builtins.input", return_value=":back"):
+                    with self.assertRaises(pks.WizardBackToPlan):
+                        pks._run_with_wizard_navigation(
+                            context, pks.ask_input, "编辑输入："
+                        )
+
+
 if __name__ == "__main__":
     unittest.main()
