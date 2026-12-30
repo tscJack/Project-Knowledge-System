@@ -27,6 +27,7 @@ scripts/validate_instance.py、scripts/pks_check.py，不复制其核心业务�
 from __future__ import annotations
 
 import argparse
+import copy
 import dataclasses
 import datetime
 import hashlib
@@ -862,7 +863,11 @@ def render_plan(plan: InitPlan, entry: str, entry_status: str,
 
 def ask_confirm(prompt: str = "确认执行初始化？[y] 确认 / [n] 取消：") -> bool:
     try:
-        answer = input(prompt)
+        answer = (
+            ask_input(prompt)
+            if _WIZARD_NAVIGATION_CONTEXT
+            else input(prompt)
+        )
     except EOFError:
         return False
     return answer.strip().lower() in ("y", "yes", "是")
@@ -2277,17 +2282,99 @@ class WizardBackToProject(Exception):
     """交互向导在仓库配置阶段请求返回项目配置。"""
 
 
-_WIZARD_NAVIGATION_STEP = 0
+class WizardBackToPlan(Exception):
+    """编辑项目或仓库配置时请求放弃本轮编辑并返回计划确认。"""
+
+
+_WIZARD_NAVIGATION_CONTEXT: Optional[str] = None
+
+
+_WIZARD_NAVIGATION_HINTS = {
+    "project_setup": (
+        "可用操作：back=当前已是第 1 步；cancel=取消本次初始化。"
+    ),
+    "repositories": (
+        "可用操作：back=返回项目配置；cancel=取消本次初始化。"
+    ),
+    "plan_review": (
+        "可用操作：back=返回仓库配置；cancel=取消本次初始化。也可选择 1/2/3/0。"
+    ),
+    "edit_project": (
+        "可用操作：back=放弃本次项目配置修改并返回初始化计划；cancel=取消本次初始化。"
+    ),
+    "edit_repositories": (
+        "可用操作：back=放弃本次仓库配置修改并返回初始化计划；cancel=取消本次初始化。"
+    ),
+}
+
+
+def _run_with_wizard_navigation(context: str, callback, *args, **kwargs):
+    """在指定初始化向导阶段执行回调，并可靠恢复外层导航上下文。"""
+    global _WIZARD_NAVIGATION_CONTEXT
+    previous = _WIZARD_NAVIGATION_CONTEXT
+    _WIZARD_NAVIGATION_CONTEXT = context
+    try:
+        return callback(*args, **kwargs)
+    finally:
+        _WIZARD_NAVIGATION_CONTEXT = previous
+
+
+def _snapshot_init_wizard_args(args) -> dict:
+    """为可中断的计划编辑创建完整快照，避免半成品设置污染后续计划。"""
+    return copy.deepcopy(vars(args))
+
+
+def _restore_init_wizard_args(args, snapshot: dict) -> None:
+    """恢复计划编辑前的全部参数状态。"""
+    vars(args).clear()
+    vars(args).update(copy.deepcopy(snapshot))
 
 
 def ask_input(prompt: str) -> str:
-    try:
-        value = input(prompt)
-    except EOFError:
-        raise SystemExitWithCode(EXIT_USAGE, "[取消] 无法读取输入（非交互环境）。")
-    if _WIZARD_NAVIGATION_STEP == 2 and value.strip().lower() == ":back":
-        raise WizardBackToProject()
-    return value
+    """读取输入并统一处理向导导航命令；普通 CLI 输入不受影响。"""
+    while True:
+        context = _WIZARD_NAVIGATION_CONTEXT
+        if context in _WIZARD_NAVIGATION_HINTS:
+            out(_WIZARD_NAVIGATION_HINTS[context])
+            out("提示：如需将 back/cancel 作为普通字段值，请输入 =back / =cancel。")
+            if "路径" in prompt:
+                out(r"路径提示：需要名为 back/cancel 的 Windows 相对目录时，可写 .\back / .\cancel。")
+
+        try:
+            value = input(prompt)
+        except EOFError:
+            raise SystemExitWithCode(
+                EXIT_USAGE,
+                "[取消] 无法读取输入（EOF）；本次初始化已安全终止，未执行后续写入。",
+            )
+
+        literal = value.strip()
+        command = literal.casefold()
+        if context and command in ("=back", "=:back", "=cancel", "=:cancel"):
+            return literal[1:]
+
+        if context and command in ("cancel", ":cancel"):
+            raise SystemExitWithCode(
+                EXIT_USAGE,
+                "[取消] 用户取消初始化；本次未执行 Clone、Instance 创建或项目文件写入。",
+            )
+
+        if context and command in ("back", ":back"):
+            if context == "project_setup":
+                _status(
+                    "info",
+                    "当前已是第 1 步",
+                    "没有更早的配置步骤；可继续填写，或输入 cancel 取消本次初始化。",
+                )
+                continue
+            if context == "repositories":
+                raise WizardBackToProject()
+            if context == "plan_review":
+                return "back"
+            if context in ("edit_project", "edit_repositories"):
+                raise WizardBackToPlan()
+
+        return value
 
 
 # ---------------------------------------------------------------- 输入收集与 InitPlan 构建
@@ -2757,7 +2844,7 @@ def reset_wizard_repository_inputs(args) -> None:
     args.local_repo = []
 
 
-def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
+def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
     """交互向导：就地填充 args 的项目名称 / 路径 / 仓库 / 分支 / Project ID 字段。
 
     顺序（B09 增量修正）：先问项目名称，再显示 Workspace 默认路径（回车接受默认
@@ -2866,11 +2953,14 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
         chosen_inst = Path(os.path.expandvars(inst_raw)).expanduser().absolute()
     args.instance_path = str(chosen_inst)
 
-    global _WIZARD_NAVIGATION_STEP
+    global _WIZARD_NAVIGATION_CONTEXT
+    outer_context = _WIZARD_NAVIGATION_CONTEXT
+    repository_context = (
+        "edit_repositories" if outer_context == "edit_repositories" else "repositories"
+    )
     while True:
-        _WIZARD_NAVIGATION_STEP = 2
+        _WIZARD_NAVIGATION_CONTEXT = repository_context
         try:
-            out("如需修改前面的项目配置，可在本步骤任意输入提示中输入 :back 返回项目配置。")
             # 4) 按已选来源收集仓库：本地路径 / 远端 Git URL，互斥。
             _step(2)
             _section("代码仓库配置")
@@ -2985,7 +3075,7 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
                     args.project_id = id_raw
                     break
         except WizardBackToProject:
-            _WIZARD_NAVIGATION_STEP = 1
+            _WIZARD_NAVIGATION_CONTEXT = "project_setup"
             _status(
                 "info",
                 "返回项目配置",
@@ -2999,7 +3089,18 @@ def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
         else:
             break
         finally:
-            _WIZARD_NAVIGATION_STEP = 0
+            _WIZARD_NAVIGATION_CONTEXT = outer_context
+
+
+def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
+    """交互向导入口；首次进入从项目配置开始，重新录入仓库时保留编辑上下文。"""
+    context = _WIZARD_NAVIGATION_CONTEXT or "project_setup"
+    return _run_with_wizard_navigation(
+        context,
+        _wizard_collect_impl,
+        args,
+        prompt_source_mode=prompt_source_mode,
+    )
 
 
 def remote_repository_conflict(rid: str, clean_url: str, args) -> str:
@@ -3047,7 +3148,7 @@ def ask_url(prompt: str, *, repo_id: str = "", args=None) -> str:
 
 
 
-def ask_plan_review_action() -> str:
+def _ask_plan_review_action_impl() -> str:
     """初始化计划确认菜单：先确认，再开始执行；编辑不会触发任何写入。"""
     while True:
         choice = ask_input(
@@ -3055,6 +3156,8 @@ def ask_plan_review_action() -> str:
         ).strip().lower()
         if choice in ("1", "y", "yes", "是"):
             return "confirm"
+        if choice in ("back", ":back"):
+            return "edit_repositories"
         if choice == "2":
             return "edit_project"
         if choice == "3":
@@ -3062,6 +3165,11 @@ def ask_plan_review_action() -> str:
         if choice in ("", "0", "n", "no", "取消"):
             return "cancel"
         _status("warning", "选项无效", "请输入 1、2、3 或 0。")
+
+
+def ask_plan_review_action() -> str:
+    """在计划确认阶段启用统一导航命令与逐输入提示。"""
+    return _run_with_wizard_navigation("plan_review", _ask_plan_review_action_impl)
 
 
 def pin_plan_values(args, plan: InitPlan) -> None:
@@ -3139,6 +3247,7 @@ def edit_project_settings_interactive(args, plan: InitPlan, *, local_mode: bool)
 
 def edit_remote_repositories_interactive(args, plan: InitPlan) -> None:
     """重新录入当前远端模式的仓库；项目与路径设置保持不变。"""
+    out("即将重新录入仓库配置；当前仓库录入将清空，但不会修改源码目录或 Git 仓库。")
     pin_plan_values(args, plan)
     args.backend = None
     args.frontend = None
@@ -3155,6 +3264,7 @@ def edit_remote_repositories_interactive(args, plan: InitPlan) -> None:
 
 def edit_local_repositories_interactive(args, plan: InitPlan) -> None:
     """重新录入当前本地接入模式的仓库；项目与路径设置保持不变。"""
+    out("即将重新录入仓库配置；当前仓库录入将清空，但不会修改源码目录或 Git 仓库。")
     pin_plan_values(args, plan)
     args.local_repo = []
     args.local_mode = True
@@ -3762,10 +3872,31 @@ def cmd_init(args) -> int:
         if action == "cancel":
             out("已取消；本次未执行任何安装、网络访问、Clone 或写入。")
             return EXIT_USAGE
-        if action == "edit_project":
-            edit_project_settings_interactive(args, plan, local_mode=False)
-            continue
-        edit_remote_repositories_interactive(args, plan)
+        snapshot = _snapshot_init_wizard_args(args)
+        try:
+            if action == "edit_project":
+                _run_with_wizard_navigation(
+                    "edit_project",
+                    edit_project_settings_interactive,
+                    args,
+                    plan,
+                    local_mode=False,
+                )
+            else:
+                _run_with_wizard_navigation(
+                    "edit_repositories",
+                    edit_remote_repositories_interactive,
+                    args,
+                    plan,
+                )
+        except WizardBackToPlan:
+            _restore_init_wizard_args(args, snapshot)
+            _status(
+                "info",
+                "返回初始化计划",
+                "本轮未完成的修改已放弃，原计划保持不变。",
+            )
+        continue
 
     if os.environ.get(CONFIRMED_MARK) == "1":
         _status("info", "本次计划已在上次确认中授权（依赖安装后自动继续）")
@@ -4008,12 +4139,33 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
             if action == "cancel":
                 out("已取消；本次未执行任何写入。")
                 return EXIT_USAGE
-            if action == "edit_project":
-                edit_project_settings_interactive(args, plan, local_mode=True)
-                continue
-            if action == "edit_repositories":
-                edit_local_repositories_interactive(args, plan)
-                continue
+            if action == "confirm":
+                break
+            snapshot = _snapshot_init_wizard_args(args)
+            try:
+                if action == "edit_project":
+                    _run_with_wizard_navigation(
+                        "edit_project",
+                        edit_project_settings_interactive,
+                        args,
+                        plan,
+                        local_mode=True,
+                    )
+                if action == "edit_repositories":
+                    _run_with_wizard_navigation(
+                        "edit_repositories",
+                        edit_local_repositories_interactive,
+                        args,
+                        plan,
+                    )
+            except WizardBackToPlan:
+                _restore_init_wizard_args(args, snapshot)
+                _status(
+                    "info",
+                    "返回初始化计划",
+                    "本轮未完成的修改已放弃，原计划保持不变。",
+                )
+            continue
         elif not interactive and not getattr(args, "yes", False):
             _status("warning", "非交互模式必须显式提供 --yes；本次未写入。")
             return EXIT_USAGE

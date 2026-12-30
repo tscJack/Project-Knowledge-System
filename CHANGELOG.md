@@ -5,7 +5,7 @@
 ## Unreleased
 
 - **轻量任务工作流：** 为局部文案、标签、样式等低风险修改明确 quick-change 路径，默认不创建 Feature / BUG / Handoff / ADR / Candidate，不执行完整知识收尾或全量 Checker；路由发现 API、数据、安全权限、外部集成、跨端或目标角色未决等信号时增加复核提示，要求升级到适用完整流程。
-- **初始化向导返回：** 在仓库配置阶段支持输入 `:back` 返回项目配置；可修改项目名称、Project ID、代码来源、仓库结构及路径，并在返回时清空旧仓库录入，避免新旧配置混合；补充交互回归测试与中文使用说明。
+- **初始化向导导航与错误恢复：** 所有初始化输入框逐项显示当前阶段的返回/取消提示；统一支持 `back` / `:back` 返回和 `cancel` / `:cancel` 取消。覆盖项目配置、仓库配置、计划确认与计划编辑阶段；编辑中返回会恢复编辑前参数快照，仓库重新录入前明确提示清空范围；若需将命令词作为普通字段值，可用 `=back` / `=cancel` 转义；同名 Windows 相对目录可写 `.\back` / `.\cancel`。补充跨阶段导航、命令别名、路径冲突和取消边界测试。
 
 - **Agent 入口诊断：** 新增只读命令 `pks.py agent check --workspace <PATH>`，检查 Workspace 指针 Schema、Instance Config Schema、Instance 固定入口文件及 Workspace `AGENTS.md` / `CLAUDE.md` 引用；明确区分磁盘配置检查与 Harness 实际加载验证，不自动修改用户入口文件。
 - **统一工作流 CLI：** 新增 `pks.py workflow` 薄转发入口，统一调用 BUG、Feature、Route、Knowledge 与 Checker 现有脚本，沿用原参数、退出码和业务门禁，不复制工作流实现。
