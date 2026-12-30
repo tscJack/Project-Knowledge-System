@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import stat
 import subprocess
 import sys
 from dataclasses import asdict, dataclass
@@ -81,11 +82,26 @@ def list_tools() -> list[dict[str, str]]:
     return [asdict(tool) for tool in TOOL_REGISTRY]
 
 
+
+def _is_reparse_point(path: Path) -> bool:
+    """识别 Symbolic Link / Junction / Windows Reparse Point。"""
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    attributes = getattr(info, "st_file_attributes", 0)
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    return bool(attributes & reparse_flag)
+
 def _entry_error(product_root: Path, tool: RuntimeTool) -> str | None:
     root = Path(product_root).resolve()
     scripts_root = root / "scripts"
-    if scripts_root.is_symlink() or not scripts_root.is_dir():
-        return "产品 scripts 目录不存在、不是目录或为符号链接"
+    if _is_reparse_point(scripts_root):
+        return "产品 scripts 目录是 Symbolic Link / Junction / Reparse Point，已阻断"
+    if not scripts_root.is_dir():
+        return "产品 scripts 目录不存在或不是目录"
 
     raw = tool.entry_point
     if not isinstance(raw, str) or not raw or "\\" in raw:
@@ -104,8 +120,8 @@ def _entry_error(product_root: Path, tool: RuntimeTool) -> str | None:
         return "Runtime 入口只允许 Python 脚本"
 
     candidate = root.joinpath(*rel.parts)
-    if candidate.is_symlink():
-        return "注册脚本是符号链接，已阻断"
+    if _is_reparse_point(candidate):
+        return "注册脚本是 Symbolic Link / Junction / Reparse Point，已阻断"
     if not candidate.is_file():
         return "注册脚本不存在或不是普通文件"
     try:

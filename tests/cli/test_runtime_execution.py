@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import shutil
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -105,6 +106,30 @@ class RuntimeRegistryTests(unittest.TestCase):
             )
             report = pks_runtime.check_runtime(self.tmp, [tool])
             self.assertEqual(report["status"], "blocked", entry)
+
+    def test_runtime_reparse_point_detection(self):
+        info = mock.Mock()
+        info.st_mode = stat.S_IFDIR
+        info.st_file_attributes = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        with mock.patch.object(Path, "lstat", return_value=info):
+            self.assertTrue(pks_runtime._is_reparse_point(self.tmp / "scripts"))
+
+    def test_runtime_check_blocks_scripts_directory_reparse_point(self):
+        scripts = self.tmp / "scripts"
+        original_lstat = Path.lstat
+
+        def lstat_with_junction(path):
+            if path == scripts:
+                info = mock.Mock()
+                info.st_mode = stat.S_IFDIR
+                info.st_file_attributes = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+                return info
+            return original_lstat(path)
+
+        with mock.patch.object(Path, "lstat", new=lstat_with_junction):
+            report = pks_runtime.check_runtime(self.tmp, [pks_runtime.TOOL_REGISTRY[0]])
+        self.assertEqual(report["status"], "blocked")
+        self.assertIn("Junction", report["checks"][0]["detail"])
 
     def test_registry_rejects_script_symlink(self):
         target = self.tmp / "outside.py"
