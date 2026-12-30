@@ -114,7 +114,16 @@ python pks.py runtime run --json route --instance "D:/Projects/App/project-pks" 
 - `runtime bind` 的参数、写入边界和输出语义不变。
 - 所有原有底层脚本可继续由维护者直接运行；Runtime 不强制修改底层脚本入口。
 
-## 9. 第一版验收标准
+## 9. Agent 侧实际采用与受管规则同步
+
+Runtime 的目标使用者包括 Agent，不能只在 CLI 和开发者文档中提供命令。实例固定规则必须同步约定五个注册工具的调用方式：
+
+- 更新 `core/agent-system/CORE-RULES.md` 与 `templates/instance/agent-system/CORE-RULES.md`，明确读取本机 `product_root` 后，通过 `pks.py runtime run <Tool ID>` 调用五个注册工具。
+- 更新 `core/retrieval/TASK-ROUTING.md` 与 `templates/instance/retrieval/TASK-ROUTING.md`，路由通过 `runtime run route`，BUG 工作流通过 `runtime run bug`；其余已注册工具使用相同契约。
+- Core 源文件与 Instance 安装模板必须保持字节级一致；现有底层工作流参数、准入、状态门禁、授权和退出码语义不变。
+- 非注册工具（例如候选知识晋升、知识演进、专用初始化或生命周期操作）继续使用各自规则明确指定的独立命令，不允许通过 Runtime 任意执行。
+
+## 10. 第一版验收标准
 
 1. Runtime 仅公开五个明确批准的 Tool ID；未知 ID 和路径穿越不能执行。
 2. 注册表重复 ID、入口文件缺失、符号链接、越界路径均被检测并安全阻断。
@@ -122,9 +131,10 @@ python pks.py runtime run --json route --instance "D:/Projects/App/project-pks" 
 4. `run` 使用参数数组和 `shell=False`，工作目录固定为 Product Root；不注入用户确认或自动重试。
 5. `runtime run --json` 输出包含退出码和 stdout / stderr，且不泄漏原始 argv。
 6. 旧 `workflow` 命令完整兼容并复用相同执行器。
-7. 原有初始化、Agent 入口、删除安全、Instance Upgrade、Repository 生命周期和五类工作流的回归测试全部通过。
-8. Product self-check、完整 CI 及 Windows 路径 / CLI 回归通过；中文文档与产品发行清单同步更新。
+7. Agent 侧 CORE-RULES / TASK-ROUTING 与各自 Instance 模板保持一致，并指导五个注册工具通过 Runtime 调用。
+8. 原有初始化、Agent 入口、删除安全、Instance Upgrade、Repository 生命周期和五类工作流的回归测试全部通过。
+9. Product self-check、完整 CI 及 Windows 路径 / CLI 回归通过；中文文档与产品发行清单同步更新。
 
-## 10. 非目标
+## 11. 非目标
 
 第一版不提供常驻 Runtime 服务、任意 Shell/Python 命令执行、动态插件加载、远程执行、任务队列、并发调度、自动授权、自动重试或独立业务逻辑实现。
