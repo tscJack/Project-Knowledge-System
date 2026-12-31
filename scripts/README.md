@@ -29,6 +29,7 @@ python -m pip install PyYAML jsonschema
 | `pks_cli_parser.py` | CLI 参数与帮助文本的唯一解析定义；由根目录 `pks.py` 注入命令处理器与静态工具 ID，保留 `pks.build_parser()` 兼容入口 |
 | `pks_workflow_common.py` | BUG / Feature 共用 Markdown Frontmatter 读写与章节定位；通过显式匹配模式保留两类记录的历史格式差异 |
 | `pks_repository_cli.py` | Repository Lifecycle 的六个 CLI 子命令实现；由 `pks.py repo` 分发并注入兼容运行时依赖 |
+| `pks_agent_check.py` | Workspace → Instance → 固定规则文件的只读 Agent 入口诊断；由 `pks.py agent check` 兼容分发 |
 
 ### 初始化与实例配置
 
