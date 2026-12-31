@@ -18,6 +18,7 @@ _CONTEXT_NAMES = (
     "out",
     "staging_root_for",
     "probe_staging",
+    "place_staging",
     "set_repo_status",
     "_status",
     "EXIT_BLOCKED",
