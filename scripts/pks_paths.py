@@ -326,6 +326,7 @@ PRODUCT_RUNTIME_REQUIRED_FILES = (
     "scripts/route_task.py",
     "scripts/pks_instance_upgrade.py",
     "scripts/pks_repository_cli.py",
+    "scripts/pks_agent_check.py",
     "schemas/managed-files-lock.schema.json",
 )
 

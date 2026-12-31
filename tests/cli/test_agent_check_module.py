@@ -1,0 +1,46 @@
+# -*- coding: utf-8 -*-
+"""Regression tests for the extracted Agent Entry Check CLI boundary."""
+from __future__ import annotations
+
+import unittest
+from unittest import mock
+
+import pks
+import pks_agent_check
+from pks_paths import PRODUCT_RUNTIME_REQUIRED_FILES
+
+
+class AgentCheckCliModuleTests(unittest.TestCase):
+    def test_command_implementation_lives_outside_the_entrypoint(self):
+        self.assertTrue(callable(pks_agent_check.cmd_agent_check))
+        self.assertIn("run_agent_check", pks.cmd_agent_check.__code__.co_names)
+
+    def test_entrypoint_delegates_with_live_runtime_context(self):
+        args = object()
+        with mock.patch.object(pks_agent_check, "run", return_value=37) as run:
+            self.assertEqual(pks.cmd_agent_check(args), 37)
+        run.assert_called_once_with(args, pks.__dict__)
+
+    def test_runtime_context_is_refreshed_for_each_dispatch(self):
+        original = pks_agent_check.validate_against
+        sentinel = object()
+        context = dict(pks.__dict__)
+        context["validate_against"] = sentinel
+        try:
+            pks_agent_check._bind_context(context)
+            self.assertIs(pks_agent_check.validate_against, sentinel)
+        finally:
+            pks_agent_check._bind_context(pks.__dict__)
+        self.assertIs(pks_agent_check.validate_against, original)
+
+    def test_incomplete_runtime_context_is_rejected(self):
+        with self.assertRaisesRegex(RuntimeError, "context is incomplete"):
+            pks_agent_check._bind_context({})
+
+    def test_module_is_declared_as_a_required_product_runtime_file(self):
+        self.assertIn("scripts/pks_agent_check.py", pks.REQUIRED_PRODUCT_FILES)
+        self.assertIn("scripts/pks_agent_check.py", PRODUCT_RUNTIME_REQUIRED_FILES)
+
+
+if __name__ == "__main__":
+    unittest.main()
