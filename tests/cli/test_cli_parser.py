@@ -111,8 +111,8 @@ class CliParserContractTests(unittest.TestCase):
 
     def test_runtime_and_repository_help_remain_available(self):
         for argv, expected_text in [
-            (["runtime", "--help"], "受控 Runtime"),
-            (["repo", "--help"], "Repository 生命周期管理"),
+            (["runtime", "--help"], "列出静态注册的 Runtime 工具"),
+            (["repo", "--help"], "以稳定 repository_id 管理 Repository"),
             (["init", "--help"], "--local-repo"),
         ]:
             output = io.StringIO()
