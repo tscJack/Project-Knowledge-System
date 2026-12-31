@@ -87,6 +87,30 @@ class RuntimeRegistryTests(unittest.TestCase):
                 self.assertIn(tool.entry_point, manifest_runtime)
                 self.assertTrue((PRODUCT_ROOT / tool.entry_point).is_file())
 
+    def test_managed_core_and_role_rules_match_templates_and_example_instance(self):
+        manifest = json.loads(
+            (PRODUCT_ROOT / "product-manifest.json").read_text(encoding="utf-8")
+        )
+        managed_sources = [
+            (source, source.removeprefix("core/"))
+            for source in manifest.get("core_sources", [])
+        ] + [
+            (source, source)
+            for source in manifest.get("role_profiles", [])
+        ]
+        self.assertTrue(managed_sources, "Manifest must declare managed core and role sources")
+        for source_rel, instance_rel in managed_sources:
+            with self.subTest(source=source_rel):
+                source = (PRODUCT_ROOT / source_rel).read_bytes()
+                template = (
+                    PRODUCT_ROOT / "templates" / "instance" / instance_rel
+                ).read_bytes()
+                example = (
+                    PRODUCT_ROOT / "examples" / "example-instance" / instance_rel
+                ).read_bytes()
+                self.assertEqual(source, template, f"template drift: {source_rel}")
+                self.assertEqual(source, example, f"example drift: {source_rel}")
+
     def test_required_product_files_report_missing_paths(self):
         missing_path = "tools/quality/required-file-fixture.py"
         with mock.patch.object(pks, "REQUIRED_PRODUCT_FILES", [missing_path]):
