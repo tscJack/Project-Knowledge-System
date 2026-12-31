@@ -40,7 +40,7 @@ def _bind_context(context: dict) -> None:
     hook = context["save_state"]
     # pks.save_state 是本模块的兼容分发器；把它重新绑定为持久化 Hook
     # 会在 transition -> save_state -> transition 间形成递归。
-    if getattr(hook, "__pks_init_state_compat__", False):
+    if getattr(hook, "__pks_init_state_compat__", False) is True:
         hook = None
     _save_state_hook = hook
 
