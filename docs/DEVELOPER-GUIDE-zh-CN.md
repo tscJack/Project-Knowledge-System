@@ -48,6 +48,7 @@ PKS 采用文件优先、离线可用的结构。主要职责如下：
 | Repository Lifecycle CLI | `scripts/pks_repository_cli.py` | 实现 Repository 的 list / inspect / remove / move / restore / reconcile；复用 `pks.py` 运行时依赖与 `pks_paths.py` 路径事务能力 |
 | Agent 入口诊断 CLI | `scripts/pks_agent_check.py` | 只读检查 Workspace → Instance → 固定规则文件定位链；复用 `pks.py` 当前运行时上下文，不重复导入 CLI 入口 |
 | Runtime CLI | `scripts/pks_runtime.py` | 静态工具注册、固定入口检查、受控执行，以及 `runtime bind`；由 `pks.py` 注入当前运行时依赖并保留公开命令入口 |
+| 初始化展示 | `scripts/pks_init_display.py` | 集中渲染初始化计划、Agent 入口状态与成功/失败结果页；不执行初始化或改变检查结论 |
 | 通用 Agent 规则 | `core/agent-system/`、`core/retrieval/` | 固定上下文、按需加载、知识生命周期、任务路由和检索策略 |
 | Agent 薄适配 | `adapters/` | 发现和引用 PKS 入口；不复制 Core 正文 |
 | 角色能力 | `roles/` | Frontend、Backend、Full-stack 的角色视角 |
@@ -66,6 +67,7 @@ pks.py（产品 CLI 入口）
   ├── scripts/pks_repository_cli.py：Repository Lifecycle 命令实现
   ├── scripts/pks_agent_check.py：Agent 入口只读诊断实现
   ├── scripts/pks_runtime.py：Runtime 绑定、固定入口检查与受控执行
+  ├── scripts/pks_init_display.py：初始化计划与结果页展示
   ├── 命令处理与初始化编排
   ├── scripts/：路由、BUG / Feature、Knowledge、Checker
   └── templates/ + schemas/：生成和校验 Project PKS Instance

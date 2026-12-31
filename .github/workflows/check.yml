@@ -42,6 +42,8 @@ jobs:
         run: python scripts/pks_check.py product
       - name: Runtime CLI and Windows path regression tests
         run: python -m unittest discover -s tests/cli -p test_runtime_execution.py -v
+      - name: Initialization display module regression tests
+        run: python -m unittest discover -s tests/cli -p test_init_display_module.py -v
       - name: Repository Lifecycle regression tests (Windows)
         run: python -m unittest discover -s tests/repository -v
       - name: Agent entry diagnostics regression tests (Windows)
