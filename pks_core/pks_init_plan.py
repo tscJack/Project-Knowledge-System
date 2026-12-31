@@ -31,7 +31,7 @@ _CONTEXT_NAMES = (
     "out",
     "ask_input",
     "validate_branch_name",
-    "transition",
+    "now_iso",
 )
 
 
@@ -177,7 +177,11 @@ def prepare_resume_plan(args, interactive: bool) -> tuple[InitPlan, dict, str]:
         state["plan_hash"] = plan.plan_hash()
         state["last_error"] = None
         corrected_ids = "、".join(sorted(branch_overrides))
-        transition(ws_arg, state, "planned", f"用户显式修正仓库分支：{corrected_ids}")
+        state.setdefault("transitions", []).append({
+            "at": now_iso(),
+            "phase": "planned",
+            "note": f"用户显式修正仓库分支：{corrected_ids}",
+        })
 
     if plan.plan_hash() != state.get("plan_hash"):
         if snap and "instance_path" not in snap:
