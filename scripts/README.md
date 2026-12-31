@@ -22,6 +22,13 @@ python -m pip install PyYAML jsonschema
 
 ## 2. 按能力划分的脚本
 
+### 公共组件
+
+| 脚本 | 职责 |
+|---|---|
+| `pks_cli_parser.py` | CLI 参数与帮助文本的唯一解析定义；由根目录 `pks.py` 注入命令处理器与静态工具 ID，保留 `pks.build_parser()` 兼容入口 |
+| `pks_workflow_common.py` | BUG / Feature 共用 Markdown Frontmatter 读写与章节定位；通过显式匹配模式保留两类记录的历史格式差异 |
+
 ### 初始化与实例配置
 
 | 脚本 | 职责 |
@@ -71,55 +78,19 @@ python -m pip install PyYAML jsonschema
 | `pks_instance_upgrade.py` | 执行受控 Instance Upgrade：兼容性预检、受管文件差异、安装基线、备份与失败回滚 |
 | `pks_runtime.py` | 静态 Runtime 工具注册、固定入口检查与受控参数转发；不扫描开放任意脚本 |
 
-## 3. 核心命令
+## 3. 维护者常用脚本
 
-从产品仓库根目录执行。
+面向普通开发者的 pks.py 命令由 [CLI-REFERENCE-zh-CN.md](../docs/CLI-REFERENCE-zh-CN.md) 统一维护；本文件不重复列出 Runtime、Repository、初始化等公开命令及参数。
 
-普通日常使用优先从产品根目录统一入口调用，避免记忆底层脚本文件名：
+产品维护者直接运行底层脚本时，可参考以下入口：
 
-```bash
-# Runtime 工具发现与检查
-python pks.py runtime list
-python pks.py runtime check
+- 产品发行资产检查：python scripts/pks_check.py product
+- 实例全量检查：python scripts/pks_check.py all --instance /path/to/project-pks
+- 实例快速检查（报告会明确标记 Skipped）：python scripts/pks_check.py all --instance /path/to/project-pks --fast
+- 路由脚本直接调试：python scripts/route_task.py --instance /path/to/project-pks --request "任务描述"
+- 查看底层工作流脚本参数：python scripts/bug_workflow.py --help、python scripts/feature_workflow.py --help、python scripts/knowledge_check.py --help
 
-# 统一执行入口
-python pks.py runtime run route --instance /path/to/project-pks --request "任务描述"
-python pks.py runtime run bug --help
-python pks.py runtime run feature --help
-python pks.py runtime run knowledge --help
-python pks.py runtime run check all --instance /path/to/project-pks
-
-# 兼容入口
-python pks.py workflow route --instance /path/to/project-pks --request "任务描述"
-```
-
-Runtime 第一版只公开五个静态注册工具（route / bug / feature / knowledge / check）；不扫描开放任意脚本，不接受用户提供脚本路径。旧 `workflow` 命令与 `runtime run` 共用注册表和执行器。底层参数、业务门禁和退出码保持不变；维护者仍可直接运行 `python scripts/<script>.py ...`。
-
-
-
-```bash
-# 产品发行资产检查
-python scripts/pks_check.py product
-
-# 实例全量检查
-python scripts/pks_check.py all --instance /path/to/project-pks
-
-# 实例快速检查（会产生显式 Skipped）
-python scripts/pks_check.py all --instance /path/to/project-pks --fast
-
-# Repository 生命周期（产品根目录执行）
-python pks.py repo list --workspace /path/to/workspace
-python pks.py repo inspect --workspace /path/to/workspace --id backend
-python pks.py repo reconcile --workspace /path/to/workspace
-
-# 路由预览
-python scripts/route_task.py --instance /path/to/project-pks --request "任务描述"
-
-# 查看各工作流参数
-python scripts/bug_workflow.py --help
-python scripts/feature_workflow.py --help
-python scripts/knowledge_check.py --help
-```
+这些命令是维护、诊断或测试底层脚本的入口，不构成另一套日常用户 CLI。需要执行面向用户的命令时，使用产品根目录 pks.py 并查阅 CLI Reference。
 
 ## 4. 检查结果语义
 

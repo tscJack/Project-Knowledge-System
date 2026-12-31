@@ -501,19 +501,20 @@ B2 是可选的首任务发现步骤：可以执行以记录 `first_task_discove
 | B2（独立可选） | 首个任务的路由与精准发现；记录 `first_task_discovery` 里程碑 | 不是 `pks.py init` 步骤；不预建空知识域，不生成永久 Route 数据库 |
 | 日常任务 | 根据 BUG / Feature / Research 等实际工作补充记录 | 不重复执行全量初始化 |
 
-### 6.6 Repository 生命周期管理（`pks.py repo`）
+### 6.6 Repository 生命周期管理（pks.py repo）
 
-`repository_id` 是稳定身份，`path` 是可变位置。PKS 管理的是项目与 Repository 的关联生命周期，不是接管 Git 仓库：
+PKS 管理项目与 Repository 的关联生命周期，不接管 Git 仓库。repository_id 是稳定身份，path 是可变位置。
 
-- **List / Inspect（只读）**：`python pks.py repo list --workspace <workspace>` 展示 Active / Pending Revalidation / Retired；`python pks.py repo inspect --workspace <workspace> --id <id>` 查看路径、Git Root / Branch / 工作区、Profile 事实、历史 Work 引用与待处理 Task。
-- **Remove（解除关联，不是删除仓库）**：`python pks.py repo remove --workspace <workspace> --id <id> --reason "<原因>" --confirm-id <id> --yes`。存在未完成 Task 引用时默认 Blocked；影响分析会展示归属无法确定的未归属活动 Feature / BUG（不猜测归属、不修改记录），实际移除需显式 `--confirm-unclassified-work`（交互模式需额外确认）；移除最后一个 Active Repository 需显式 `--allow-empty-project`。Remove 将 Config 条目移入 `retired_repositories`、Profile 标记 `lifecycle_status: retired`，**绝不删除源码目录、Git 仓库/历史、历史 BUG/Feature/Task/Knowledge、实例或其他 Workspace 文件**。
-- **Move / Rebind**：用户或外部工具完成目录移动后，执行 `python pks.py repo move --workspace <workspace> --id <id> --path <new-path> --base workspace --confirm-id <id> --yes`。目标必须存在且为有效 Git Root；同时可访问旧/新路径时核对标准化 Remote（不一致则阻断）；旧路径不可访问或无法比对时需显式 `--confirm-same-repo`。Move 不移动目录、不 Clone、不改 Remote、不改变 Repository ID；更新后状态为 `pending_revalidation`，由 B1 重新核验成功后恢复 Active。
-- **Restore**：`python pks.py repo restore --workspace <workspace> --id <id> --path <path> --base workspace --confirm-id <id> --yes`。ID 必须在 Retired Registry 中，保留原 ID 重新加入 Config 并置为 `pending_revalidation`；B1 有限只读发现与 Profile 校验成功后才恢复 Active；失败则保持 `pending_revalidation`、说明原因并保留可恢复状态与历史记录。
-- **Reconcile（V1 只读）**：`python pks.py repo reconcile --workspace <workspace>` 检查 Config/Profile 生命周期一致性、Active/Pending 路径与 Git Root、重复 Repository ID / 重复 Git Root、Retired 关联未完成任务、未知 Repository ID 引用、Pending 长期未核验；不自动删除、移动或恢复任何 Repository。路径暂时不存在不代表用户想删除仓库。
+常见操作分为四类：
 
-生命周期与历史数据规则：Retired Repository 仍是有效历史身份，历史 BUG / Feature / Task / Knowledge 引用继续合法；但不得作为新开发任务目标，仅属于 Retired / Pending Repository 的 Commands 与 Capability 不作为当前可执行能力推荐；Pending Revalidation Repository 不得用于正常代码修改、构建和部署。Restore 并执行 B1 后，旧 Commands / Capabilities 若在最近一次 B1 核验中未再被观察到，保留历史记录但标记为失效，不再进入当前可用命令与能力；共享 Capability 保留仍然有效的 Active Scope。Config 为操作依据，Profile 的 `lifecycle_status` 是可读投影；旧 Config 缺 `status`、旧 Profile 缺 `lifecycle_status` 均按 `active` 兼容。详细参数见 [`CLI-REFERENCE-zh-CN.md`](CLI-REFERENCE-zh-CN.md) §9。
+- **查看：** List / Inspect 用于查看 Active、Pending Revalidation、Retired 状态，以及路径、Git、Profile 和历史引用。
+- **解除关联：** Remove 将 Repository 转为 Retired；不删除源码目录、Git 数据、实例或历史记录。存在未完成 Task、未归属活动 BUG / Feature 或最后一个 Active Repository 时，会按对应保护条件阻断或要求显式确认。
+- **移动映射：** Move / Rebind 只更新路径映射，不移动目录、不 Clone、不修改 Git Remote；更新后先进入 pending_revalidation，经 B1 核验成功才恢复 Active。
+- **恢复与核对：** Restore 使用原 Repository ID 重新加入并经 B1 核验；Reconcile 只读检查 Config / Profile、路径、Git Root 和历史引用，不自动修复或删除数据。
 
----
+Retired Repository 仍是有效历史身份，历史 BUG / Feature / Task / Knowledge 引用继续合法，但不能作为新开发任务目标。Pending Repository 在重新核验通过前不得用于正常开发。Config 是操作依据，Profile 中的 lifecycle_status 是可读投影。
+
+完整命令、参数、授权条件、退出码和边界案例统一见 [CLI-REFERENCE-zh-CN.md](CLI-REFERENCE-zh-CN.md) §9；本手册不重复维护另一份 Repository 命令参数清单。
 
 ### 6.7 已有本地项目接入（init 本地仓库模式）
 
@@ -1273,27 +1274,19 @@ E:\PKSData\MyProject
 
 ## 15. 命令速查表
 
-以下命令从 PKS Product Repository 根目录执行；`$Instance` 指 Project PKS Instance 根路径。
+所有面向用户的 pks.py 命令名称、参数、别名、默认路径、参数转发和退出码，统一以 [CLI-REFERENCE-zh-CN.md](CLI-REFERENCE-zh-CN.md) 为准。本手册只解释任务场景和操作原则，不维护第二份命令参数表。
 
-| 目的 | 命令 |
-|---|---|
-| 产品检查 | `python "$ProductRoot\pks.py" runtime run check product` |
-| 实例全量检查 | `python "$ProductRoot\pks.py" runtime run check all --instance "$Instance"` |
-| 实例快速检查 | `python "$ProductRoot\pks.py" runtime run check all --instance "$Instance" --fast` |
-| B0 安装 | `python scripts/b0_install.py --help` 查看完整参数 |
-| B1 Profile | `python scripts/b1_profile.py --instance "$Instance"` |
-| B2 首任务发现 | `python scripts/b2_first_task.py --instance "$Instance" --request "任务说明"` |
-| 单独预览路由 | `python "$ProductRoot\pks.py" runtime run route --instance "$Instance" --request "任务说明"` |
-| BUG 工作流 | `python "$ProductRoot\pks.py" runtime run bug --help` |
-| Feature 工作流 | `python "$ProductRoot\pks.py" runtime run feature --help` |
-| Knowledge 检查 | `python "$ProductRoot\pks.py" runtime run knowledge --help` |
-| Candidate 处置 | `python scripts/promote_candidate.py --help` |
-| Knowledge 演进 | `python scripts/knowledge_evolve.py --help` |
-| ID 生成辅助 | `python scripts/next_id.py --instance "$Instance" --type bug --slug "short-title"` |
+按任务查阅：
 
-任何写入操作前，建议先通过对应命令的 `--help` 确认参数，并检查实例 Git 状态。
+- 初始化与 init 参数：CLI Reference §2。
+- Agent 检查、Workflow 与 Runtime：CLI Reference §1。
+- 退出码与典型自动化场景：CLI Reference §3–§5。
+- 环境诊断：CLI Reference §6。
+- 删除安全预检：CLI Reference「删除操作安全预检」。
+- Repository 生命周期：CLI Reference §9。
+- Runtime 绑定与 Instance Upgrade：CLI Reference §10–§11。
 
----
+底层脚本仅供维护者按需直接调用；脚本职责和维护边界见 [scripts/README.md](../scripts/README.md)。
 
 ## 16. 产品状态与已验证范围
 

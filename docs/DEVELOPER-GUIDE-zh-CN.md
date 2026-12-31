@@ -43,13 +43,14 @@ PKS 采用文件优先、离线可用的结构。主要职责如下：
 
 | 组成 | 位置 | 主要职责 |
 |---|---|---|
-| 产品入口与编排 | `pks.py` | 面向用户的 `init`、`doctor` 和 Repository 生命周期 CLI |
+| 产品入口与编排 | `pks.py` | CLI 主入口、命令处理和初始化编排；保留 `build_parser()` 兼容接口 |
+| CLI 参数定义 | `scripts/pks_cli_parser.py` | 集中维护命令、参数、别名与帮助文本；由 `pks.py` 注入处理器与静态工具 ID |
 | 通用 Agent 规则 | `core/agent-system/`、`core/retrieval/` | 固定上下文、按需加载、知识生命周期、任务路由和检索策略 |
 | Agent 薄适配 | `adapters/` | 发现和引用 PKS 入口；不复制 Core 正文 |
 | 角色能力 | `roles/` | Frontend、Backend、Full-stack 的角色视角 |
 | 机器契约 | `schemas/` | 配置、Profile、工作记录、路由结果等结构校验 |
 | 受管模板 | `templates/` | 新实例和 BUG / Feature / Knowledge 记录模板 |
-| 确定性脚本 | `scripts/` | 初始化、路由、工作流、知识检索 / 演进、索引和检查 |
+| 确定性脚本 | `scripts/` | 初始化、路由、工作流、知识检索 / 演进、索引和检查；BUG / Feature 共用 Markdown 格式逻辑位于 `pks_workflow_common.py` |
 | 回归验证 | `tests/` | 单元测试、固定行为用例、路由金标准和跨平台回归 |
 | 示例与文档 | `examples/`、`docs/` | 合成样本、用户指南、兼容性证据和开发说明 |
 | 发行契约 | `product-manifest.json`、`MANAGED-FILES.md` | 发行资产清单与产品文件到实例文件的唯一映射 |
@@ -58,8 +59,9 @@ PKS 采用文件优先、离线可用的结构。主要职责如下：
 
 ```text
 pks.py
-  ├── 初始化 / Repository 生命周期
-  ├── scripts/：路由、BUG / Feature、Knowledge、Checker
+  ├── pks_cli_parser.py：集中定义命令、参数与帮助文本
+  ├── pks.py：处理命令并编排初始化 / Repository 生命周期
+  └── scripts/：路由、BUG / Feature、Knowledge、Checker
   └── templates/ + schemas/：生成和校验 Project PKS Instance
 
 Agent 会话
@@ -77,7 +79,7 @@ Agent 会话
 | Agent 通用规则 | `core/` | `templates/instance/` 对应受管副本、`MANAGED-FILES.md`、规则测试 |
 | Role Profile | `roles/` | `templates/instance/roles/`、Frontmatter Schema、路由测试 |
 | 数据结构或状态字段 | `schemas/` | 对应模板、脚本、示例、Checker 和测试 |
-| BUG / Feature 行为 | `scripts/bug_workflow.py` / `feature_workflow.py` | Schema、模板、固定验收用例和使用手册 |
+| BUG / Feature 行为 | `scripts/bug_workflow.py` / `feature_workflow.py` | `pks_workflow_common.py` 的共用格式能力、Schema、模板和对应测试；使用手册只描述工作步骤 |
 | Knowledge 检索与生命周期 | `scripts/knowledge_*.py`、`promote_candidate.py` | Core 检索 / 生命周期规则、模板、测试 |
 | 初始化或路径行为 | `pks.py`、`scripts/b0_install.py`、`b1_profile.py`、`pks_paths.py` | CLI 参考、用户指南、路径与 CLI 测试 |
 | 新增发行文件 | 对应目录 | `product-manifest.json`、文档导航和检查 |
@@ -161,18 +163,18 @@ CI 使用 Ubuntu 环境；涉及 Windows 路径、终端、Git 行为时，还�
 - `README.md`：产品入口、能力概览和文档导航；
 - `docs/GETTING-STARTED-zh-CN.md`：首次接触和首次初始化；
 - `docs/USER-GUIDE-zh-CN.md`：日常使用和操作细节；
-- `docs/CLI-REFERENCE-zh-CN.md`：CLI 参数与命令契约。
+- `docs/CLI-REFERENCE-zh-CN.md`：CLI 命令与参数的唯一权威来源。
 
 面向 PKS 产品维护者的内容放在：
 
 - 本指南：架构、修改入口与验证方法；
 - `CONTRIBUTING.md`：贡献边界和 PR 要求；
-- `scripts/README.md`：底层脚本职责；
+- `scripts/README.md`：底层脚本职责与维护者直接调用方式，不重复列出公开 CLI 参数；
 - `MANAGED-FILES.md`：文件映射和所有权；
 - `docs/PRODUCT-VISION.md`：产品目标与取舍原则；
 - `docs/AGENT-HARNESS-COMPATIBILITY.md`：实测兼容性证据。
 
-同一事实只保留一个权威来源。其他文档用链接指向，不复制成长篇平行说明。
+同一事实只保留一个权威来源。CLI Reference 是公开命令契约的唯一来源；User Guide 解释何时、为何及如何完成任务，不复制完整参数表；Getting Started 只保留首次使用步骤；scripts/README 只说明底层脚本职责和维护者入口。其他文档通过链接指向，不复制成长篇平行说明。
 
 ## 8. 发版前检查
 

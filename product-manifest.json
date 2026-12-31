@@ -100,7 +100,8 @@
     "tests/repository/test_lifecycle_boundary.py",
     "tests/upgrade/test_instance_upgrade.py",
     "tests/cli/test_runtime_execution.py",
-    "tests/knowledge/test_workflow_shared_helpers.py"
+    "tests/knowledge/test_workflow_shared_helpers.py",
+    "tests/cli/test_cli_parser.py"
   ],
   "examples": [
     "examples/example-instance/README.md",
@@ -176,6 +177,7 @@
     "scripts/validate_instance.py",
     "scripts/pks_instance_upgrade.py",
     "scripts/pks_workflow_common.py",
+    "scripts/pks_cli_parser.py",
     "scripts/pks_runtime.py"
   ],
   "release_note": "v0.1.0 核心能力阶段性基线（预发行）：已具备项目初始化、多仓库与生命周期管理、最小上下文和任务路由、历史发现、BUG/Feature 工作流、Knowledge 生命周期与关键词检索、产品/实例检查及跨平台回归。main CI 与 Windows CLI 回归已通过。仍有 GLM、部分知识生命周期探针、更多 Harness 及同 Harness A/B 效果验证未完成；不得宣称全 Agent / 全模型兼容。采用 Apache-2.0。",

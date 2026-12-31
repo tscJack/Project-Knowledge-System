@@ -81,6 +81,7 @@ REQUIRED_PRODUCT_FILES = [
     "scripts/pks_check.py",
     "scripts/pks_bootstrap_common.py",
     "scripts/agent_entry.py",
+    "scripts/pks_cli_parser.py",
     "scripts/pks_workflow_common.py",
     "scripts/pks_runtime.py",
     "scripts/pks_delete_guard.py",

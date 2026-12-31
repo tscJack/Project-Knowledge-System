@@ -172,36 +172,19 @@ Agent 默认直接理解并处理简单、明确、局部的任务；只有任�
 
 ## 7. 日常如何使用
 
-日常工作流也可以统一从产品根目录的 `pks.py` 调用，不必记住每个底层脚本路径：
+完成初始化后，日常开发通常不需要先执行一串 PKS 命令。直接在已接入的 Workspace 中打开 Agent，并描述真实任务即可。
 
-```powershell
-# 查看受控 Runtime 工具目录并检查固定入口
-python "$PksRoot\pks.py" runtime list
-python "$PksRoot\pks.py" runtime check
+- 简单、明确、局部的修改：Agent 按轻量路径直接处理，不强制创建正式工作记录。
+- 已有行为缺陷：根据需要进入 BUG 工作流，保留现象、根因、修复与真实回归证据。
+- 新增或扩展能力：需要需求澄清、任务拆分和验收时进入 Feature 工作流。
+- 跨仓库或跨组件任务：根据实际边界使用路由、共享契约和 Integration。
+- 长期可复用的工程发现：有实际价值时再沉淀，不要求每个任务生成知识。
 
-# 使用统一 Runtime 执行入口；底层参数保持原样
-python "$PksRoot\pks.py" runtime run route --instance "$Workspace\project-pks" --request "任务描述"
-python "$PksRoot\pks.py" runtime run bug --help
-python "$PksRoot\pks.py" runtime run feature --help
-python "$PksRoot\pks.py" runtime run knowledge --help
-python "$PksRoot\pks.py" runtime run check all --instance "$Workspace\project-pks"
+普通任务不需要手工执行 Router、全库知识检索或完整 Checker。PKS 自动化命令适用于需要明确工作流操作、只读检查或受控维护的场景。
 
-# 旧 workflow 命令继续兼容
-python "$PksRoot\pks.py" workflow bug --help
-```
+具体任务步骤和协作方式见 [使用手册第 8–10 章](USER-GUIDE-zh-CN.md)。
 
-该入口只负责转发参数并返回底层脚本退出码；BUG、Feature、Route、Knowledge 和 Checker 的原有实现、门禁与结果语义保持不变。
-
-
-日常开发中，通常只需描述真实任务：
-
-- 简单局部修改：Agent 可以按轻量路径处理，不必强制创建完整 Feature。
-- 缺陷修复：使用 BUG 工作流记录现象、证据、根因、修复和回归结果。
-- 新功能：需要计划、任务拆分和验收时，使用 Feature 工作流。
-- 可复用工程知识：任务结束时判断是否值得沉淀；不要求每个任务都生成知识。
-- 历史问题或已有功能续作：让 Agent 按历史发现规则查找相关记录，不要另建重复记录。
-
-具体操作见[使用手册第 8–10 章](USER-GUIDE-zh-CN.md)。
+命令的精确参数、别名、转发语义和退出码以 [CLI 参考](CLI-REFERENCE-zh-CN.md)为唯一权威来源；首次使用者无需在此重复学习命令清单。
 
 ## 8. 初始化后检查
 
