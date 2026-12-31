@@ -54,6 +54,8 @@ jobs:
         run: python -m unittest discover -s tests/cli -p test_init_staging_module.py -v
       - name: Initialization wizard module regression tests
         run: python -m unittest discover -s tests/cli -p test_init_wizard_module.py -v
+      - name: Initialization execution module regression tests
+        run: python -m unittest discover -s tests/cli -p test_init_execution_module.py -v
       - name: Initialization Clone module regression tests
         run: python -m unittest discover -s tests/cli -p test_init_clone_module.py -v
       - name: Clone staging and resume regression tests (Windows)

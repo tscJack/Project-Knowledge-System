@@ -37,6 +37,7 @@ python -m pip install PyYAML jsonschema
 | `pks_init_wizard.py` | 初始化项目 / 仓库交互输入、返回导航、配置编辑和计划确认；`pks.py` 保留原函数签名兼容入口，InitPlan 构建继续留在 CLI 编排层 |
 | `pks_init_clone.py` | Git 远端可达性验证、分支名称 / 实际分支检查、Clone 子进程和真实进度展示；由 `pks.py` 保留原函数签名兼容入口 |
 | `pks_init_staging.py` | 初始化 Clone staging 的 Git 完整性探测、安全放置和 B0 前置门禁；由 `pks.py` 保留原函数签名兼容入口，继续由 `execute_plan()` 统一编排 |
+| `pks_init_execution.py` | B0 / B1 子进程调用、精简结果摘要、实例最终验证和失败诊断；由 `pks.py` 保留原函数签名兼容入口，初始化顺序、状态转换与 `execute_plan()` 主编排不迁移 |
 
 ### 初始化与实例配置
 
@@ -53,7 +54,7 @@ python -m pip install PyYAML jsonschema
 
 > Repository 生命周期管理（list / inspect / remove / move / restore / reconcile）的公开入口仍是产品根 `pks.py repo`（见 `docs/CLI-REFERENCE-zh-CN.md` §9），命令实现位于 `pks_repository_cli.py`；路径解析与多文件事务写入继续以 `pks_paths.py` 为唯一权威。B1 扫描与 Profile 合并会跳过 Retired Repository，并在 Pending Repository 重新核验成功后恢复 Active。
 
-> 编排关系：`pks.py init` 按设计依次调用 `b0_install.py`（退出码 0/3/4/1 严格区分）、`b1_profile.py`，随后调用 `validate_instance.py` 与 `pks_check.py all` 做最终验证；Git 远端验证与 Clone 子进程细节由 `pks_init_clone.py` 承接；Clone / staging 状态、恢复和 B0 / B1 阶段编排仍由 `pks.py` 负责。
+> 编排关系：`pks.py init` 按设计依次调用 `b0_install.py`（退出码 0/3/4/1 严格区分）、`b1_profile.py`，随后调用 `validate_instance.py` 与 `pks_check.py all` 做最终验证；Git 远端验证与 Clone 子进程细节由 `pks_init_clone.py` 承接；B0 / B1 子进程执行辅助、最终验证和失败诊断由 `pks_init_execution.py` 承接；Clone / staging 状态、恢复和 B0 / B1 阶段顺序仍由 `pks.py` 的 `execute_plan()` 负责。
 
 ### 路由
 
