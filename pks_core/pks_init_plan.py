@@ -175,6 +175,7 @@ def prepare_resume_plan(args, interactive: bool) -> tuple[InitPlan, dict, str]:
                 repository["last_error"] = None
         state["plan_snapshot"] = plan.canonical()
         state["plan_hash"] = plan.plan_hash()
+        state["phase"] = "planned"
         state["last_error"] = None
         corrected_ids = "、".join(sorted(branch_overrides))
         state.setdefault("transitions", []).append({
