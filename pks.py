@@ -95,6 +95,7 @@ REQUIRED_PRODUCT_FILES = [
     "scripts/pks_init_wizard.py",
     "scripts/pks_init_execution.py",
     "scripts/pks_init_orchestrator.py",
+    "scripts/pks_init_finalize.py",
     "schemas/managed-files-lock.schema.json",
     "schemas/config.schema.json",
     "schemas/project-profile.schema.json",
