@@ -64,6 +64,12 @@ class InitializationWizardModuleTests(unittest.TestCase):
             self.assertEqual(pks.ask_remote_repository_topology(), "split")
         ask.assert_called_once()
 
+    def test_real_input_path_does_not_reenter_compatibility_wrapper(self):
+        with mock.patch("builtins.input", return_value="2") as terminal_input, \
+             mock.patch.object(pks, "out"):
+            self.assertEqual(pks.ask_remote_repository_topology(), "split")
+        terminal_input.assert_called_once()
+
     def test_dispatch_wrappers_forward_the_live_pks_context(self):
         callbacks_args = object()
         callbacks = (
