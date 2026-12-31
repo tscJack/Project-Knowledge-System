@@ -107,7 +107,8 @@ python /path/to/Project-Knowledge-System/pks.py runtime run --json route --reque
 - 已初始化项目（存在 `.pks-workspace.yaml`）再次 `init --workspace` → `already_initialized`（只读展示，不重复克隆代码、创建已存在的项目知识环境或覆盖现有项目档案）；
 - 仓库 ID 不得重复；相同 Git URL 不得无提示重复注册；
 - 默认完整历史 克隆，跟随远端默认分支；空仓库合法（无分支亦可完成接入）；
-- 远端仓库（`backend` / `frontend` / `app` / 附加仓库）可独立指定目标分支：交互向导在填写 URL 后询问（留空 = 远端默认分支），非交互使用对应 `--*-branch` / `--repo-branch`；本地仓库保持现有检出分支，不切换分支；分支名先经 `git check-ref-format --branch` 校验，执行前经 `git ls-remote --heads` 确认远端存在；克隆 使用 `--branch <branch>`（不启用 `--single-branch`），并校验实际检出分支与指定一致后才放置；分支不存在时明确失败，不自动回退默认分支；项目档案记录实际检出分支；\n- 初始化因远端分支不存在而暂停时，可使用 `init --resume --repo-branch ID=BRANCH` 显式修正分支；仅允许目标仓库尚未 Clone / 放置且没有临时目录或最终目录的情况，PKS 会更新原运行计划并重新验证，不删除或覆盖现场；已经进入 Clone / 放置阶段的仓库禁止通过此方式更换分支。
+- 远端仓库（`backend` / `frontend` / `app` / 附加仓库）可独立指定目标分支：交互向导在填写 URL 后询问（留空 = 远端默认分支），非交互使用对应 `--*-branch` / `--repo-branch`；本地仓库保持现有检出分支，不切换分支；分支名先经 `git check-ref-format --branch` 校验，执行前经 `git ls-remote --heads` 确认远端存在；克隆 使用 `--branch <branch>`（不启用 `--single-branch`），并校验实际检出分支与指定一致后才放置；分支不存在时明确失败，不自动回退默认分支；项目档案记录实际检出分支；
+- 初始化因远端分支不存在而暂停时，可使用 `init --resume --repo-branch ID=BRANCH` 显式修正分支；仅允许目标仓库尚未 Clone / 放置且没有临时目录或最终目录的情况，PKS 会更新原运行计划并重新验证，不删除或覆盖现场；已经进入 Clone / 放置阶段的仓库禁止通过此方式更换分支。
 - 初始化输出为简体中文（统一 Banner / 计划 / 进度 / 结果 / 失败摘要），状态同时使用中文文字与 `[完成]` 等标签；颜色仅在交互终端启用并遵循 `NO_COLOR`；终端不支持 Unicode 时降级为 ASCII 框线（亦可用 `PKS_ASCII=1` 强制）；
 - 首次交互式远端初始化在选择“远端仓库”后，会先选择仓库结构：`单仓库 / Monorepo`（填写 `--app` 对应 URL）、`前后端分离`（Backend / Frontend 均必填）或`自定义多仓库`（按 `ID=URL` 录入一个或多个）；已有本地仓库模式不显示该选择；已经通过命令行提供远端 URL 时沿用参数，不额外询问结构；
 - 非交互模式不会询问或等待输入：远端结构分别使用 `--app`、`--backend + --frontend` 或重复 `--repo ID=URL` 表达；本地结构使用重复 `--local-repo ID=PATH`；必须显式提供 `--workspace` 和 `--yes`；
