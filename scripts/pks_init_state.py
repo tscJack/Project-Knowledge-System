@@ -28,7 +28,7 @@ _save_state_hook = None
 
 def _bind_context(context: dict) -> None:
     """绑定当前 pks.py 状态依赖；保存钩子只接受外部替代实现。"""
-    global _ACTIVE_CONTEXT, _save_state_hook
+    global _save_state_hook
     required = list(_CONTEXT_NAMES) + ["save_state"]
     missing = [name for name in required if name not in context]
     if missing:
@@ -36,7 +36,6 @@ def _bind_context(context: dict) -> None:
             "Initialization state context is incomplete: " + ", ".join(missing)
         )
     globals().update({name: context[name] for name in _CONTEXT_NAMES})
-    _ACTIVE_CONTEXT = context
     hook = context["save_state"]
     # pks.save_state 是本模块的兼容分发器；把它重新绑定为持久化 Hook
     # 会在 transition -> save_state -> transition 间形成递归。
