@@ -122,7 +122,7 @@ class InitializationWizardModuleTests(unittest.TestCase):
 
     def test_live_context_refresh_and_incomplete_context_fail_closed(self):
         missing = sorted(
-            set(pks_init_wizard._CONTEXT_NAMES) | {"ask_input"}
+            (set(pks_init_wizard._CONTEXT_NAMES) | {"ask_input"})
             - set(pks.__dict__)
         )
         self.assertEqual(missing, [])
