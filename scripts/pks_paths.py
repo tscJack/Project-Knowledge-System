@@ -331,6 +331,7 @@ PRODUCT_RUNTIME_REQUIRED_FILES = (
     "scripts/pks_init_precheck.py",
     "scripts/pks_reconfigure.py",
     "scripts/pks_init_attach.py",
+    "scripts/pks_init_staging.py",
     "schemas/managed-files-lock.schema.json",
 )
 
