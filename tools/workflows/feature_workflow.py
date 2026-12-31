@@ -36,7 +36,7 @@ from pks_workflow_common import (
     save_markdown_frontmatter, split_markdown_frontmatter,
 )  # noqa: E402
 
-TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
+TEMPLATES = PRODUCT_ROOT / "templates"
 FEATURES_DIR = "work/features"
 ALLOWED = {
     "draft": {"discovery", "cancelled"},

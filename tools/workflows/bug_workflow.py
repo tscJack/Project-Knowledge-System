@@ -42,7 +42,7 @@ from pks_workflow_common import (
 )  # noqa: E402
 
 BUGS_DIR = "work/bugs"
-TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "BUG-TEMPLATE.md"
+TEMPLATE = PRODUCT_ROOT / "templates" / "BUG-TEMPLATE.md"
 ID_RE = re.compile(r"^(BUG|FEAT|KNOW|KC)-[A-Z][A-Z0-9]*-[0-9]{3,}$")
 SENSITIVE_RE = re.compile(
     r"token\s*=|Bearer\s+[A-Za-z0-9._\-]{8,}|sk-[A-Za-z0-9]{10,}"
