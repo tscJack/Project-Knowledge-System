@@ -395,7 +395,8 @@ def _print_failure_summary_impl(state: dict, *, stage: str, repo: str = "",
         else:
             out("  请先在 Git 服务页面确认正确的分支名称；PKS 不会猜测或自动切换分支。")
         out("  修正后执行：")
-        out(f'    python pks.py init --workspace "{ws}" --resume '
+        cli_entry = (PRODUCT_ROOT / "pks.py").resolve()
+        out(f'    python "{cli_entry}" init --workspace "{ws}" --resume '
             f'--repo-branch {repo}=BRANCH_NAME')
         out("    将 BRANCH_NAME 替换为你确认存在的分支名称。")
         out("    交互模式会再次要求输入与原计划一致的仓库地址；"
@@ -404,7 +405,8 @@ def _print_failure_summary_impl(state: dict, *, stage: str, repo: str = "",
             "不会删除或覆盖已有目录。")
     elif suggestion and "python pks.py init --resume" in suggestion:
         out("  恢复命令：")
-        out(f'    python pks.py init --workspace "{ws}" --resume')
+        cli_entry = (PRODUCT_ROOT / "pks.py").resolve()
+        out(f'    python "{cli_entry}" init --workspace "{ws}" --resume')
         out("    如为远端仓库，按提示提供与原计划一致的仓库地址；"
             "如为其他阶段失败，先按上方建议处理后再恢复。")
 
