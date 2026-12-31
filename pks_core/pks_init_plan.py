@@ -137,7 +137,7 @@ def prepare_resume_plan(args, interactive: bool) -> tuple[InitPlan, dict, str]:
         if rid in branch_overrides:
             # 仅允许尚未 Clone / 放置的仓库显式更换分支；不触碰任何已有源码现场。
             if (
-                r.get("status") not in ("planned", "validated", "failed", "clone_failed")
+                r.get("status") not in ("planned", "validated", "remote_verified", "failed", "clone_failed")
                 or r.get("staging_path")
                 or r.get("final_path")
             ):
