@@ -161,7 +161,7 @@ def probe_staging(rstate: dict, planned_remote: str, final: Path,
     """
     staging_raw = rstate.get("staging_path")
     staging = Path(staging_raw) if staging_raw else None
-    base = {"status": "no_staging", "detail": "未记录 staging 路径",
+    base = {"status": "no_staging", "detail": "未记录临时准备目录路径",
             "head": None, "tracked": 0, "remote": None}
     if staging is None or not staging.is_dir():
         return base
@@ -169,13 +169,13 @@ def probe_staging(rstate: dict, planned_remote: str, final: Path,
     root = git_root_of(staging)
     if root is None or not same_path(root, staging):
         return {**base, "status": "repository_corrupt",
-                "detail": f"staging Git Root 不合法：{root}"}
+                "detail": f"临时准备目录的 Git Root 不合法：{root}"}
 
     # staging 不得落入其他业务 Git 仓库（ ancestor .git 检查 ）
     ancestor = next((p for p in staging.parents if (p / ".git").exists()), None)
     if ancestor is not None and not same_path(ancestor, staging):
         return {**base, "status": "repository_corrupt",
-                "detail": f"staging 位于其他 Git 仓库内部：{ancestor}"}
+                "detail": f"临时准备目录位于其他 Git 仓库内部：{ancestor}"}
 
     # HEAD / Git 对象完整性优先于远端比较：仅有 .git 的空 staging 属 checkout 未完成，
     # 不得因缺少 origin 被误判为 remote_mismatch（BUG-B09-RESUME-001 §4）。
@@ -189,25 +189,25 @@ def probe_staging(rstate: dict, planned_remote: str, final: Path,
             if r.returncode == 0 and not (r.stdout or "").strip() \
                     and not git_operation_in_progress(staging):
                 return {"status": "checkout_ready",
-                        "detail": "空仓库 staging 已就绪（无 HEAD / tracked files，"
+                        "detail": "空仓库临时准备目录已就绪（无 HEAD / tracked files，"
                                   "符合原计划的空仓库标记）",
                         "head": None, "tracked": 0, "remote": git_remote_url(staging)}
         return {**base, "status": "checkout_incomplete",
-                "detail": "staging 无有效 HEAD（Git 对象可能未下载完成）",
+                "detail": "临时准备目录无有效 HEAD（Git 对象可能未下载完成）",
                 "remote": git_remote_url(staging)}
 
     remote = git_remote_url(staging)
     if remote is None or normalize_remote_for_compare(remote) != \
             normalize_remote_for_compare(planned_remote):
         return {**base, "status": "remote_mismatch",
-                "detail": "staging origin 与原计划不匹配（已脱敏）",
+                "detail": "临时准备目录的 origin 与原计划不匹配（已脱敏）",
                 "head": head}
 
     # 目标目录冲突 / 非法嵌套：final 已存在，或 final 与 staging 互相包含
     final_abs = final.resolve() if final.exists() else Path(final.absolute())
     if final.exists() or is_within(final_abs, staging) or is_within(staging, final_abs):
         return {**base, "status": "placement_conflict",
-                "detail": f"目标已存在或与 staging 非法嵌套：{final_abs}",
+                "detail": f"目标已存在或与临时准备目录非法嵌套：{final_abs}",
                 "head": head, "remote": remote}
 
     ops = git_operation_in_progress(staging)
@@ -219,7 +219,7 @@ def probe_staging(rstate: dict, planned_remote: str, final: Path,
     tracked = git_tracked_count(staging)
     if tracked == 0:
         return {**base, "status": "checkout_incomplete",
-                "detail": "staging 无 tracked files（不能把仅有 .git 判定为 Clone 完成）",
+                "detail": "临时准备目录没有受版本控制的文件（不能把仅有 .git 判定为克隆完成）",
                 "head": head, "remote": remote}
 
     r = subprocess.run(
@@ -231,7 +231,7 @@ def probe_staging(rstate: dict, planned_remote: str, final: Path,
                 "tracked": tracked, "remote": remote}
     if (r.stdout or "").strip():
         return {**base, "status": "checkout_incomplete",
-                "detail": "staging 工作区不干净（git status --porcelain 非空）",
+                "detail": "临时准备目录工作区不干净（git status --porcelain 非空）",
                 "head": head, "tracked": tracked, "remote": remote}
 
     actual_branch = git_current_branch(staging)
@@ -244,7 +244,7 @@ def probe_staging(rstate: dict, planned_remote: str, final: Path,
                 "branch": actual_branch}
 
     return {"status": "checkout_ready",
-            "detail": f"staging 已恢复：HEAD={head[:12]}，tracked={tracked}，"
+            "detail": f"临时准备目录已恢复：HEAD={head[:12]}，tracked={tracked}，"
                       f"分支={actual_branch or '（无法确定）'}，工作区 clean",
             "head": head, "tracked": tracked, "remote": remote,
             "branch": actual_branch}
@@ -259,11 +259,11 @@ def place_staging(plan: InitPlan, rstate: dict, spec: RepositorySpec,
     if final.exists():
         return False, f"目标目录已存在，拒绝覆盖：{final}"
     if is_within(final, staging) or is_within(staging, final):
-        return False, f"staging 与最终目录非法嵌套：{staging} / {final}"
+        return False, f"临时准备目录与最终目录非法嵌套：{staging} / {final}"
     try:
         shutil.move(str(staging), str(final))
     except Exception as e:  # noqa: BLE001
-        return False, f"目录迁移失败（staging 保留）：{e.__class__.__name__}: {e}"
+        return False, f"临时目录移动失败（现场已保留）：{e.__class__.__name__}: {e}"
     root = git_root_of(final)
     head = git_head(final)
     empty_repo = rstate.get("note") == "empty_repository"
@@ -273,7 +273,7 @@ def place_staging(plan: InitPlan, rstate: dict, spec: RepositorySpec,
             normalize_remote_for_compare(remote) != \
             normalize_remote_for_compare(spec.clone_url):
         return False, (f"放置后校验失败（Git Root / HEAD / origin）：{final}；"
-                       "staging 已移动，未写成功状态，请人工核实")
+                       "临时目录已移动，未写入成功状态，请人工核实")
     if spec.branch:
         actual_branch = git_current_branch(final)
         if actual_branch != spec.branch:
@@ -307,7 +307,7 @@ def b0_placement_gate(plan: InitPlan, state: dict) -> list[str]:
             errors.append(f"仓库 {rid} Git Root 不合法：{root}")
         empty_repo = rstate.get("note") == "empty_repository"
         if git_head(final) is None and not empty_repo:
-            errors.append(f"仓库 {rid} HEAD 缺失（可能是空 staging 目录）")
+            errors.append(f"仓库 {rid} HEAD 缺失（可能是空的临时准备目录）")
         remote = git_remote_url(final)
         if remote is None or normalize_remote_for_compare(remote) != \
                 normalize_remote_for_compare(spec.clone_url):
@@ -317,7 +317,7 @@ def b0_placement_gate(plan: InitPlan, state: dict) -> list[str]:
         staging_raw = rstate.get("staging_path")
         if staging_raw and (is_within(final, Path(staging_raw))
                             or is_within(Path(staging_raw), final)):
-            errors.append(f"仓库 {rid} 仍处于 staging 非法嵌套关系中")
+            errors.append(f"仓库 {rid} 仍与临时准备目录存在非法嵌套关系")
         if is_within(final, inst) or is_within(inst, final):
             errors.append(f"仓库 {rid} 与 PKS Instance 非法嵌套")
         if spec.branch and git_current_branch(final) != spec.branch:

@@ -104,7 +104,7 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
                             head=probe["head"], tracked_files=probe["tracked"],
                             branch=probe.get("branch"),
                             last_error_code=None, last_error_kind=None)
-            _status("done", f"已恢复仓库暂存（staging）：{rstate['id']}",
+            _status("done", f"已恢复临时准备区中的仓库：{rstate['id']}",
                     f"{probe['detail']}；不重复 Clone")
             continue
         # 其余分类一律不允许 Clone 覆盖；先保全现场并暂停 / 阻断
@@ -117,11 +117,11 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
         transition(workspace, state, "blocked" if rc_code == EXIT_BLOCKED
                    else "paused", f"{kind}: {rstate['id']}")
         _status("blocked" if rc_code == EXIT_BLOCKED else "paused",
-                f"仓库暂存探测：{rstate['id']}", f"{kind}：{probe['detail']}")
+                f"临时目录检查：{rstate['id']}", f"{kind}：{probe['detail']}")
         print_failure_summary(
-            state, stage="仓库暂存（staging）探测", repo=rstate["id"],
+            state, stage="临时目录检查", repo=rstate["id"],
             reason=probe["detail"],
-            suggestion="未执行 Clone / 放置 / B0；现场已保留，修复后运行 "
+            suggestion="尚未克隆或放置仓库，也未创建项目知识环境；临时现场已保留，修复后运行 "
                        "python pks.py init --resume", verbose=verbose)
         return rc_code
 
@@ -174,7 +174,7 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
         if not _so.strip():
             rstate["note"] = "empty_repository"
             _status("info", f"{rstate['id']} 是空仓库（尚无分支）",
-                    "将按空仓库接入，不影响后续 B0/B1")
+                    "将按空仓库接入，不影响后续项目知识环境创建和项目基础信息整理")
         set_repo_status(workspace, state, rstate["id"], "remote_verified")
         _status("done", f"远端仓库验证：{rstate['id']}",
                 f"目标分支={spec.branch_label()}")
@@ -189,7 +189,7 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             rstate["branch"] = spec.branch
         set_repo_status(workspace, state, rstate["id"], "clone_started",
                         staging_path=str(staging))
-        _status("running", f"仓库克隆：{rstate['id']}",
+        _status("running", f"项目代码准备：{rstate['id']}",
                 f"分支={spec.branch_label()}；正在接收 Git 实时进度")
         clone_started_at = time.monotonic()
         progress_reporter = clone_progress_callback(rstate["id"])
@@ -205,14 +205,14 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             set_repo_status(workspace, state, rstate["id"], "clone_failed",
                             last_error_code=rc)
             transition(workspace, state, "paused", f"clone failed: {rstate['id']}")
-            _status("failed", f"仓库克隆：{rstate['id']}",
+            _status("failed", f"项目代码准备：{rstate['id']}",
                     f"退出码 {rc}；耗时 {clone_elapsed} 秒")
             clone_cmd = "git clone" + (f" --branch {spec.branch}" if spec.branch else "") \
                 + f" -- {spec.sanitized_url()} {staging}"
             print_failure_summary(
-                state, stage="仓库克隆", repo=rstate["id"], command=clone_cmd,
+                state, stage="项目代码准备", repo=rstate["id"], command=clone_cmd,
                 reason=f"git clone 失败（退出码 {rc}）",
-                suggestion="staging 与运行状态均已保留；请检查仓库地址、分支名称与"
+                suggestion="临时准备目录与运行状态均已保留；请检查仓库地址、分支名称与"
                            "网络/凭据后运行 python pks.py init --resume",
                 raw=se, verbose=verbose)
             return EXIT_PAUSED
@@ -224,14 +224,14 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
                             probe["status"], last_error_kind=probe["status"])
             transition(workspace, state, "paused",
                        f"{probe['status']}: {rstate['id']}")
-            _status("failed", f"仓库克隆后校验：{rstate['id']}",
+            _status("failed", f"项目代码检查：{rstate['id']}",
                     f"{probe['status']}：{probe['detail']}")
             suggestion = ("请确认目标分支存在且与指定分支一致后重试；"
                           "不会自动回退到远端默认分支。"
                           if probe["status"] == "branch_mismatch" else
-                          "staging 已保留；修复后运行 python pks.py init --resume")
+                          "临时准备目录已保留；修复后运行 python pks.py init --resume")
             print_failure_summary(
-                state, stage="仓库克隆后校验", repo=rstate["id"],
+                state, stage="项目代码检查", repo=rstate["id"],
                 reason=f"{probe['status']}：{probe['detail']}",
                 suggestion=suggestion, verbose=verbose)
             return EXIT_PAUSED
@@ -241,7 +241,7 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
         set_repo_status(workspace, state, rstate["id"], "checkout_ready",
                         head=probe["head"], tracked_files=probe["tracked"],
                         branch=probe.get("branch"))
-        _status("done", f"仓库克隆：{rstate['id']}",
+        _status("done", f"项目代码准备：{rstate['id']}",
                 f"实际分支={probe.get('branch') or '（空仓库）'}；耗时 {clone_elapsed} 秒")
 
     # ---- placing：安全移动到最终目录（不覆盖、放置后完整校验）----
@@ -257,16 +257,16 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
                             "placement_started", last_error=detail[:300])
             transition(workspace, state, "blocked",
                        f"placement failed: {rstate['id']}")
-            _status("failed", f"仓库安全放置：{rstate['id']}", detail)
+            _status("failed", f"项目代码放置：{rstate['id']}", detail)
             print_failure_summary(
-                state, stage="仓库安全放置", repo=rstate["id"], reason=detail,
-                suggestion="未进入 B0；请人工核实目录状态后运行 "
+                state, stage="项目代码放置", repo=rstate["id"], reason=detail,
+                suggestion="尚未创建项目知识环境；请人工核实目录状态后运行 "
                            "python pks.py init --resume", verbose=verbose)
             return EXIT_BLOCKED
         set_repo_status(workspace, state, rstate["id"], "placed",
                         final_path=str(plan.repo_final_dir(spec).resolve()),
                         last_error=None, last_error_code=None)
-        _status("done", f"仓库安全放置：{rstate['id']}",
+        _status("done", f"项目代码放置：{rstate['id']}",
                 f"→ {plan.repo_final_dir(spec).resolve()}")
 
     # ---- B0 硬门禁（§7）：任何必需仓库未真正放置，绝不调用 B0 ----
@@ -275,20 +275,20 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
         state["last_error"] = "B0 placement gate: " + "; ".join(gate_errors[:3])
         transition(workspace, state, "blocked", "B0 gate failed")
         for e in gate_errors:
-            _status("blocked", "B0 前置门禁", e)
+            _status("blocked", "仓库准备检查", e)
         print_failure_summary(
-            state, stage="B0 前置门禁",
+            state, stage="仓库准备检查",
             reason="；".join(gate_errors[:3]),
-            suggestion="未调用 B0、未创建 / 修改 PKS Instance；运行状态已保留，"
+            suggestion="尚未创建或修改项目知识环境；运行状态已保留，"
                        "修复后运行 python pks.py init --resume", verbose=verbose)
         return EXIT_BLOCKED
-    _status("done", "B0 前置门禁",
+    _status("done", "仓库准备检查",
             "所有必需仓库均已安全放置（Git Root / HEAD / origin / tracked files 校验通过）")
 
     # ---- B0：创建 / 恢复 Project PKS Instance（复用现有脚本，严格区分退出码）----
     update_phase(workspace, state, "b0_running")
     if state["b0_status"] != "completed":
-        _status("running", "创建 PKS 项目实例（B0）",
+        _status("running", "创建项目知识环境",
                 "安装模板、独立 Git 边界、仓库关联、Agent 入口")
         rc, meaning = run_b0(plan, entry, verbose)
         if rc != 0:
@@ -296,12 +296,12 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             state["phase"] = "paused" if rc == 3 else ("blocked" if rc == 4 else "failed")
             state["last_error"] = f"B0 {meaning} (rc={rc})"
             save_state(workspace, state)
-            _status("failed", "创建 PKS 项目实例（B0）",
+            _status("failed", "创建项目知识环境",
                     f"退出码 {rc}（{meaning}）")
             print_failure_summary(
-                state, stage="创建 PKS 项目实例（B0）",
-                reason=f"B0 退出码 {rc}（{meaning}）",
-                suggestion="未运行 B1；解决原因后运行 python pks.py init --resume",
+                state, stage="创建项目知识环境",
+                reason=f"项目知识环境创建步骤退出码 {rc}（{meaning}）",
+                suggestion="尚未整理项目基础信息；解决原因后运行 python pks.py init --resume",
                 verbose=verbose)
             return {3: EXIT_PAUSED, 4: EXIT_BLOCKED}.get(rc, EXIT_ERROR)
         # 不能仅相信 stdout：读取 bootstrap-state.yaml 核对 B0 状态
@@ -313,33 +313,33 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             state["phase"] = "failed"
             state["last_error"] = "B0 bootstrap-state not completed"
             save_state(workspace, state)
-            _status("failed", "创建 PKS 项目实例（B0）",
-                    f"退出码 0 但 bootstrap-state.yaml 中 B0={b0_file_status}")
+            _status("failed", "创建项目知识环境",
+                    f"退出码 0，但初始化记录中的项目知识环境创建状态为 {b0_file_status}")
             print_failure_summary(
-                state, stage="创建 PKS 项目实例（B0）",
-                reason=f"bootstrap-state.yaml 中 B0={b0_file_status}（以文件为准，不继续 B1）",
-                suggestion="检查实例目录 .pks/bootstrap-state.yaml 与 B0 输出后运行 "
+                state, stage="创建项目知识环境",
+                reason=f"初始化记录中的项目知识环境创建状态为 {b0_file_status}（以文件为准，暂不继续整理项目基础信息）",
+                suggestion="检查实例目录中的初始化记录与环境创建结果后运行 "
                            "python pks.py init --resume", verbose=verbose)
             return EXIT_ERROR
         state["b0_status"] = "completed"
         save_state(workspace, state)
-        _status("done", "创建 PKS 项目实例（B0）", "bootstrap-state.yaml 核对通过")
+        _status("done", "创建项目知识环境", "bootstrap-state.yaml 核对通过")
 
     # ---- B1：最小 Project Profile ----
     update_phase(workspace, state, "b1_running")
     if state["b1_status"] != "completed":
-        _status("running", "生成项目最小画像（B1）", "有限只读发现")
+        _status("running", "整理项目基础信息", "有限只读发现")
         rc = run_b1(plan, project_name, verbose)
         if rc != 0:
             state["b1_status"] = b0_exit_meaning(rc)
             state["phase"] = "paused" if rc == 3 else ("blocked" if rc == 4 else "failed")
             state["last_error"] = f"B1 {state['b1_status']} (rc={rc})"
             save_state(workspace, state)
-            _status("failed", "生成项目最小画像（B1）", f"退出码 {rc}")
+            _status("failed", "整理项目基础信息", f"退出码 {rc}")
             print_failure_summary(
-                state, stage="生成项目最小画像（B1）",
-                reason=f"B1 退出码 {rc}（{state['b1_status']}）",
-                suggestion="运行状态已保留（B0 完成状态不受影响）；解决原因后运行 "
+                state, stage="整理项目基础信息",
+                reason=f"项目基础信息整理步骤退出码 {rc}（{state['b1_status']}）",
+                suggestion="运行状态已保留；已创建的项目知识环境不受影响，解决原因后运行 "
                            "python pks.py init --resume", verbose=verbose)
             return {3: EXIT_PAUSED, 4: EXIT_BLOCKED}.get(rc, EXIT_ERROR)
         boot = read_bootstrap_status(plan.instance_dir())
@@ -350,17 +350,17 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             state["phase"] = "failed"
             state["last_error"] = "B1 bootstrap-state not completed"
             save_state(workspace, state)
-            _status("failed", "生成项目最小画像（B1）",
-                    f"退出码 0 但 bootstrap-state.yaml 中 B1={b1_file_status}")
+            _status("failed", "整理项目基础信息",
+                    f"退出码 0，但初始化记录中的项目基础信息整理状态为 {b1_file_status}")
             print_failure_summary(
-                state, stage="生成项目最小画像（B1）",
-                reason=f"bootstrap-state.yaml 中 B1={b1_file_status}",
+                state, stage="整理项目基础信息",
+                reason=f"初始化记录中的项目基础信息整理状态为 {b1_file_status}",
                 suggestion="检查实例目录 project/PROFILE.yaml 后运行 "
                            "python pks.py init --resume", verbose=verbose)
             return EXIT_ERROR
         state["b1_status"] = "completed"
         save_state(workspace, state)
-        _status("done", "生成项目最小画像（B1）", "bootstrap-state.yaml 核对通过")
+        _status("done", "整理项目基础信息", "bootstrap-state.yaml 核对通过")
 
     # ---- validating：逐项最终验证 ----
     update_phase(workspace, state, "validating")

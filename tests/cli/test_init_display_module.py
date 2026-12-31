@@ -110,6 +110,8 @@ class InitializationDisplayModuleTests(unittest.TestCase):
         self.assertIn("代码仓库", completed.stdout)
         self.assertIn("dry-run", completed.stdout)
         self.assertFalse(workspace.exists())
+        for internal_phase_term in ("B0", "B1", "B2", "staging"):
+            self.assertNotIn(internal_phase_term, completed.stdout)
 
     def test_module_is_a_required_runtime_asset(self):
         self.assertIn("pks_core/pks_init_display.py", pks.REQUIRED_PRODUCT_FILES)

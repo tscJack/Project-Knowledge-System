@@ -94,10 +94,10 @@ def render_plan(plan, entry: str, entry_status: str,
         "",
         "执行范围：",
         "  1. 远端仓库验证",
-        "  2. 克隆到临时目录",
-        "  3. 仓库安全放置",
-        "  4. 创建 PKS 实例（B0）",
-        "  5. 生成项目画像（B1）",
+        "  2. 准备项目代码（先克隆到临时目录）",
+        "  3. 放置项目代码",
+        "  4. 创建项目知识环境",
+        "  5. 整理项目基础信息",
         "  6. 完成实例校验",
     ]
     if resume:
@@ -191,7 +191,7 @@ def render_initialization_result(
 ) -> None:
     """远端 Clone / 本地仓库接入共用的精简结果页；只负责展示，不改变检查结论。"""
     local_attach = source_mode.startswith("已有本地仓库")
-    mode_label = source_mode.replace("（不 Clone）", "")
+    mode_label = source_mode.replace("（不 Clone）", "").replace("远端仓库 Clone", "远端仓库接入")
     title = "初始化完成" if success else "初始化未完成"
     out(ui.completion_banner(f"{title} · {mode_label}"))
     state_label = initialization_status_label(
@@ -254,11 +254,11 @@ def render_initialization_result(
         stage_passed["B0"] and stage_passed["B1"] and validation_ok and check_ok
     )
     if checks_passed:
-        out("  B0 / B1 / 实例校验 / 完整检查均通过")
+        out("  项目知识环境创建、项目基础信息整理、实例校验与完整检查均通过")
     else:
         checks = [
-            ("B0", stage_passed["B0"]),
-            ("B1", stage_passed["B1"]),
+            ("项目知识环境创建", stage_passed["B0"]),
+            ("项目基础信息整理", stage_passed["B1"]),
             ("实例校验", validation_ok),
             ("完整检查", check_ok),
         ]
@@ -288,7 +288,7 @@ def render_initialization_result(
 
     out("后续任务")
     if success:
-        out("  B2 尚未执行；初始化仅完成有限只读发现，未运行项目构建/测试或安装依赖。")
+        out("  尚未进行首次任务深入发现；初始化仅整理了有限的项目基础信息，未运行项目构建/测试或安装依赖。")
         out("  首个真实任务将按实例 AGENTS.md 的任务路由与渐进发现规则触发。")
         if agent_entry_status == "needs_manual_merge":
             out("  下一步：先人工合并 Workspace 的 AGENTS.md，再启动 AI Agent。")
@@ -297,7 +297,7 @@ def render_initialization_result(
         else:
             out("  下一步：进入 Workspace，启动 AI Agent，开始首个真实开发任务。")
     else:
-        out("  B2 尚未执行；当前初始化未通过最终验收。")
+        out("  尚未进行首次任务深入发现；当前初始化未通过最终验收。")
         out("  下一步：先处理上方失败项及诊断信息，再恢复或重新检查。")
     _footer()
 

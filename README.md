@@ -84,7 +84,7 @@ python "$PksRoot\pks.py" init --workspace "$Workspace" --local-repo backend="D:\
 
 ## Instance Upgrade（受控升级）
 
-已有 Instance 无需重新初始化即可升级 PKS 受管规则和模板。新 Instance 在 B0 自动记录受管文件安装基线；旧 Instance 可以直接运行只读预检。升级会先检查版本/协议兼容性与文件差异，默认保护人工修改和项目自有数据，确认后才备份并应用更新，失败自动回滚。
+已有 Instance 无需重新初始化即可升级 PKS 受管规则和模板。新建项目知识环境时自动记录受管文件安装基线；旧 Instance 可以直接运行只读预检。升级会先检查版本/协议兼容性与文件差异，默认保护人工修改和项目自有数据，确认后才备份并应用更新，失败自动回滚。
 
 从当前产品仓库执行：
 

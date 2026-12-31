@@ -629,13 +629,13 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         self.assertEqual(rc, pks.EXIT_OK, out)
         # 分区（Banner 由 cmd_init 展示，CLI 用例覆盖；execute_plan 展示进度与结果）
         self.assertIn("四、初始化执行进度", out)
-        self.assertIn("初始化完成 · 远端仓库 Clone", out)
+        self.assertIn("初始化完成 · 远端仓库接入", out)
         # 状态标签与阶段顺序
         for phrase in ("[完成] 远端仓库验证：backend",
-                       "[完成] 仓库克隆：backend",
-                       "[完成] 仓库安全放置：backend",
-                       "[完成] 创建 PKS 项目实例（B0）",
-                       "[完成] 生成项目最小画像（B1）",
+                       "[完成] 项目代码准备：backend",
+                       "[完成] 项目代码放置：backend",
+                       "[完成] 创建项目知识环境",
+                       "[完成] 整理项目基础信息",
                        "[完成] 实例完整性校验",
                        "[完成] 临时目录清理",
                        "[完成] Agent 入口配置"):
@@ -646,10 +646,10 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         self.assertIn("[执行中]", out)
         # 正常模式只显示阶段级进度，不输出 B0 / B1 子脚本内部明细。
         for phrase in (
-            "[执行中] 创建 PKS 项目实例（B0）",
-            "[完成] 创建 PKS 项目实例（B0）",
-            "[执行中] 生成项目最小画像（B1）",
-            "[完成] 生成项目最小画像（B1）",
+            "[执行中] 创建项目知识环境",
+            "[完成] 创建项目知识环境",
+            "[执行中] 整理项目基础信息",
+            "[完成] 整理项目基础信息",
         ):
             self.assertIn(phrase, out)
         for hidden_detail in (
@@ -671,16 +671,16 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         self.assertIn("项目用途：演示后端。", out)
         self.assertIn("待补充：主要框架", out)
         # 最终结果页：成功状态简洁、重复字段隐藏、关键边界保留。
-        result = out.split("初始化完成 · 远端仓库 Clone", 1)[1]
+        result = out.split("初始化完成 · 远端仓库接入", 1)[1]
         for phrase in (
             "状态：可开始首个真实任务（ready_for_first_task）",
             "项目名称", "Workspace", "PKS 实例",
             "代码仓库", "backend · feature/login",
             "Agent 入口", "AGENTS.md：已创建", "CLAUDE.md：已创建",
-            "初始化检查", "B0 / B1 / 实例校验 / 完整检查均通过",
+            "初始化检查", "项目知识环境创建、项目基础信息整理、实例校验与完整检查均通过",
             "通过 ", "失败 0", "跳过 ", "阻断 0",
             "仓库完整性：通过", "后续任务",
-            "B2 尚未执行；初始化仅完成有限只读发现，未运行项目构建/测试或安装依赖。",
+            "尚未进行首次任务深入发现；初始化仅整理了有限的项目基础信息，未运行项目构建/测试或安装依赖。",
             "下一步：",
         ):
             self.assertIn(phrase, result)
@@ -693,6 +693,8 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         # 正常模式隐藏重复校验明细与原始子脚本输出
         self.assertNotIn("原始技术输出", out)
         self.assertNotIn("仓库路径可解析：backend", out)
+        for internal_phase_term in ("B0", "B1", "B2", "staging"):
+            self.assertNotIn(internal_phase_term, out)
         # 子脚本输出不再使用英文状态标签
         for bad in ("[Passed]", "[Failed]", "[Skipped]", "[Blocked]",
                     "== PKS B0", "== PKS B1", "Profile Schema 校验：Passed",
@@ -1013,7 +1015,7 @@ class TestInitUxEndToEnd(BranchExecutionBase):
             rc, out = self.run_plan(plan, entry, state)
         self.assertEqual(rc, pks.EXIT_PAUSED, out)
         self.assertIn("初始化失败摘要", out)
-        for field in ("失败阶段   ：仓库克隆", "失败仓库   ：backend",
+        for field in ("失败阶段   ：项目代码准备", "失败仓库   ：backend",
                       "失败命令   ：git clone --branch develop",
                       "失败原因", "已完成阶段 ：", "部分放置   ：",
                       "清理状态   ：尚未清理", "恢复建议   ："):
@@ -1136,13 +1138,13 @@ class TestInitializationResultSummary(unittest.TestCase):
             "初始化未完成 · 已有本地仓库接入",
             "状态：暂不可开始任务（ready_for_first_task）",
             "Project ID：demo-id",
-            "B0：通过", "B1：未通过", "实例校验：未通过", "完整检查：未通过",
+            "项目知识环境创建：通过", "项目基础信息整理：未通过", "实例校验：未通过", "完整检查：未通过",
             "通过 3 · 失败 1 · 跳过 0 · 阻断 1",
             "源码保护：未通过（接入前后快照不一致，需人工核对）",
             "AGENTS.md：已存在但需人工合并（未覆盖）",
             "CLAUDE.md：创建失败：PermissionError",
             "检查摘要：SUMMARY: 通过=3 失败=1 跳过=0 阻断=1",
-            "B2 尚未执行",
+            "尚未进行首次任务深入发现",
         ):
             self.assertIn(phrase, output)
         self.assertNotIn("下一步：进入 Workspace", output)
@@ -1226,10 +1228,10 @@ class TestBrownfieldAttach(BranchExecutionBase):
         self.assertIn("有未提交变化（保留）", output)
         # 本地接入同样只显示阶段进度；B0 / B1 成功明细默认隐藏。
         for phrase in (
-            "[执行中] 创建独立 Project PKS Instance（B0）",
-            "[完成] 创建独立 Project PKS Instance（B0）",
-            "[执行中] 生成项目最小画像（B1）",
-            "[完成] 生成项目最小画像（B1）",
+            "[执行中] 创建项目知识环境",
+            "[完成] 创建项目知识环境",
+            "[执行中] 整理项目基础信息",
+            "[完成] 整理项目基础信息",
             "[执行中] 实例完整性校验",
             "[完成] 实例完整性校验",
         ):
@@ -1254,10 +1256,10 @@ class TestBrownfieldAttach(BranchExecutionBase):
             "AGENTS.md：已存在但需人工合并（未覆盖）",
             "注意：原有 AGENTS.md 已保留",
             "初始化检查",
-            "B0 / B1 / 实例校验 / 完整检查均通过",
+            "项目知识环境创建、项目基础信息整理、实例校验与完整检查均通过",
             "源码保护：通过（原仓库接入前后 Git 状态一致）",
             "后续任务",
-            "B2 尚未执行；初始化仅完成有限只读发现，未运行项目构建/测试或安装依赖。",
+            "尚未进行首次任务深入发现；初始化仅整理了有限的项目基础信息，未运行项目构建/测试或安装依赖。",
             "下一步：先人工合并 Workspace 的 AGENTS.md",
         ):
             self.assertIn(phrase, result)
@@ -1287,7 +1289,7 @@ class TestBrownfieldAttach(BranchExecutionBase):
             "--workspace", ws, "--repo", "backend=backend", "--dry-run", "--yes")
         self.assertEqual(rc, pks.EXIT_OK, output)
         self.assertIn("dry-run", output)
-        self.assertIn("Git Clone", output)
+        self.assertIn("克隆代码", output)
         self.assertFalse((ws / pks.INSTANCE_NAME).exists())
         self.assertFalse((ws / ".pks-workspace.yaml").exists())
         self.assertEqual(pks._attach_git_snapshot(repo), before)
