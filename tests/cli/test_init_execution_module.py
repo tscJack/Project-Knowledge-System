@@ -34,12 +34,18 @@ class InitializationExecutionModuleTests(unittest.TestCase):
                 "suggestion", "raw", "verbose",
             ],
         }
+        module_dispatches = {
+            "_print_subprocess_output": "run_print_subprocess_output",
+            "run_b0": "run_b0",
+            "_print_b1_compact_summary": "run_print_b1_compact_summary",
+            "run_b1": "run_b1",
+            "final_verification": "run_final_verification",
+            "parse_check_summary": "run_parse_check_summary",
+            "print_failure_summary": "run_print_failure_summary",
+        }
         for name, expected in signatures.items():
             with self.subTest(function=name):
-                self.assertTrue(callable(getattr(pks_init_execution, name.replace("run_", "run_"), None))
-                                or name in ("_print_subprocess_output", "_print_b1_compact_summary",
-                                            "final_verification", "parse_check_summary",
-                                            "print_failure_summary"))
+                self.assertTrue(callable(getattr(pks_init_execution, module_dispatches[name])))
                 self.assertTrue(callable(getattr(pks, name)))
                 self.assertEqual(
                     list(inspect.signature(getattr(pks, name)).parameters),
