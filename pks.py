@@ -803,11 +803,6 @@ def render_plan(plan: InitPlan, entry: str, entry_status: str,
     )
 
 
-     "  6. 不覆盖任何已有文件",
-    ]
-    return "\n".join(lines)
-
-
 def ask_confirm(prompt: str = "确认执行初始化？[y] 确认 / [n] 取消：") -> bool:
     try:
         answer = (
