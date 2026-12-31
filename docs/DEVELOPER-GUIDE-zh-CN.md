@@ -50,6 +50,7 @@ PKS 采用文件优先、离线可用的结构。主要职责如下：
 | Runtime CLI | `scripts/pks_runtime.py` | 静态工具注册、固定入口检查、受控执行，以及 `runtime bind`；由 `pks.py` 注入当前运行时依赖并保留公开命令入口 |
 | 初始化展示 | `scripts/pks_init_display.py` | 集中渲染初始化计划、Agent 入口状态与成功/失败结果页；不执行初始化或改变检查结论 |
 | 初始化前安全预检 | `scripts/pks_init_precheck.py` | 集中处理 Workspace / Instance 路径安全检查、向导即时预检与 Agent 入口只读判定；`pks.py` 保留兼容入口 |
+| Reconfigure CLI | `scripts/pks_reconfigure.py` | 实现 `init --reconfigure` 的差异计划、明确授权、仓库新增和配置更新；复用 `pks.py` 当前上下文，不重复导入 CLI 入口 |
 | 通用 Agent 规则 | `core/agent-system/`、`core/retrieval/` | 固定上下文、按需加载、知识生命周期、任务路由和检索策略 |
 | Agent 薄适配 | `adapters/` | 发现和引用 PKS 入口；不复制 Core 正文 |
 | 角色能力 | `roles/` | Frontend、Backend、Full-stack 的角色视角 |
