@@ -32,7 +32,7 @@ CASES = PRODUCT_ROOT / "tests" / "routing-cases.yaml"
 
 
 def run_case(case: dict) -> tuple[str, str]:
-    args = [sys.executable, str(PRODUCT_ROOT / "scripts" / "route_task.py"),
+    args = [sys.executable, str(PRODUCT_ROOT / "tools" / "routing" / "route_task.py"),
             "--request", case["request"],
             "--project-shape", case.get("project_shape", "unknown"),
             "--project-id", "eval-project"]

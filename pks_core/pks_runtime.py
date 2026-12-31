@@ -132,10 +132,10 @@ def _entry_error(product_root: Path, tool: RuntimeTool) -> str | None:
     try:
         tools_is_reparse = _is_reparse_point(tools_root)
     except FileNotFoundError:
-        scripts_is_reparse = False
+        tools_is_reparse = False
     except OSError as exc:
         return f"无法安全检查产品 tools 目录：{exc.__class__.__name__}"
-    if scripts_is_reparse:
+    if tools_is_reparse:
         return "产品 tools 目录是符号链接 / Junction / Reparse Point，已阻断"
     try:
         if not tools_root.is_dir():
