@@ -83,7 +83,7 @@ class InitializationStagingModuleTests(unittest.TestCase):
             set(pks_init_staging._CONTEXT_NAMES) - set(pks.__dict__)
         )
         self.assertEqual(missing, [])
-        original_state_dir = pks_init_staging.state_dir
+        original_state_dir = pks.state_dir
         context = dict(pks.__dict__)
         sentinel = lambda _workspace: Path("sentinel-state-dir")
         context["state_dir"] = sentinel
