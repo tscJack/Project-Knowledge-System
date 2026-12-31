@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Shared Markdown/frontmatter helpers used by BUG and Feature workflows."""
 from __future__ import annotations
+
 import re
 from pathlib import Path
 

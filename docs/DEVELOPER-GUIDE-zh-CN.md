@@ -58,10 +58,10 @@ PKS 采用文件优先、离线可用的结构。主要职责如下：
 常见调用链：
 
 ```text
-pks.py
-  ├── pks_cli_parser.py：集中定义命令、参数与帮助文本
-  ├── pks.py：处理命令并编排初始化 / Repository 生命周期
-  └── scripts/：路由、BUG / Feature、Knowledge、Checker
+pks.py（产品 CLI 入口）
+  ├── scripts/pks_cli_parser.py：集中定义命令、参数与帮助文本
+  ├── 命令处理与初始化 / Repository 生命周期编排
+  ├── scripts/：路由、BUG / Feature、Knowledge、Checker
   └── templates/ + schemas/：生成和校验 Project PKS Instance
 
 Agent 会话

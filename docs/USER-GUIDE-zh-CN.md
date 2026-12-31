@@ -512,7 +512,7 @@ PKS 管理项目与 Repository 的关联生命周期，不接管 Git 仓库。re
 - **移动映射：** Move / Rebind 只更新路径映射，不移动目录、不 Clone、不修改 Git Remote；更新后先进入 pending_revalidation，经 B1 核验成功才恢复 Active。
 - **恢复与核对：** Restore 使用原 Repository ID 重新加入并经 B1 核验；Reconcile 只读检查 Config / Profile、路径、Git Root 和历史引用，不自动修复或删除数据。
 
-Retired Repository 仍是有效历史身份，历史 BUG / Feature / Task / Knowledge 引用继续合法，但不能作为新开发任务目标。Pending Repository 在重新核验通过前不得用于正常开发。Config 是操作依据，Profile 中的 lifecycle_status 是可读投影。
+Retired Repository 仍是有效历史身份，历史 BUG / Feature / Task / Knowledge 引用继续合法，但不能作为新开发任务目标；其历史 Commands / Capabilities 不作为当前可执行能力推荐。Pending Repository 在重新核验通过前不得用于正常代码修改、构建或部署。Config 是操作依据，Profile 中的 lifecycle_status 是可读投影。
 
 完整命令、参数、授权条件、退出码和边界案例统一见 [CLI-REFERENCE-zh-CN.md](CLI-REFERENCE-zh-CN.md) §9；本手册不重复维护另一份 Repository 命令参数清单。
 

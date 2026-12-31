@@ -10,7 +10,7 @@ import argparse
 from collections.abc import Callable, Iterable, Mapping
 
 
-def build_parser(*, handlers: Mapping[str, Callable[..., int]], workflow_tool_ids: Iterable[str], runtime_tool_ids: Iterable[str]) -> argparse.ArgumentParser:
+def build_parser(\n    *,\n    handlers: Mapping[str, Callable[..., int]],\n    workflow_tool_ids: Iterable[str],\n    runtime_tool_ids: Iterable[str],\n) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pks.py",
         description="PKS 简化项目接入与自动初始化 CLI（普通开发者入口）",
