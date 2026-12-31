@@ -2,7 +2,9 @@
 """Regression tests for the extracted Agent Entry Check CLI boundary."""
 from __future__ import annotations
 
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -38,6 +40,28 @@ class AgentCheckCliModuleTests(unittest.TestCase):
         finally:
             pks_agent_check._bind_context(pks.__dict__)
         self.assertIs(pks_agent_check.validate_against, original)
+
+    def test_direct_python_entrypoint_runs_agent_check_without_duplicate_pks_import(self):
+        with tempfile.TemporaryDirectory(prefix="pks-agent-check-main-") as workspace:
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(PRODUCT_ROOT / "pks.py"),
+                    "agent",
+                    "check",
+                    "--workspace",
+                    workspace,
+                ],
+                cwd=PRODUCT_ROOT,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                shell=False,
+                timeout=30,
+            )
+        self.assertEqual(completed.returncode, pks.EXIT_BLOCKED, completed.stdout + completed.stderr)
+        self.assertIn("Agent 入口检查（只读）", completed.stdout)
+        self.assertIn("Workspace 指针", completed.stdout)
 
     def test_incomplete_runtime_context_is_rejected(self):
         with self.assertRaisesRegex(RuntimeError, "context is incomplete"):
