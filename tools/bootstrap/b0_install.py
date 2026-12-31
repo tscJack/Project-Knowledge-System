@@ -235,7 +235,7 @@ def run(args: argparse.Namespace) -> int:
         return EXIT_ERROR
     pending: list[str] = []
 
-    print_zh("== PKS 初始化阶段：B0 项目安装与关联 ==")
+    print_zh("== 创建 PKS 项目实例 ==")
     print_zh(f"Workspace 根目录：{workspace}")
     print_zh(f"实例目标目录    ：{target}"
              + ("（--instance-path 独立路径模式）" if instance_path_mode else ""))
@@ -315,7 +315,7 @@ def run(args: argparse.Namespace) -> int:
                 pending_items=["B0-03：等待独立 Git 边界（用户手动 init 或授权 --git）"],
             )
             dump_yaml(state, target / ".pks" / "bootstrap-state.yaml")
-            _zh("paused", "B0 状态：paused（.pks/bootstrap-state.yaml 已记录断点）")
+            _zh("paused", "实例创建已暂停（.pks/bootstrap-state.yaml 已记录恢复位置）")
             return EXIT_PAUSED
     else:
         _zh("done", "目录已存在 Git 仓库", "保留现有 remote / 分支，不做任何改写")
@@ -447,13 +447,13 @@ def run(args: argparse.Namespace) -> int:
         dump_yaml(state, target / ".pks" / "bootstrap-state.yaml")
 
     print_zh("")
-    print_zh("== PKS 初始化阶段摘要：B0 项目安装与关联 ==")
+    print_zh("== 项目实例创建结果 ==")
     print_zh(f"实例根目录：{target}")
     print_zh(f"已关联仓库：{', '.join(config['repositories']) or '（暂无，用户选择稍后关联）'}")
     print_zh(f"Agent 入口：{args.entry}")
     print_zh(f"Git 已初始化：{'是' if git_root is not None else '否'}")
     print_zh(f"待处理项：{pending or '无'}")
-    print_zh(f"B0 阶段状态：{stage_status}")
+    print_zh(f"实例创建状态：{'完成' if stage_status == 'completed' else '待处理'}")
     try:
         from pks_instance_upgrade import initialize_managed_lock
         if initialize_managed_lock(target, PRODUCT_ROOT, product_version):
@@ -463,7 +463,7 @@ def run(args: argparse.Namespace) -> int:
         # B0 仍可完成；升级器会把缺少基线的旧文件标为需人工审查，不会自动覆盖。
         _zh("warning", "未能自动记录受管文件安装基线",
             f"{exc.__class__.__name__}: {exc}；后续升级将要求逐文件确认")
-    print_zh("下一步：生成项目最小画像 B1（python tools/bootstrap/b1_profile.py --instance <实例根>）")
+    print_zh("下一步：生成项目最小画像（python tools/bootstrap/b1_profile.py --instance <实例根>）")
     return EXIT_OK
 
 
