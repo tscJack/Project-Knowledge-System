@@ -176,6 +176,7 @@ class InitializationPlanModuleTests(unittest.TestCase):
             self.assertEqual(rebuilt.repositories[0].branch, "release")
             self.assertEqual(rebuilt.plan_hash(), loaded_state["plan_hash"])
             self.assertEqual(loaded_state["plan_snapshot"], rebuilt.canonical())
+            self.assertEqual(loaded_state["phase"], "planned")
             self.assertEqual(
                 pks.repo_state(loaded_state, "backend")["status"], "planned"
             )
