@@ -74,15 +74,16 @@ class RuntimeRegistryTests(unittest.TestCase):
         )
         self.assertEqual(knowledge_tool["entry_point"], "tools/knowledge/knowledge_check.py")
 
-    def test_runtime_entries_are_covered_by_product_completeness_contracts(self):
+    def test_runtime_entries_are_covered_by_manifest_runtime_assets(self):
         manifest = json.loads(
             (PRODUCT_ROOT / "product-manifest.json").read_text(encoding="utf-8")
         )
-        required = set(pks.REQUIRED_PRODUCT_FILES)
         manifest_runtime = set(manifest.get("runtime_scripts") or [])
         for tool in pks_runtime.TOOL_REGISTRY:
             with self.subTest(tool=tool.tool_id):
-                self.assertIn(tool.entry_point, required)
+                # Runtime 注册表负责允许执行哪些工具；Manifest runtime_scripts
+                # 负责发行资产登记。REQUIRED_PRODUCT_FILES 是 init/doctor
+                # 的最小前置清单，语义不同，不要求所有工具都列入其中。
                 self.assertIn(tool.entry_point, manifest_runtime)
                 self.assertTrue((PRODUCT_ROOT / tool.entry_point).is_file())
 
