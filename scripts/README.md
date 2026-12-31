@@ -30,6 +30,7 @@ python -m pip install PyYAML jsonschema
 | `pks_workflow_common.py` | BUG / Feature 共用 Markdown Frontmatter 读写与章节定位；通过显式匹配模式保留两类记录的历史格式差异 |
 | `pks_repository_cli.py` | Repository Lifecycle 的六个 CLI 子命令实现；由 `pks.py repo` 分发并注入兼容运行时依赖 |
 | `pks_agent_check.py` | Workspace → Instance → 固定规则文件的只读 Agent 入口诊断；由 `pks.py agent check` 兼容分发 |
+| `pks_init_display.py` | 初始化计划、入口状态标签与初始化结果页展示；由 `pks.py` 保留兼容函数入口并注入当前 CLI 上下文 |
 
 ### 初始化与实例配置
 
