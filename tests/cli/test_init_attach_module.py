@@ -50,9 +50,11 @@ class BrownfieldAttachModuleTests(unittest.TestCase):
     def test_compatibility_wrappers_pass_live_pks_context(self):
         args, repo_path = object(), Path("existing-repository")
         with mock.patch.object(
-            pks_init_attach, "run_collect_local_repository_specs_interactive"
+            pks_init_attach, "run_collect_local_repository_specs_interactive",
+            return_value=None,
         ) as collect:
-            self.assertIsNone(pks.collect_local_repository_specs_interactive(args))
+            result = pks.collect_local_repository_specs_interactive(args)
+            self.assertIsNone(result)
             collect.assert_called_once_with(args, pks.__dict__)
         with mock.patch.object(
             pks_init_attach, "run_attach_git_snapshot", return_value={"head": "abc"}
