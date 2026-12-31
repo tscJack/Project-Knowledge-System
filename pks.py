@@ -777,7 +777,12 @@ def read_bootstrap_status(instance: Path) -> Optional[dict]:
         return None
     try:
         with open(p, "r", encoding="utf-8") as f:
-            return yaml.safe_loadef _print_subprocess_output(text: str, verbose: bool, stream_name: str,
+            return yaml.safe_load(f)
+    except Exception:
+        return None
+
+
+def _print_subprocess_output(text: str, verbose: bool, stream_name: str,
                              label: str) -> None:
     return _pks_init_execution.run_print_subprocess_output(
         text, verbose, stream_name, label, globals()
@@ -818,11 +823,6 @@ def final_verification(plan: InitPlan,
 
 def parse_check_summary(summary: str) -> dict:
     return _pks_init_execution.run_parse_check_summary(summary, globals())
-
-
-
-ounts[key] = int(m.group(1))
-    return counts
 
 
 # ---------------------------------------------------------------- 执行管线
