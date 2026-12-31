@@ -102,6 +102,7 @@ class InitializationPrecheckModuleTests(unittest.TestCase):
 
     def test_runtime_context_is_refreshed_and_incomplete_context_is_rejected(self):
         required = pks_init_precheck._CONTEXT_PATH_NAMES
+        self.assertIn("STATE_DIRNAME", required)
         context = dict(pks.__dict__)
         sentinel = object()
         context["state_file"] = sentinel

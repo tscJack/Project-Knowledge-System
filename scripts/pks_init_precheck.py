@@ -216,7 +216,7 @@ def decide_agent_entry(workspace: Path) -> tuple[str, str]:
 
 
 _CONTEXT_PATH_NAMES = (
-    "state_file", "nearest_existing_git_root", "product_git_root",
+    "STATE_DIRNAME", "state_file", "nearest_existing_git_root", "product_git_root",
     "is_within", "same_path",
 )
 
