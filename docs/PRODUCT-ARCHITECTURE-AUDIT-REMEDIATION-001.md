@@ -11,13 +11,13 @@
 
 | 优先级 | 编号 | 问题 / 风险 | 源码与文档定位 | 修改边界 | 验收标准 |
 |---|---|---|---|---|---|
-| P1 | AUD-01 | 知识检索权威规则仍调用已迁移的 `scripts/knowledge_check.py`，与当前 `tools/knowledge/knowledge_check.py` 和 Runtime 注册入口不一致，可能导致 Agent 主路径不可执行。 | `core/retrieval/RETRIEVAL-POLICY.md` §1.3；同步副本 `templates/instance/retrieval/RETRIEVAL-POLICY.md`、`examples/example-instance/retrieval/RETRIEVAL-POLICY.md`；真实入口 `pks_core/pks_runtime.py` TOOL_REGISTRY；参数契约 `tools/knowledge/knowledge_check.py` main。 | 只修正命令入口与参数示例，保留检索触发、降级、可信度和停止规则；三份规则文本保持一致；不改搜索算法。 | 文档命令可由 Runtime 静态注册的 knowledge 工具实际执行；多关键词参数与底层 CLI 一致；旧入口不再出现；三份文件一致；相关文档/Runtime 测试通过。 |
-| P1 | AUD-02 | Runtime CLI 上下文通过模块全局变量注入，存在隐式耦合；当前同步 CLI 由每次 bind 刷新上下文，尚无并发调用的产品契约，风险需先区分理论风险与真实缺陷。 | `pks_core/pks_runtime.py` `_CLI_CONTEXT_NAMES`、`_bind_cli_context`；`pks.py` Runtime 分发与绑定位置；`tests` Runtime/CLI 测试。 | 先补充复现测试并确认实际调用模型；仅将隐式全局依赖改为显式上下文/依赖参数；不改工具注册表、安全检查、CLI 参数和退出码。若无可复现行为风险，记录证据后不做结构性改动。 | 重复调用不残留前次上下文；并行/隔离调用不串值；既有 monkeypatch 测试能力保留或以明确依赖注入替代；Runtime 全量测试及 CLI 回归通过。 |
-| P1 | AUD-03 | `pks.py` 的初始化必要文件清单与 Manifest 的发行资产清单用途不同；当前缺少自动回归约束，Runtime 固定入口可能在新增/迁移时漏出必要文件清单或 Manifest。 | `pks.py` `REQUIRED_PRODUCT_FILES`；`product-manifest.json`；`tools/quality/pks_check.py`；相关产品完整性测试。 | 不引入自动扫描并执行所有脚本；先梳理清单消费方、Manifest 语义与测试；采用最小的单一权威来源或一致性校验，不改变检查结果的安全含义。 | 必需文件缺失可稳定失败并指出路径；非必需文件不会误报；清单与实际固定入口一致；不自动放开 Runtime 工具；相关测试通过。 |
-| P2 | AUD-04 | `pks.py` 仍承担较多兼容包装与编排职责，模块拆分后边界需要持续验证，避免入口文件重新膨胀。 | `pks.py` 导入区、兼容包装函数、命令 handler；`pks_core/pks_cli_parser.py`；`pks_core/pks_init_*.py`。 | 只针对已确认重复或跨层职责实施单点迁移；不整体重写入口，不改变公开函数/CLI 行为，不为追求文件数量而拆分。 | CLI help、参数解析、命令退出码、交互流程、resume/reconfigure 行为保持兼容；迁移前后测试覆盖一致；无无意义转发层。 |
-| P2 | AUD-05 | 核心规则、实例模板、示例副本可能发生内容漂移，使新建 Instance 与产品默认规则不一致。 | `core/agent-system`、`core/retrieval`；`templates/instance`；`examples/example-instance`；受管文件清单与同步测试。 | 只对确认应同步的受管文件建立一致性检查；保留明确允许实例本地化的文件边界；不覆盖用户保留文件，不扩大升级覆盖范围。 | 应同步副本差异可被测试发现；允许本地化文件不被强制覆盖；升级三方比较与 preserved_local 语义不变。 |
-| P2 | AUD-06 | 初始化/升级/Runtime 失败恢复提示需要持续满足可操作性，避免只输出错误后中断而未说明安全重试和现场保留。 | `pks.py` 异常处理；`pks_core/pks_init_*.py`；`pks_core/pks_instance_upgrade.py`；`pks_core/pks_runtime.py`。 | 仅补齐缺失的错误分类与恢复指引；不自动清理现场、不自动覆盖、不猜测修复值、不改变失败退出码。 | 可恢复、需用户修正、被安全阻断三类结果有明确下一步；说明现场保留与重试条件；不泄露凭据/绝对敏感信息；失败路径测试通过。 |
-| P3 | AUD-07 | 架构复杂度可能随持续拆分增加，缺少以产品目标为依据的约束，存在为整洁而增加抽象的风险。 | `docs/PRODUCT-VISION.md`；`docs/DESIGN-BASELINE.md`；`pks_core/` 模块依赖关系。 | 不新增框架、服务层或通用插件机制；只在真实重复、故障隔离或测试性收益明确时抽象。 | 每项新增抽象有明确减少的重复/风险证据；Agent 使用成本、用户维护成本和初始化成本不增加；无纯形式重构。 |
+| P1 | AUD-01（已修改，待 CI） | 知识检索权威规则仍调用已迁移的 `scripts/knowledge_check.py`，与当前 `tools/knowledge/knowledge_check.py` 和 Runtime 注册入口不一致，可能导致 Agent 主路径不可执行。 | `core/retrieval/RETRIEVAL-POLICY.md` §1.3；同步副本 `templates/instance/retrieval/RETRIEVAL-POLICY.md`、`examples/example-instance/retrieval/RETRIEVAL-POLICY.md`；真实入口 `pks_core/pks_runtime.py` TOOL_REGISTRY；参数契约 `tools/knowledge/knowledge_check.py` main。 | 只修正命令入口与参数示例，保留检索触发、降级、可信度和停止规则；三份规则文本保持一致；不改搜索算法。 | 文档命令可由 Runtime 静态注册的 knowledge 工具实际执行；多关键词参数与底层 CLI 一致；旧入口不再出现；三份文件一致；相关文档/Runtime 测试通过。 |
+| P1 | AUD-02（审查完成，不重构） | Runtime CLI 上下文通过模块全局变量注入，存在隐式耦合；当前同步 CLI 由每次 bind 刷新上下文，尚无并发调用的产品契约，风险需先区分理论风险与真实缺陷。 | `pks_core/pks_runtime.py` `_CLI_CONTEXT_NAMES`、`_bind_cli_context`；`pks.py` Runtime 分发与绑定位置；`tests` Runtime/CLI 测试。 | 先补充复现测试并确认实际调用模型；仅将隐式全局依赖改为显式上下文/依赖参数；不改工具注册表、安全检查、CLI 参数和退出码。若无可复现行为风险，记录证据后不做结构性改动。 | 重复调用不残留前次上下文；并行/隔离调用不串值；既有 monkeypatch 测试能力保留或以明确依赖注入替代；Runtime 全量测试及 CLI 回归通过。 |
+| P1 | AUD-03（已补测试，待 CI） | `pks.py` 的初始化必要文件清单与 Manifest 的发行资产清单用途不同；当前缺少自动回归约束，Runtime 固定入口可能在新增/迁移时漏出必要文件清单或 Manifest。 | `pks.py` `REQUIRED_PRODUCT_FILES`；`product-manifest.json`；`tools/quality/pks_check.py`；相关产品完整性测试。 | 不引入自动扫描并执行所有脚本；先梳理清单消费方、Manifest 语义与测试；采用最小的单一权威来源或一致性校验，不改变检查结果的安全含义。 | 必需文件缺失可稳定失败并指出路径；非必需文件不会误报；清单与实际固定入口一致；不自动放开 Runtime 工具；相关测试通过。 |
+| P2 | AUD-04（审查完成，不拆分） | `pks.py` 仍承担较多兼容包装与编排职责，模块拆分后边界需要持续验证，避免入口文件重新膨胀。 | `pks.py` 导入区、兼容包装函数、命令 handler；`pks_core/pks_cli_parser.py`；`pks_core/pks_init_*.py`。 | 只针对已确认重复或跨层职责实施单点迁移；不整体重写入口，不改变公开函数/CLI 行为，不为追求文件数量而拆分。 | CLI help、参数解析、命令退出码、交互流程、resume/reconfigure 行为保持兼容；迁移前后测试覆盖一致；无无意义转发层。 |
+| P2 | AUD-05（已补测试，待 CI） | 核心规则、实例模板、示例副本可能发生内容漂移，使新建 Instance 与产品默认规则不一致。 | `core/agent-system`、`core/retrieval`；`templates/instance`；`examples/example-instance`；受管文件清单与同步测试。 | 只对确认应同步的受管文件建立一致性检查；保留明确允许实例本地化的文件边界；不覆盖用户保留文件，不扩大升级覆盖范围。 | 应同步副本差异可被测试发现；允许本地化文件不被强制覆盖；升级三方比较与 preserved_local 语义不变。 |
+| P2 | AUD-06（已修改，待 CI） | 初始化/升级/Runtime 失败恢复提示需要持续满足可操作性，避免只输出错误后中断而未说明安全重试和现场保留。 | `pks.py` 异常处理；`pks_core/pks_init_*.py`；`pks_core/pks_instance_upgrade.py`；`pks_core/pks_runtime.py`。 | 仅补齐缺失的错误分类与恢复指引；不自动清理现场、不自动覆盖、不猜测修复值、不改变失败退出码。 | 可恢复、需用户修正、被安全阻断三类结果有明确下一步；说明现场保留与重试条件；不泄露凭据/绝对敏感信息；失败路径测试通过。 |
+| P3 | AUD-07（审查完成，作为持续约束） | 架构复杂度可能随持续拆分增加，缺少以产品目标为依据的约束，存在为整洁而增加抽象的风险。 | `docs/PRODUCT-VISION.md`；`docs/DESIGN-BASELINE.md`；`pks_core/` 模块依赖关系。 | 不新增框架、服务层或通用插件机制；只在真实重复、故障隔离或测试性收益明确时抽象。 | 每项新增抽象有明确减少的重复/风险证据；Agent 使用成本、用户维护成本和初始化成本不增加；无纯形式重构。 |
 
 ## 实施顺序与停靠点
 
@@ -58,3 +58,20 @@
 依据 `product-manifest.json` 的 `core_sources` 与 `role_profiles`，逐项对比产品源文件、`templates/instance` 和 `examples/example-instance` 中对应副本。实测 9 组（6 份 Core / Retrieval 规则 + 3 份 Role Profile）均完全一致。
 
 已补充自动化测试，直接依据 Manifest 的资产列表构造同步矩阵，并逐字节比较产品源、安装模板和示例实例。此测试不覆盖 adapters 的不同部署策略，也不改变 Instance Upgrade 的三方基线/本地修改保护规则。
+
+### AUD-06：失败恢复提示
+
+初始化失败主路径已在前序提交加入阶段分类、现场保留说明、分支候选仅供确认和安全恢复命令，本次不重复改写。Instance Upgrade 的预检报告已有“下一步”区块，支持查看差异、查看详情和显式执行，写入失败会报告回滚结果。
+
+本轮补齐 Runtime 启动失败指引：
+- 固定入口缺失、路径或权限检查失败：提示运行 `python pks.py runtime check`，按报告修复固定入口后重试；明确本次没有执行底层工具。
+- 子进程无法启动：说明检查 Python 解释器、产品目录权限和固定工具文件，再运行 Runtime 检查后重试。
+- 不提供任意脚本或 Shell 旁路，不自动修复文件、不清理现场、不更改退出码。
+
+新增测试验证两类 Runtime 失败均提供下一步操作，并确保固定入口阻断时底层工具未执行。
+
+### AUD-07：产品目标约束复核
+
+再次对照 `docs/PRODUCT-VISION.md`。本轮调整限于修正已失效的知识检索入口、增加契约回归和改善失败诊断，没有引入新服务、依赖、状态、知识治理流程或 Runtime 工具。AUD-02 与 AUD-04 的结论也遵循“有可验证收益才重构”的取舍原则。
+
+AUD-07 不增加实现项，作为后续所有整改的持续约束：不得为了减少文件行数、统一抽象或增加自动化而提高 Agent 启动/任务上下文成本和用户维护成本。
