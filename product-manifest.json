@@ -104,7 +104,8 @@
     "tests/cli/test_cli_parser.py",
     "tests/repository/test_repository_cli_module.py",
     "tests/cli/test_agent_check_module.py",
-    "tests/cli/test_init_display_module.py"
+    "tests/cli/test_init_display_module.py",
+    "tests/cli/test_init_precheck_module.py"
   ],
   "examples": [
     "examples/example-instance/README.md",
@@ -184,7 +185,8 @@
     "scripts/pks_runtime.py",
     "scripts/pks_repository_cli.py",
     "scripts/pks_agent_check.py",
-    "scripts/pks_init_display.py"
+    "scripts/pks_init_display.py",
+    "scripts/pks_init_precheck.py"
   ],
   "release_note": "v0.1.0 核心能力阶段性基线（预发行）：已具备项目初始化、多仓库与生命周期管理、最小上下文和任务路由、历史发现、BUG/Feature 工作流、Knowledge 生命周期与关键词检索、产品/实例检查及跨平台回归。main CI 与 Windows CLI 回归已通过。仍有 GLM、部分知识生命周期探针、更多 Harness 及同 Harness A/B 效果验证未完成；不得宣称全 Agent / 全模型兼容。采用 Apache-2.0。",
   "instance_upgrade": {
