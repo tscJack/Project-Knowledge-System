@@ -76,7 +76,8 @@ def _print_subprocess_output_impl(text: str, verbose: bool, stream_name: str,
     body = sanitize_git_output((text or "").strip())
     if not body or not verbose:
         return
-    out(f"  {label}原始技术输出（{stream_name}）：")
+    display_label = {"B0 ": "实例创建：", "B1 ": "项目画像："}.get(label, label)
+    out(f"  {display_label}原始技术输出（{stream_name}）：")
     for line in body.splitlines():
         out("    " + line)
 
@@ -96,12 +97,12 @@ def run_b0_impl(plan: InitPlan, entry: str, verbose: bool = False) -> tuple[int,
         cmd += ["--repo", f"{r.id}={plan.repo_final_dir(r).resolve()}"]
     proc = subprocess.run(cmd, shell=False, capture_output=True, text=True,
                           encoding="utf-8", errors="replace")
-    _emit_subprocess_output(proc.stdout, verbose, "stdout", "实例创建：")
+    _emit_subprocess_output(proc.stdout, verbose, "stdout", "B0 ")
     if proc.returncode != 0:
         if proc.stderr:
-            _emit_subprocess_output(proc.stderr, True, "stderr", "实例创建：")
+            _emit_subprocess_output(proc.stderr, True, "stderr", "B0 ")
         elif not verbose:
-            _emit_subprocess_output(proc.stdout, True, "stdout", "实例创建：")
+            _emit_subprocess_output(proc.stdout, True, "stdout", "B0 ")
     return proc.returncode, b0_exit_meaning(proc.returncode)
 
 
@@ -157,12 +158,12 @@ def run_b1_impl(plan: InitPlan, project_name: Optional[str],
         cmd += ["--project-name", project_name]
     proc = subprocess.run(cmd, shell=False, capture_output=True, text=True,
                           encoding="utf-8", errors="replace")
-    _emit_subprocess_output(proc.stdout, verbose, "stdout", "项目画像：")
+    _emit_subprocess_output(proc.stdout, verbose, "stdout", "B1 ")
     if proc.returncode != 0:
         if proc.stderr:
-            _emit_subprocess_output(proc.stderr, True, "stderr", "项目画像：")
+            _emit_subprocess_output(proc.stderr, True, "stderr", "B1 ")
         elif not verbose:
-            _emit_subprocess_output(proc.stdout, True, "stdout", "项目画像：")
+            _emit_subprocess_output(proc.stdout, True, "stdout", "B1 ")
     elif not verbose:
         _emit_b1_compact_summary(proc.stdout)
     return proc.returncode
