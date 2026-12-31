@@ -96,12 +96,12 @@ def run_b0_impl(plan: InitPlan, entry: str, verbose: bool = False) -> tuple[int,
         cmd += ["--repo", f"{r.id}={plan.repo_final_dir(r).resolve()}"]
     proc = subprocess.run(cmd, shell=False, capture_output=True, text=True,
                           encoding="utf-8", errors="replace")
-    _emit_subprocess_output(proc.stdout, verbose, "stdout", "B0 ")
+    _emit_subprocess_output(proc.stdout, verbose, "stdout", "实例创建：")
     if proc.returncode != 0:
         if proc.stderr:
-            _emit_subprocess_output(proc.stderr, True, "stderr", "B0 ")
+            _emit_subprocess_output(proc.stderr, True, "stderr", "实例创建：")
         elif not verbose:
-            _emit_subprocess_output(proc.stdout, True, "stdout", "B0 ")
+            _emit_subprocess_output(proc.stdout, True, "stdout", "实例创建：")
     return proc.returncode, b0_exit_meaning(proc.returncode)
 
 
@@ -157,12 +157,12 @@ def run_b1_impl(plan: InitPlan, project_name: Optional[str],
         cmd += ["--project-name", project_name]
     proc = subprocess.run(cmd, shell=False, capture_output=True, text=True,
                           encoding="utf-8", errors="replace")
-    _emit_subprocess_output(proc.stdout, verbose, "stdout", "B1 ")
+    _emit_subprocess_output(proc.stdout, verbose, "stdout", "项目画像：")
     if proc.returncode != 0:
         if proc.stderr:
-            _emit_subprocess_output(proc.stderr, True, "stderr", "B1 ")
+            _emit_subprocess_output(proc.stderr, True, "stderr", "项目画像：")
         elif not verbose:
-            _emit_subprocess_output(proc.stdout, True, "stdout", "B1 ")
+            _emit_subprocess_output(proc.stdout, True, "stdout", "项目画像：")
     elif not verbose:
         _emit_b1_compact_summary(proc.stdout)
     return proc.returncode
@@ -336,7 +336,7 @@ def _print_failure_summary_impl(state: dict, *, stage: str, repo: str = "",
     ws = Path(state.get("workspace") or ".")
     out("")
     out(ui.section("初始化失败摘要", stream=sys.stdout))
-    out(f"  失败阶段   ：{stage}")
+    out(f"  失败环节   ：{stage}")
     if repo:
         out(f"  失败仓库   ：{repo}")
     if command:
@@ -348,10 +348,10 @@ def _print_failure_summary_impl(state: dict, *, stage: str, repo: str = "",
     if placed:
         completed.append("仓库安全放置：" + ", ".join(placed))
     if state.get("b0_status") == "completed":
-        completed.append("创建 PKS 项目实例（B0）")
+        completed.append("创建 PKS 项目实例")
     if state.get("b1_status") == "completed":
-        completed.append("生成项目最小画像（B1）")
-    out("  已完成阶段 ：" + ("；".join(completed) if completed else "无"))
+        completed.append("生成项目最小画像")
+    out("  已完成工作 ：" + ("；".join(completed) if completed else "无"))
     partial: list[str] = []
     for r in state.get("repositories", []):
         sp = r.get("staging_path")
