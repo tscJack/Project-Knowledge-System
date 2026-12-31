@@ -34,6 +34,10 @@ from pks_bootstrap_common import (  # noqa: E402
     EXIT_BLOCKED, EXIT_ERROR, EXIT_PAUSED, load_yaml, print_zh, today,
     validate_against,
 )
+from pks_workflow_common import (
+    dump_yaml_text, find_markdown_section, load_yaml_text,
+    save_markdown_frontmatter, split_markdown_frontmatter,
+)  # noqa: E402
 
 BUGS_DIR = "work/bugs"
 TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "BUG-TEMPLATE.md"
@@ -65,25 +69,18 @@ def bugs_dir(instance: Path) -> Path:
 
 def load_bug(path: Path) -> tuple[dict, str]:
     text = path.read_text(encoding="utf-8")
-    m = re.match(r"^---\s*\n(.*?)\n---\s*\n", text, re.S)
-    fm = load_yaml_from_text(m.group(1)) if m else {}
-    return fm, (text[m.end():] if m else text)
-
+    fm, _, body = split_markdown_frontmatter(text)
+    return fm, body
 
 def load_yaml_from_text(text: str):
-    import yaml
-    return yaml.safe_load(text)
-
+    return load_yaml_text(text)
 
 def set_fm(fm: dict, field: str, value) -> None:
     fm[field] = value
 
 
 def save_bug(path: Path, fm: dict, body: str) -> None:
-    import yaml
-    header = yaml.safe_dump(fm, allow_unicode=True, sort_keys=False)
-    path.write_text(f"---\n{header}---\n{body}", encoding="utf-8", newline="\n")
-
+    save_markdown_frontmatter(path, fm, body)
 
 def append_changelog(fm: dict, body: str, note: str, actor: str) -> str:
     line = f"| {today()} | {note} | {actor} |"
@@ -123,14 +120,8 @@ CHANGELOG_SECTIONS = ("变更记录", "Change log")
 
 
 def _md_section(body: str, *headings: str):
-    """定位 `## <heading>` 章节正文（至下一个 `## ` 或文末）；支持中文标题与历史英文标题。"""
-    for heading in headings:
-        m = re.search(rf"^## {re.escape(heading)}[^\n]*\n(.*?)(?=^## |\Z)",
-                      body, re.S | re.M)
-        if m:
-            return m
-    return None
-
+    """兼容 BUG 历史标题后缀的章节定位。"""
+    return find_markdown_section(body, *headings, allow_heading_suffix=True)
 
 def regression_rows(body: str) -> list[dict]:
     """解析回归验证（Regression evidence）表格为行字典。"""
@@ -305,17 +296,11 @@ def cmd_create(args) -> int:
 
 
 def yaml_dump(fm: dict) -> str:
-    import yaml
-    return yaml.safe_dump(fm, allow_unicode=True, sort_keys=False)
-
+    return dump_yaml_text(fm)
 
 def load_bug_from_text(text: str):
-    m = re.match(r"^---\s*\n(.*?)\n---\s*\n", text, re.S)
-    fm = load_yaml_from_text(m.group(1)) if m else {}
-    return fm, text[m.end():] if m else text
-
-
-# ---------- 子命令：evidence ----------
+    fm, _, body = split_markdown_frontmatter(text)
+    return fm, body
 
 def cmd_evidence(args) -> int:
     instance = Path(args.instance).resolve()
@@ -562,17 +547,8 @@ def cmd_transition(args) -> int:
 
 def cmd_closeout(args) -> int:
     """B-11：复用 Knowledge Lifecycle 统一决策（引用结论，不复制正文）。"""
-    from knowledge_closeout import decide
-    ns = argparse.Namespace(
-        finding=args.finding, reusable=args.reusable, claim_clear=args.claim_clear,
-        reuse_value=args.reuse_value, cannot_enter_canonical=args.cannot_enter_canonical,
-        not_duplicate=not args.duplicate_canonical,
-        evidence_complete=args.evidence_complete, scope_clear=args.scope_clear,
-        owner_unique=args.owner_unique, no_new_policy=args.no_new_policy,
-        duplicate_canonical=args.duplicate_canonical, source_conflict=args.source_conflict,
-        sensitive_kind=args.sensitive_kind, authorized=args.authorized,
-        invented_source=False)
-    result = decide(ns)
+    from knowledge_closeout import decide_from_workflow_args
+    result = decide_from_workflow_args(args)
     result["bug_id"] = args.bug_id
     instance = Path(args.instance).resolve()
     path = find_bug(instance, args.bug_id)

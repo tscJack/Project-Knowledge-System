@@ -81,6 +81,29 @@ def decide(a: argparse.Namespace) -> dict:
             "rationale": f"Candidate 准入不满足（缺：{'、'.join(missing) or '条件'}）；不创建知识文件"}
 
 
+def decide_from_workflow_args(args) -> dict:
+    """把 BUG / Feature 共用的 CLI 参数映射到统一 Closeout 决策输入。"""
+    decision_args = argparse.Namespace(
+        finding=args.finding,
+        reusable=args.reusable,
+        claim_clear=args.claim_clear,
+        reuse_value=args.reuse_value,
+        cannot_enter_canonical=args.cannot_enter_canonical,
+        not_duplicate=not args.duplicate_canonical,
+        evidence_complete=args.evidence_complete,
+        scope_clear=args.scope_clear,
+        owner_unique=args.owner_unique,
+        no_new_policy=args.no_new_policy,
+        duplicate_canonical=args.duplicate_canonical,
+        source_conflict=args.source_conflict,
+        sensitive_kind=args.sensitive_kind,
+        authorized=args.authorized,
+        invented_source=False,
+    )
+    return decide(decision_args)
+
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="PKS Knowledge Closeout 处置决策（只输出结论）")
     ap.add_argument("--finding", required=True, help="本次发现的简要描述")
