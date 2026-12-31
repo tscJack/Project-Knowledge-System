@@ -5236,6 +5236,11 @@ def cmd_doctor(args) -> int:
 
 # ---------------------------------------------------------------- repo 生命周期管理（PKS-REPOSITORY-LIFECYCLE-001）
 
+# 日期辅助：Runtime Bind 与 Repository Lifecycle 共用。
+def _today_iso() -> str:
+    return datetime.date.today().isoformat()
+
+
 # ---------------------------------------------------------------- repo 生命周期管理（PKS-REPOSITORY-LIFECYCLE-001）
 
 def _run_b1_for_lifecycle(inst: Path) -> int:

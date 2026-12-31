@@ -31,11 +31,15 @@ class RepositoryLifecycleCliModuleTests(unittest.TestCase):
         sentinel = object()
         context = dict(pks.__dict__)
         context["_run_b1_for_lifecycle"] = sentinel
+        context["_today_iso"] = sentinel
+        original_today = pks_repository_cli._today_iso
         try:
             pks_repository_cli._bind_context(context)
             self.assertIs(pks_repository_cli._run_b1_for_lifecycle, sentinel)
+            self.assertIs(pks_repository_cli._today_iso, sentinel)
         finally:
             pks_repository_cli._run_b1_for_lifecycle = original
+            pks_repository_cli._today_iso = original_today
 
     def test_missing_subcommand_keeps_usage_error(self):
         output = io.StringIO()

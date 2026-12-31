@@ -30,6 +30,7 @@ _CONTEXT_NAMES = [
     "INSTANCE_NAME",
     "PRODUCT_ROOT",
     "SystemExitWithCode",
+    "_today_iso",
     "_status",
     "_run_b1_for_lifecycle",
     "ask_confirm",
@@ -61,10 +62,6 @@ def run(args, context: dict) -> int:
     """Execute one Repository Lifecycle command using the active CLI context."""
     _bind_context(context)
     return cmd_repo(args)
-
-
-def _today_iso() -> str:
-    return datetime.date.today().isoformat()
 
 
 def _load_workspace_context(workspace_arg: str) -> tuple[Path, Path]:
