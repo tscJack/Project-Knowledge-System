@@ -1791,6 +1791,10 @@ def ask_input(prompt: str) -> str:
     return _pks_init_wizard.run_ask_input(prompt, globals())
 
 
+# 标记本模块的兼容分发器；向导内部不能再把它当作外部输入 Hook 调用。
+ask_input.__pks_wizard_compat__ = True
+
+
 def collect_repos_from_args(args) -> list[RepositorySpec]:
     return _pks_init_wizard.run_collect_repos_from_args(args, globals())
 
