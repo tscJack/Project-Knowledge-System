@@ -276,7 +276,6 @@ class RuntimeExecutionTests(unittest.TestCase):
                 pks_runtime.execute_tool("route", [], self.tmp)
 
 
-
 class RuntimeBindModuleBoundaryTests(unittest.TestCase):
     def test_command_implementation_is_in_runtime_module(self):
         self.assertTrue(callable(pks_runtime.run_bind_command))

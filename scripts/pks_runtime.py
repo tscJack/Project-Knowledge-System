@@ -99,7 +99,6 @@ def _bind_cli_context(context: dict) -> None:
     globals().update({name: context[name] for name in _CLI_CONTEXT_NAMES})
 
 
-
 class RuntimeExecutionError(RuntimeError):
     """Runtime 无法启动已注册工具。"""
 

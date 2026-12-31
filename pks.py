@@ -4669,6 +4669,7 @@ def cmd_runtime_bind(args) -> int:
     """保留 runtime bind 公开 CLI 入口；实现位于 pks_runtime。"""
     return run_bind_command(args, globals())
 
+
 # ---------------------------------------------------------------- doctor
 
 
