@@ -11,7 +11,7 @@ from unittest import mock
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PRODUCT_ROOT))
-sys.path.insert(0, str(PRODUCT_ROOT / "scripts"))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 
 import pks  # noqa: E402
 import pks_init_display  # noqa: E402
@@ -112,8 +112,8 @@ class InitializationDisplayModuleTests(unittest.TestCase):
         self.assertFalse(workspace.exists())
 
     def test_module_is_a_required_runtime_asset(self):
-        self.assertIn("scripts/pks_init_display.py", pks.REQUIRED_PRODUCT_FILES)
-        self.assertIn("scripts/pks_init_display.py", PRODUCT_RUNTIME_REQUIRED_FILES)
+        self.assertIn("pks_core/pks_init_display.py", pks.REQUIRED_PRODUCT_FILES)
+        self.assertIn("pks_core/pks_init_display.py", PRODUCT_RUNTIME_REQUIRED_FILES)
 
 
 if __name__ == "__main__":

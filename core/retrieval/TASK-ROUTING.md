@@ -42,12 +42,12 @@ API Contract、Integration、Documentation 是条件 Overlay，不是主 Task Ty
 
 | 步骤 | Runtime 调用入口 | 底层产品资产 |
 |---|---|---|
-| 分流准入（B-01/B-02） | `python <product_root>/pks.py runtime run bug intake --request <描述> ...` | `scripts/bug_workflow.py intake` |
-| 正式记录创建（B-03，含 ID 独占分配） | `python <product_root>/pks.py runtime run bug create --instance <Instance Path> ...` | `scripts/bug_workflow.py create`、`scripts/next_id.py`、`templates/BUG-TEMPLATE.md` |
+| 分流准入（B-01/B-02） | `python <product_root>/pks.py runtime run bug intake --request <描述> ...` | `tools/workflows/bug_workflow.py intake` |
+| 正式记录创建（B-03，含 ID 独占分配） | `python <product_root>/pks.py runtime run bug create --instance <Instance Path> ...` | `tools/workflows/bug_workflow.py create`、`tools/knowledge/next_id.py`、`templates/BUG-TEMPLATE.md` |
 | 记录 Schema | 由原有 BUG Workflow / Checker 校验 | `schemas/bug.schema.json` |
-| 证据 / 根因 / 状态机 / 条件知识处置 | `python <product_root>/pks.py runtime run bug <subcommand> --instance <Instance Path> ...` | 原 `scripts/bug_workflow.py` 子命令 |
-| ACTIVE-BUGS 投影 | `python <product_root>/pks.py runtime run bug index --instance <Instance Path>` | `scripts/bug_workflow.py index`（`state/ACTIVE-BUGS.md` 只由索引生成器维护） |
-| 完整性检查 | `python <product_root>/pks.py runtime run bug integrity --instance <Instance Path>`；必要时使用 `runtime run check` | `scripts/bug_workflow.py integrity`、`scripts/pks_check.py` |
+| 证据 / 根因 / 状态机 / 条件知识处置 | `python <product_root>/pks.py runtime run bug <subcommand> --instance <Instance Path> ...` | 原 `tools/workflows/bug_workflow.py` 子命令 |
+| ACTIVE-BUGS 投影 | `python <product_root>/pks.py runtime run bug index --instance <Instance Path>` | `tools/workflows/bug_workflow.py index`（`state/ACTIVE-BUGS.md` 只由索引生成器维护） |
+| 完整性检查 | `python <product_root>/pks.py runtime run bug integrity --instance <Instance Path>`；必要时使用 `runtime run check` | `tools/workflows/bug_workflow.py integrity`、`tools/quality/pks_check.py` |
 
 Runtime 不注入确认参数或改变 BUG 工作流的准入、状态转换、条件触发的知识处置和退出码语义。任何需要用户授权的操作仍由原有 BUG Workflow 门禁负责。
 保障条款（路由完成不等于工作流完成）：

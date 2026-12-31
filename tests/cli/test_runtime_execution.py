@@ -16,6 +16,7 @@ from unittest import mock
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
 import sys
 sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 import pks  # noqa: E402
 import pks_runtime  # noqa: E402
 
@@ -24,7 +25,8 @@ class RuntimeRegistryTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="pks-runtime-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        (self.tmp / "scripts").mkdir()
+        (self.tmp / "tools").mkdir()
+        (self.tmp / "tools" / "routing").mkdir()
 
     def test_managed_agent_rules_match_instance_templates_and_use_runtime(self):
         managed_pairs = (
@@ -53,10 +55,25 @@ class RuntimeRegistryTests(unittest.TestCase):
         tools = pks_runtime.list_tools()
         ids = [item["tool_id"] for item in tools]
         self.assertEqual(ids, ["route", "bug", "feature", "knowledge", "check"])
-        self.assertTrue(all(item["entry_point"].startswith("scripts/") for item in tools))
+        self.assertTrue(all(item["entry_point"].startswith("tools/") for item in tools))
         self.assertNotIn("init", ids)
         self.assertNotIn("delete", ids)
         self.assertNotIn("upgrade", ids)
+
+    def test_product_source_layout_uses_classified_directories(self):
+        self.assertFalse((PRODUCT_ROOT / "scripts").exists())
+        for path in (
+            "pks_core/pks_runtime.py",
+            "pks_core/pks_paths.py",
+            "tools/bootstrap/b0_install.py",
+            "tools/routing/route_task.py",
+            "tools/workflows/bug_workflow.py",
+            "tools/knowledge/knowledge_check.py",
+            "tools/quality/pks_check.py",
+            "devtools/eval_routing.py",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue((PRODUCT_ROOT / path).is_file(), path)
 
     def test_runtime_check_passes_all_real_product_entries(self):
         report = pks_runtime.check_runtime(PRODUCT_ROOT)
@@ -76,7 +93,7 @@ class RuntimeRegistryTests(unittest.TestCase):
 
     def test_registry_rejects_non_python_entry(self):
         tool = pks_runtime.RuntimeTool(
-            "bad", "非法工具", "不应执行", "scripts/command.sh",
+            "bad", "非法工具", "不应执行", "tools/quality/command.sh",
             "Product", "unknown", "none", "none",
         )
         report = pks_runtime.check_runtime(self.tmp, [tool])
@@ -91,7 +108,7 @@ class RuntimeRegistryTests(unittest.TestCase):
 
     def test_registry_path_traversal_is_blocked(self):
         tool = pks_runtime.RuntimeTool(
-            "bad", "非法工具", "不应执行", "scripts/../outside.py",
+            "bad", "非法工具", "不应执行", "tools/../outside.py",
             "Product", "unknown", "none", "none",
         )
         report = pks_runtime.check_runtime(self.tmp, [tool])
@@ -99,7 +116,7 @@ class RuntimeRegistryTests(unittest.TestCase):
         self.assertIn("路径穿越", report["checks"][0]["detail"])
 
     def test_registry_rejects_absolute_and_backslash_paths(self):
-        for entry in ("/tmp/tool.py", r"scripts\\tool.py"):
+        for entry in ("/tmp/tool.py", r"tools\\tool.py"):
             tool = pks_runtime.RuntimeTool(
                 "bad", "非法工具", "不应执行", entry,
                 "Product", "unknown", "none", "none",
@@ -112,13 +129,13 @@ class RuntimeRegistryTests(unittest.TestCase):
         info.st_mode = stat.S_IFDIR
         info.st_file_attributes = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
         with mock.patch.object(Path, "lstat", return_value=info):
-            self.assertTrue(pks_runtime._is_reparse_point(self.tmp / "scripts"))
+            self.assertTrue(pks_runtime._is_reparse_point(self.tmp / "tools"))
 
-    def test_runtime_check_fails_closed_when_scripts_directory_cannot_be_inspected(self):
+    def test_runtime_check_fails_closed_when_tools_directory_cannot_be_inspected(self):
         with mock.patch.object(Path, "lstat", side_effect=PermissionError("access denied")):
             report = pks_runtime.check_runtime(self.tmp)
         self.assertEqual(report["status"], "blocked")
-        self.assertIn("无法安全检查产品 scripts 目录", report["checks"][0]["detail"])
+        self.assertIn("无法安全检查产品 tools 目录", report["checks"][0]["detail"])
 
     def test_runtime_check_fails_closed_when_entry_cannot_be_inspected(self):
         original_lstat = Path.lstat
@@ -134,18 +151,18 @@ class RuntimeRegistryTests(unittest.TestCase):
         route_check = next(item for item in report["checks"] if item["name"].startswith("route "))
         self.assertIn("无法安全检查注册脚本", route_check["detail"])
 
-    def test_runtime_check_fails_closed_when_scripts_directory_type_cannot_be_checked(self):
+    def test_runtime_check_fails_closed_when_tools_directory_type_cannot_be_checked(self):
         original_is_dir = Path.is_dir
 
-        def deny_scripts(path):
-            if path.name == "scripts" and path.parent == PRODUCT_ROOT:
+        def deny_tools(path):
+            if path.name == "tools" and path.parent == PRODUCT_ROOT:
                 raise PermissionError("access denied")
             return original_is_dir(path)
 
-        with mock.patch.object(Path, "is_dir", new=deny_scripts):
+        with mock.patch.object(Path, "is_dir", new=deny_tools):
             report = pks_runtime.check_runtime(PRODUCT_ROOT)
         self.assertEqual(report["status"], "blocked")
-        self.assertIn("无法安全验证产品 scripts 目录", report["checks"][0]["detail"])
+        self.assertIn("无法安全验证产品 tools 目录", report["checks"][0]["detail"])
 
     def test_runtime_check_fails_closed_when_entry_type_cannot_be_checked(self):
         original_is_file = Path.is_file
@@ -161,12 +178,12 @@ class RuntimeRegistryTests(unittest.TestCase):
         route_check = next(item for item in report["checks"] if item["name"].startswith("route "))
         self.assertIn("无法安全验证注册脚本", route_check["detail"])
 
-    def test_runtime_check_blocks_scripts_directory_reparse_point(self):
-        scripts = self.tmp / "scripts"
+    def test_runtime_check_blocks_tools_directory_reparse_point(self):
+        tools = self.tmp / "tools"
         original_lstat = Path.lstat
 
         def lstat_with_junction(path):
-            if path.resolve() == scripts.resolve():
+            if path.resolve() == tools.resolve():
                 info = mock.Mock()
                 info.st_mode = stat.S_IFDIR
                 info.st_file_attributes = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
@@ -181,7 +198,7 @@ class RuntimeRegistryTests(unittest.TestCase):
     def test_registry_rejects_script_symlink(self):
         target = self.tmp / "outside.py"
         target.write_text("print('unsafe')\n", encoding="utf-8")
-        link = self.tmp / "scripts" / "route_task.py"
+        link = self.tmp / "tools" / "routing" / "route_task.py"
         try:
             link.symlink_to(target)
         except (OSError, NotImplementedError):
@@ -195,9 +212,12 @@ class RuntimeExecutionTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="pks-runtime-run-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        (self.tmp / "scripts").mkdir()
+        (self.tmp / "tools").mkdir()
+        (self.tmp / "tools" / "routing").mkdir()
         for tool in pks_runtime.TOOL_REGISTRY:
-            (self.tmp / tool.entry_point).write_text("# test placeholder\n", encoding="utf-8")
+            entry = self.tmp / tool.entry_point
+            entry.parent.mkdir(parents=True, exist_ok=True)
+            entry.write_text("# test placeholder\\n", encoding="utf-8")
 
     def test_execution_uses_fixed_entry_parameter_array_and_no_shell(self):
         completed = mock.Mock(returncode=3)
@@ -210,7 +230,7 @@ class RuntimeExecutionTests(unittest.TestCase):
         self.assertEqual(command[0], sys.executable)
         self.assertEqual(
             Path(command[1]).resolve(),
-            (self.tmp / "scripts" / "bug_workflow.py").resolve(),
+            (self.tmp / "tools" / "workflows" / "bug_workflow.py").resolve(),
         )
         self.assertEqual(command[2:], ["intake", "--instance", "D:/work/project-pks"])
         self.assertIs(run.call_args.kwargs["shell"], False)
@@ -255,7 +275,7 @@ class RuntimeExecutionTests(unittest.TestCase):
     def test_entry_symlink_is_blocked_before_execution(self):
         outside = self.tmp / "outside.py"
         outside.write_text("# outside\n", encoding="utf-8")
-        entry = self.tmp / "scripts" / "route_task.py"
+        entry = self.tmp / "tools" / "routing" / "route_task.py"
         entry.unlink()
         try:
             entry.symlink_to(outside)
@@ -369,7 +389,7 @@ class RuntimeCliTests(unittest.TestCase):
             report = pks_runtime.describe_tool(PRODUCT_ROOT, "bug", "create")
         command = run.call_args.args[0]
         self.assertEqual(command, [
-            sys.executable, str(PRODUCT_ROOT / "scripts" / "bug_workflow.py"),
+            sys.executable, str(PRODUCT_ROOT / "tools" / "workflows" / "bug_workflow.py"),
             "create", "--help",
         ])
         self.assertFalse(run.call_args.kwargs["shell"])

@@ -32,9 +32,9 @@ from pathlib import Path
 from unittest import mock
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = PRODUCT_ROOT / "scripts"
+TOOLS = PRODUCT_ROOT / "tools"
 sys.path.insert(0, str(PRODUCT_ROOT))
-sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 import pks  # noqa: E402
 import pks_ui as ui  # noqa: E402
 
@@ -61,7 +61,15 @@ def sh(*args, cwd=None, check=False):
 
 
 def run_script(name: str, *args):
-    return sh(PY, SCRIPTS / name, *args)
+    script_paths = {
+        "b0_install.py": TOOLS / "bootstrap" / "b0_install.py",
+        "b1_profile.py": TOOLS / "bootstrap" / "b1_profile.py",
+        "b2_first_task.py": TOOLS / "bootstrap" / "b2_first_task.py",
+        "validate_instance.py": TOOLS / "bootstrap" / "validate_instance.py",
+        "pks_check.py": TOOLS / "quality" / "pks_check.py",
+        "route_task.py": TOOLS / "routing" / "route_task.py",
+    }
+    return sh(PY, script_paths[name], *args)
 
 
 def make_bare(path: Path, default_files: dict[str, str],
@@ -703,7 +711,7 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         cp936_env = dict(os.environ)
         cp936_env["PYTHONIOENCODING"] = "cp936"
         c = subprocess.run(
-            [PY, str(SCRIPTS / "pks_check.py"), "all",
+            [PY, str(TOOLS / "quality" / "pks_check.py"), "all",
              "--instance", str(ws / pks.INSTANCE_NAME)],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             env=cp936_env,

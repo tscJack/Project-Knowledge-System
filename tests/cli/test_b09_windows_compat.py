@@ -21,6 +21,7 @@ from unittest import mock
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 import pks  # noqa: E402
 
 IS_WINDOWS = os.name == "nt"

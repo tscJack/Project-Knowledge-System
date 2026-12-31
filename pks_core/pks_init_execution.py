@@ -82,7 +82,7 @@ def _print_subprocess_output_impl(text: str, verbose: bool, stream_name: str,
 
 
 def run_b0_impl(plan: InitPlan, entry: str, verbose: bool = False) -> tuple[int, str]:
-    """调用 scripts/b0_install.py（子进程、参数数组、捕获输出、记录退出码）。
+    """调用 tools/bootstrap/b0_install.py（子进程、参数数组、捕获输出、记录退出码）。
 
     编排层始终传 --instance-path（启用 workspace 基准路径契约 + 本机定位文件）；
     --instance-name 保持默认 project-pks（逻辑名）。直接调用 B0 的维护者
@@ -149,7 +149,7 @@ def _print_b1_compact_summary_impl(output_text: str) -> None:
 
 def run_b1_impl(plan: InitPlan, project_name: Optional[str],
            verbose: bool = False) -> int:
-    """调用 scripts/b1_profile.py；未确认的 purpose/lifecycle 不传入。"""
+    """调用 tools/bootstrap/b1_profile.py；未确认的 purpose/lifecycle 不传入。"""
     inst = plan.instance_dir().resolve()
     cmd = [sys.executable, str(PRODUCT_ROOT / "scripts" / "b1_profile.py"),
            "--instance", str(inst), "--project-id", plan.project_id]

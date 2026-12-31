@@ -25,7 +25,23 @@ import unittest
 from pathlib import Path
 
 PRODUCT = Path(__file__).resolve().parent.parent.parent
-SCRIPTS = PRODUCT / "scripts"
+TOOLS = PRODUCT / "tools"
+SCRIPT_PATHS = {
+    "b0_install.py": TOOLS / "bootstrap" / "b0_install.py",
+    "b1_profile.py": TOOLS / "bootstrap" / "b1_profile.py",
+    "validate_instance.py": TOOLS / "bootstrap" / "validate_instance.py",
+    "b2_first_task.py": TOOLS / "bootstrap" / "b2_first_task.py",
+    "pks_check.py": TOOLS / "quality" / "pks_check.py",
+    "next_id.py": TOOLS / "knowledge" / "next_id.py",
+    "bug_workflow.py": TOOLS / "workflows" / "bug_workflow.py",
+    "feature_workflow.py": TOOLS / "workflows" / "feature_workflow.py",
+    "route_task.py": TOOLS / "routing" / "route_task.py",
+    "knowledge_check.py": TOOLS / "knowledge" / "knowledge_check.py",
+    "knowledge_closeout.py": TOOLS / "knowledge" / "knowledge_closeout.py",
+    "knowledge_evolve.py": TOOLS / "knowledge" / "knowledge_evolve.py",
+    "promote_candidate.py": TOOLS / "knowledge" / "promote_candidate.py",
+    "eval_routing.py": TOOLS.parent / "devtools" / "eval_routing.py",
+}
 PY = sys.executable
 
 BUG_001_SLUG = "login-error"
@@ -33,7 +49,7 @@ BUG_001_TITLE = "登录接口 500"
 
 
 def run_script(script: str, *args: str):
-    return subprocess.run([PY, str(SCRIPTS / script), *[str(a) for a in args]],
+    return subprocess.run([PY, str(SCRIPT_PATHS[script]), *[str(a) for a in args]],
                           capture_output=True, text=True, shell=False)
 
 
@@ -224,8 +240,8 @@ class TestRuleConformance(unittest.TestCase):
         # 降级目标资产真实存在于产品 Manifest（可定位、可执行）
         manifest = json.loads((PRODUCT / "product-manifest.json")
                               .read_text(encoding="utf-8"))
-        self.assertIn("scripts/bug_workflow.py", manifest["runtime_scripts"])
-        self.assertIn("scripts/next_id.py", manifest["runtime_scripts"])
+        self.assertIn("tools/workflows/bug_workflow.py", manifest["runtime_scripts"])
+        self.assertIn("tools/knowledge/next_id.py", manifest["runtime_scripts"])
         self.assertIn("schemas/bug.schema.json", manifest["schemas"])
         self.assertIn("templates/BUG-TEMPLATE.md", manifest["record_templates"])
 
@@ -237,7 +253,7 @@ class TestRuleConformance(unittest.TestCase):
         inst = make_light_instance(Path(tempfile.mkdtemp(prefix="pks-bugrec07-")))
         self.addCleanup(shutil.rmtree, inst.parent, ignore_errors=True)
         import unittest.mock as mock
-        sys.path.insert(0, str(SCRIPTS))
+        sys.path.insert(0, str(PRODUCT / "pks_core"))
         try:
             import bug_workflow
             with mock.patch.object(bug_workflow, "validate_against",

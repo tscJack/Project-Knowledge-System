@@ -31,9 +31,9 @@ class IndexWriteBlocked(ValueError):
 # 其余无标记文件一律视为结构异常并阻断，不得整文件覆盖。
 LEGACY_WHOLE_FILE_SIGNATURES = {
     "ACTIVE-FEATURES":
-        "<!-- PKS:generated:ACTIVE-FEATURES — 本文件由 scripts/feature_workflow.py index 生成，禁止手工编辑 -->",
+        "<!-- PKS:generated:ACTIVE-FEATURES — 本文件由 tools/workflows/feature_workflow.py index 生成，禁止手工编辑 -->",
     "ACTIVE-BUGS":
-        "<!-- PKS:generated:ACTIVE-BUGS — 本文件由 scripts/bug_workflow.py index 生成，禁止手工编辑 -->",
+        "<!-- PKS:generated:ACTIVE-BUGS — 本文件由 tools/workflows/bug_workflow.py index 生成，禁止手工编辑 -->",
 }
 
 

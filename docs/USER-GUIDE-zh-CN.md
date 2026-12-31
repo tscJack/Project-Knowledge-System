@@ -14,7 +14,7 @@
 - 处理 BUG / Feature / 知识 → §8.3 / §8.4 / §9
 - 查询命令参数与退出码 → 本手册只讲"怎么做"，完整接口见 [`CLI-REFERENCE-zh-CN.md`](CLI-REFERENCE-zh-CN.md)
 - 检查、故障排查 → §10 / §14
-- 维护 PKS 产品本身 → 先读[产品开发者指南](DEVELOPER-GUIDE-zh-CN.md)，再查 [`scripts/README.md`](../scripts/README.md)、[`MANAGED-FILES.md`](../MANAGED-FILES.md)
+- 维护 PKS 产品本身 → 先读[产品开发者指南](DEVELOPER-GUIDE-zh-CN.md)，再查 [`tools/README.md`](../tools/README.md)、[`MANAGED-FILES.md`](../MANAGED-FILES.md)
 
 产品目标与设计原则的权威来源是 [`PRODUCT-VISION.md`](PRODUCT-VISION.md)；§1.3 只是便于使用的简要说明。
 
@@ -118,7 +118,7 @@ workspace/
 | `roles/` | Frontend、Backend、Full-stack 角色 Profile | 通常不直接修改 | **重点维护** |
 | `schemas/` | YAML/JSON 机器结构契约 | 修改实例记录时无需手工改 Schema | **修改数据结构时必须维护** |
 | `templates/` | BUG、Feature、Knowledge 等记录模板及空白实例模板 | 创建记录时作为模板来源 | **重点维护** |
-| `scripts/` | 初始化、路由、知识、BUG、Feature、索引和检查脚本 | 按需运行；不必逐个学习 | **重点维护** |
+| `tools/` | 初始化、路由、知识、BUG、Feature、索引和检查工具 | 按需运行；不必逐个学习 | **重点维护** |
 | `tests/` | 路由金标准、工作流验收用例、单元测试 | 通常不直接修改 | 每次规则或脚本变更都要更新/执行 |
 | `examples/` | 合成演示项目和示例 PKS 实例 | 用于试用和学习 | 作为回归样本维护 |
 | `docs/` | 用户手册、兼容性、许可证、设计基线说明 | **建议重点阅读** | 持续维护 |
@@ -133,7 +133,7 @@ workspace/
 - 修改规则：检查 `core/`，同时确认是否需要同步 `templates/instance/` 对应副本。
 - 修改角色：更新 `roles/` 和 `templates/instance/roles/`，并维护角色 Frontmatter Schema / 测试。
 - 修改项目数据结构：先更新 `schemas/`，再更新模板、脚本、测试与文档。
-- 修改 BUG / Feature 行为：更新 `scripts/`、`templates/`、对应 Schema 和 `tests/`。
+- 修改 BUG / Feature 行为：更新 `tools/`、`templates/`、对应 Schema 和 `tests/`。
 - 增加发行文件：更新 `product-manifest.json`，并运行 `pks_check.py product`。
 - 修改实例受管文件：同步更新 `MANAGED-FILES.md` 与 `templates/instance/`。
 
@@ -472,7 +472,7 @@ B1 完成后，`.pks/bootstrap-state.yaml` 中 B1 应为 `completed`，`overall_
 
 ### 6.4 B2：首个真实任务发现（独立可选脚本）
 
-B2 是独立脚本 `scripts/b2_first_task.py`，**不是 `pks.py init` 自动执行的步骤，也不是每个任务都要执行的流程**。它要求 B1 已完成，使用首个真实任务调用统一 Router，按角色和任务类型发现相关知识域、记录 ID 和源码路径，并记录 `first_task_discovery` 里程碑；它不生成永久 Route 数据库。日常简单任务不需要 Router；复杂或需要正式追踪的任务再按需读取 `TASK-ROUTING.md`，与 B2 的首次任务发现不是同一概念。
+B2 是独立脚本 `tools/bootstrap/b2_first_task.py`，**不是 `pks.py init` 自动执行的步骤，也不是每个任务都要执行的流程**。它要求 B1 已完成，使用首个真实任务调用统一 Router，按角色和任务类型发现相关知识域、记录 ID 和源码路径，并记录 `first_task_discovery` 里程碑；它不生成永久 Route 数据库。日常简单任务不需要 Router；复杂或需要正式追踪的任务再按需读取 `TASK-ROUTING.md`，与 B2 的首次任务发现不是同一概念。
 
 示例：
 
@@ -612,7 +612,7 @@ ready_for_first_task
 
 必须区分 **B2 首次任务发现** 与 **日常按需路由**：
 
-- `pks.py init` 只编排 B0、B1 和最终校验，**不会调用 `scripts/b2_first_task.py`**，也不会运行 Build/Test 或执行全量源码扫描。
+- `pks.py init` 只编排 B0、B1 和最终校验，**不会调用 `tools/bootstrap/b2_first_task.py`**，也不会运行 Build/Test 或执行全量源码扫描。
 - B2 是独立可选脚本，用于首个真实任务的任务驱动发现：检查 `.pks/bootstrap-state.yaml` 存在且 B1 已完成，调用统一 Router `route_task.route`，有限发现相关 Knowledge Domain 是否存在、精确工作记录 ID 是否有对应记录、目标源码路径是否可解析；不预建空知识域、占位文件或永久 Route 数据库；完成时把 `first_task_discovery` 记录为 `completed`。
 - B2 不是必须步骤，也不随每个任务重复执行。日常简单任务直接处理；只有边界不清、跨仓库/跨组件协作、需要正式追踪或用户要求结构化路由时，才按 §7.4 加载 `TASK-ROUTING.md`。
 - B0 / B1 是初始化步骤，后续任务不重复执行。
@@ -938,7 +938,7 @@ Candidate 在证据完整、适用范围清楚并取得必要授权后，可以�
 示例（仅展示命令形状，ID 和目标需替换为真实记录）：
 
 ```powershell
-python scripts/promote_candidate.py `
+python tools/knowledge/promote_candidate.py `
   --instance "$Instance" `
   --candidate "KC-MYPROJECT-001-observed-pattern.md" `
   --action merge `
@@ -961,7 +961,7 @@ python scripts/promote_candidate.py `
 示例：
 
 ```powershell
-python scripts/knowledge_evolve.py `
+python tools/knowledge/knowledge_evolve.py `
   --instance "$Instance" `
   --id "KNOW-MYPROJECT-001" `
   --action refresh-review `
@@ -1286,7 +1286,7 @@ E:\PKSData\MyProject
 - Repository 生命周期：CLI Reference §9。
 - Runtime 绑定与 Instance Upgrade：CLI Reference §10–§11。
 
-底层脚本仅供维护者按需直接调用；脚本职责和维护边界见 [scripts/README.md](../scripts/README.md)。
+底层脚本仅供维护者按需直接调用；脚本职责和维护边界见 [tools/README.md](../tools/README.md)。
 
 ## 16. 产品状态与已验证范围
 
@@ -1319,5 +1319,5 @@ E:\PKSData\MyProject
 - `core/retrieval/RETRIEVAL-POLICY.md`：检索顺序与停止规则；
 - `docs/AGENT-HARNESS-COMPATIBILITY.md`：真实 Agent / 模型兼容性记录；
 - `docs/LICENSE-NOTE.md`：许可证决策状态；
-- `scripts/README.md`：脚本职责和运行约束；
+- `tools/README.md`：工具职责和运行约束；
 - `product-manifest.json`：正式产品发行资产清单。

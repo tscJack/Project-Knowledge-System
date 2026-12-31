@@ -24,11 +24,11 @@
 
 | Tool ID | 固定入口 | 作用范围 | 副作用说明 |
 |---|---|---|---|
-| `route` | `scripts/route_task.py` | Project PKS Instance / 项目事实 | 默认只读并输出临时路由结果；只有显式传入底层 `--out` 才持久化 |
-| `bug` | `scripts/bug_workflow.py` | Project PKS Instance | 按 BUG 子命令执行受控记录写入与状态门禁 |
-| `feature` | `scripts/feature_workflow.py` | Project PKS Instance | 按 Feature 子命令执行受控记录写入与状态门禁 |
-| `knowledge` | `scripts/knowledge_check.py` | Project PKS Instance | 只读校验、重复检查和关键词检索 |
-| `check` | `scripts/pks_check.py` | 产品仓库或 Project PKS Instance | 只读产品/实例检查；底层结果中的 Skipped / Blocked 不得被改写为 Passed |
+| `route` | `tools/routing/route_task.py` | Project PKS Instance / 项目事实 | 默认只读并输出临时路由结果；只有显式传入底层 `--out` 才持久化 |
+| `bug` | `tools/workflows/bug_workflow.py` | Project PKS Instance | 按 BUG 子命令执行受控记录写入与状态门禁 |
+| `feature` | `tools/workflows/feature_workflow.py` | Project PKS Instance | 按 Feature 子命令执行受控记录写入与状态门禁 |
+| `knowledge` | `tools/knowledge/knowledge_check.py` | Project PKS Instance | 只读校验、重复检查和关键词检索 |
+| `check` | `tools/quality/pks_check.py` | 产品仓库或 Project PKS Instance | 只读产品/实例检查；底层结果中的 Skipped / Blocked 不得被改写为 Passed |
 
 注册项包含稳定 Tool ID、中文名称、说明、固定入口、作用范围、副作用、执行前置检查及确认责任说明。参数契约继续由底层脚本的 argparse 定义；通过 Runtime 的 `run <tool> --help` 原样查看底层帮助。
 
@@ -45,7 +45,7 @@
 - `runtime bind`：共享 Product Runtime 本机路径绑定。
 - B0 / B1 / B2、索引、ID、知识演进、Candidate 晋升及其他内部维护脚本：继续由现有工作流或维护入口按原设计调用，不因“统一”而开放任意执行。
 
-未来是否扩展注册表必须基于真实使用价值和独立安全审查，不自动扫描 `scripts/` 并暴露全部文件。
+未来是否扩展注册表必须基于真实使用价值和独立安全审查，不自动扫描 `tools/` 并暴露全部文件。
 
 ## 5. CLI 契约
 
@@ -99,7 +99,7 @@ python pks.py runtime run --json route --instance "D:/Projects/App/project-pks" 
 执行流程：
 
 1. 通过 Tool ID 查找静态注册项；未知 ID 以参数错误退出，不执行任何程序。
-2. 验证入口路径是注册表允许的相对路径，不含绝对路径或 `..`；入口文件必须存在、是普通文件、不是符号链接，解析后仍位于产品 `scripts/` 目录内。
+2. 验证入口路径是注册表允许的相对路径，不含绝对路径或 `..`；入口文件必须存在、是普通文件、不是符号链接，解析后仍位于产品 `tools/` 目录内。
 3. 以参数数组执行：`[sys.executable, absolute_script_path, *forwarded_args]`，`cwd=Product Root`，`shell=False`。
 4. 不自动安装依赖，不自动确认，不重试其他脚本，不执行用户提供的路径。
 5. 原样返回底层非零退出码。启动失败返回产品统一内部错误退出码。

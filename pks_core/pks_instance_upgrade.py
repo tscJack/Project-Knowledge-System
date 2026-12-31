@@ -39,8 +39,8 @@ LOCK_SCHEMA_VERSION = 1
 REQUIRED_RUNTIME_FILES = (
     "pks.py",
     "product-manifest.json",
-    "scripts/pks_check.py",
-    "scripts/pks_instance_upgrade.py",
+    "tools/quality/pks_check.py",
+    "pks_core/pks_instance_upgrade.py",
 )
 
 

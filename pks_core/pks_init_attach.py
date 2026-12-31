@@ -492,7 +492,7 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
     b1_rc = run_b1(plan, plan.project_name, verbose=bool(getattr(args, "verbose", False)))
     if b1_rc != EXIT_OK:
         _status("failed", f"B1 未完成（退出码 {b1_rc}）",
-                f"可检查并重跑：python scripts/b1_profile.py --instance \"{instance}\"")
+                f"可检查并重跑：python tools/bootstrap/b1_profile.py --instance \"{instance}\"")
         return b1_rc
     _status("done", "生成项目最小画像（B1）",
             "PROFILE.yaml 生成与 Schema 校验完成")

@@ -18,8 +18,9 @@ import unittest
 from pathlib import Path
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = PRODUCT_ROOT / "scripts"
+SCRIPTS = PRODUCT_ROOT / "tools" / "workflows"
 sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 
 PY = sys.executable
 

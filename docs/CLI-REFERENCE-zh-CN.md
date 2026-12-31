@@ -19,7 +19,7 @@
 | `python /path/to/Project-Knowledge-System/pks.py safety delete-check ...` | 删除操作只读安全预检；仅评估路径与影响，不执行删除 |
 | `python /path/to/Project-Knowledge-System/pks.py init --local-repo ID=PATH ...` | 在统一 init 流程中原地关联已有本地 Git 仓库；不 Clone、不移动源码 |
 
-`pks.py init` 是编排层：内部复用 `scripts/b0_install.py`、`scripts/b1_profile.py`、`scripts/validate_instance.py`、`scripts/pks_check.py`，不复制其核心业务逻辑。底层脚本继续保留给维护者（见 [`../scripts/README.md`](../scripts/README.md)）。
+`pks.py init` 是编排层：内部复用 `tools/bootstrap/b0_install.py`、`tools/bootstrap/b1_profile.py`、`tools/bootstrap/validate_instance.py`、`tools/quality/pks_check.py`，不复制其核心业务逻辑。底层脚本继续保留给维护者（见 [`../tools/README.md`](../tools/README.md)）。
 
 **交互向导返回：** 在第 2 步「代码仓库配置」的任意输入提示中输入 `:back`，可返回第 1 步「项目配置」，修改项目名称、Project ID、代码来源、仓库结构、Workspace 或 PKS Instance 路径。返回时会清空此前本轮仓库输入，修改完成后需要重新录入，避免新旧配置混合。第 3 步计划确认阶段仍可分别选择修改项目配置或仓库配置。返回和编辑过程不会触发网络访问、Clone 或文件写入。
 
@@ -41,11 +41,11 @@ python /path/to/Project-Knowledge-System/pks.py workflow check all --instance "D
 
 `agent check` 只读检查 Workspace 指针、Instance Config Schema、Instance 固定入口文件和 Workspace Agent 入口定位链；Workspace `AGENTS.md` 必须明确说明读取 `.pks-workspace.yaml`、解析 `pks_instance_path` 并读取对应 Instance 的 `AGENTS.md`。仅提到 `project-pks`、指针文件名、注释或代码示例不算接入。Claude Code 的 `CLAUDE.md` 通过有效的 `@AGENTS.md` 委托链，或自身明确包含完整 Workspace 指针 → Instance `AGENTS.md` 定位链，才算接入。不执行修复，不覆盖用户文件。它不能验证某个 Agent / Harness 是否在运行时实际读取了文件，报告会明确标记“未验证”。
 
-`workflow` 是薄转发层：使用当前 Python 解释器、`shell=False` 和产品仓库作为工作目录，调用现有 `scripts/` 工具；原参数与退出码原样传递，不复制工作流实现。
+`workflow` 是薄转发层：使用当前 Python 解释器、`shell=False` 和产品仓库作为工作目录，调用现有 `tools/` 工具；原参数与退出码原样传递，不复制工作流实现。
 
 ### 1.2 Runtime 工具发现、检查与执行
 
-Runtime 第一版只公开静态注册的五个日常工作流工具，不扫描 `scripts/` 自动开放脚本，也不接受任意 Python 文件或 Shell 命令：
+Runtime 第一版只公开静态注册的五个日常工作流工具，不扫描 `tools/` 自动开放脚本，也不接受任意 Python 文件或 Shell 命令：
 
 ```powershell
 # 查看已注册工具及用途

@@ -31,39 +31,39 @@ class RuntimeTool:
     confirmation: str
 
 
-# 这是唯一公开工具允许列表。禁止从 scripts/ 自动扫描并开放脚本。
+# 这是唯一公开工具允许列表。禁止从 tools/ 自动扫描并开放脚本。
 TOOL_REGISTRY: tuple[RuntimeTool, ...] = (
     RuntimeTool(
         "route", "任务路由", "生成最小任务路由与检索计划。",
-        "scripts/route_task.py", "Project PKS Instance",
+        "tools/routing/route_task.py", "Project PKS Instance",
         "默认只读；仅显式传入底层 --out 时持久化 Route Result。",
-        "检查固定脚本入口存在且位于产品 scripts 目录。",
+        "检查固定脚本入口存在且位于产品 tools 目录。",
         "无需额外授权；持久化必须由调用者显式传入底层 --out。",
     ),
     RuntimeTool(
         "bug", "BUG 工作流", "执行 BUG 记录、证据、状态门禁与收尾。",
-        "scripts/bug_workflow.py", "Project PKS Instance",
+        "tools/workflows/bug_workflow.py", "Project PKS Instance",
         "按所选子命令执行；可能写入 BUG 记录或状态。",
         "检查固定脚本入口；具体业务准入由 BUG Workflow 负责。",
         "沿用 BUG Workflow 既有准入、状态和风险门禁；Runtime 不注入确认参数。",
     ),
     RuntimeTool(
         "feature", "Feature 工作流", "执行 Feature、TASKS、AC 与生命周期门禁。",
-        "scripts/feature_workflow.py", "Project PKS Instance",
+        "tools/workflows/feature_workflow.py", "Project PKS Instance",
         "按所选子命令执行；可能写入 Feature 与任务记录。",
         "检查固定脚本入口；具体业务门禁由 Feature Workflow 负责。",
         "沿用 Feature Workflow 既有准入、状态和风险门禁；Runtime 不注入确认参数。",
     ),
     RuntimeTool(
         "knowledge", "Knowledge 检查", "校验、查重和搜索 Canonical Knowledge。",
-        "scripts/knowledge_check.py", "Project PKS Instance",
+        "tools/knowledge/knowledge_check.py", "Project PKS Instance",
         "只读检查与关键词检索。",
         "检查固定脚本入口；实例参数由底层脚本验证。",
         "只读；不创建、不提升、不修改知识记录。",
     ),
     RuntimeTool(
         "check", "实例与产品检查", "运行 PKS 产品资产或 Instance Checker。",
-        "scripts/pks_check.py", "Product / Project PKS Instance",
+        "tools/quality/pks_check.py", "Product / Project PKS Instance",
         "只读检查；底层结果区分 Passed、Failed、Skipped 与 Blocked。",
         "检查固定脚本入口；产品或实例参数由底层 Checker 验证。",
         "只读；Runtime 不重写检查状态或结果。",
@@ -128,20 +128,20 @@ def _entry_error(product_root: Path, tool: RuntimeTool) -> str | None:
         root = Path(product_root).resolve()
     except OSError as exc:
         return f"无法安全解析产品根目录：{exc.__class__.__name__}"
-    scripts_root = root / "scripts"
+    tools_root = root / "tools"
     try:
-        scripts_is_reparse = _is_reparse_point(scripts_root)
+        tools_is_reparse = _is_reparse_point(tools_root)
     except FileNotFoundError:
         scripts_is_reparse = False
     except OSError as exc:
-        return f"无法安全检查产品 scripts 目录：{exc.__class__.__name__}"
+        return f"无法安全检查产品 tools 目录：{exc.__class__.__name__}"
     if scripts_is_reparse:
-        return "产品 scripts 目录是符号链接 / Junction / Reparse Point，已阻断"
+        return "产品 tools 目录是符号链接 / Junction / Reparse Point，已阻断"
     try:
-        if not scripts_root.is_dir():
-            return "产品 scripts 目录不存在或不是目录"
+        if not tools_root.is_dir():
+            return "产品 tools 目录不存在或不是目录"
     except OSError as exc:
-        return f"无法安全验证产品 scripts 目录：{exc.__class__.__name__}"
+        return f"无法安全验证产品 tools 目录：{exc.__class__.__name__}"
 
     raw = tool.entry_point
     if not isinstance(raw, str) or not raw or "\\" in raw:
@@ -154,8 +154,8 @@ def _entry_error(product_root: Path, tool: RuntimeTool) -> str | None:
         or any(part in ("", ".", "..") for part in rel.parts)
     ):
         return "注册入口包含绝对路径或路径穿越"
-    if len(rel.parts) != 2 or rel.parts[0] != "scripts":
-        return "注册入口必须直接位于产品 scripts 目录下"
+    if len(rel.parts) != 3 or rel.parts[0] != "tools":
+        return "注册入口必须直接位于产品 tools 目录下"
     if rel.suffix.lower() != ".py":
         return "Runtime 入口只允许 Python 脚本"
 
@@ -174,11 +174,11 @@ def _entry_error(product_root: Path, tool: RuntimeTool) -> str | None:
     except OSError as exc:
         return f"无法安全验证注册脚本：{exc.__class__.__name__}"
     try:
-        resolved_scripts = scripts_root.resolve(strict=True)
+        resolved_tools = tools_root.resolve(strict=True)
         resolved_candidate = candidate.resolve(strict=True)
-        resolved_candidate.relative_to(resolved_scripts)
+        resolved_candidate.relative_to(resolved_tools)
     except (OSError, ValueError):
-        return "注册脚本解析后越出产品 scripts 目录"
+        return "注册脚本解析后越出产品 tools 目录"
     return None
 
 
