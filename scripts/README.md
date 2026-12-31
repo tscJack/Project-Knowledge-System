@@ -78,7 +78,7 @@ python -m pip install PyYAML jsonschema
 | `pks_index.py` | 公共索引投影渲染能力；仅更新受标记的生成区域，保留用户维护区域 |
 | `pks_check.py` | 统一离线检查器，检查产品资产或 Project PKS Instance |
 | `pks_instance_upgrade.py` | 执行受控 Instance Upgrade：兼容性预检、受管文件差异、安装基线、备份与失败回滚 |
-| `pks_runtime.py` | 静态 Runtime 工具注册、固定入口检查与受控参数转发；不扫描开放任意脚本 |
+| `pks_runtime.py` | 静态 Runtime 工具注册、固定入口检查、受控参数转发，以及 `runtime bind` 命令实现；由 `pks.py` 保留兼容分发入口，不扫描开放任意脚本 |
 
 ## 3. 维护者常用脚本
 

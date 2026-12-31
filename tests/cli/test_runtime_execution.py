@@ -276,6 +276,63 @@ class RuntimeExecutionTests(unittest.TestCase):
                 pks_runtime.execute_tool("route", [], self.tmp)
 
 
+
+class RuntimeBindModuleBoundaryTests(unittest.TestCase):
+    def test_command_implementation_is_in_runtime_module(self):
+        self.assertTrue(callable(pks_runtime.run_bind_command))
+        self.assertTrue({"run_bind_command", "globals"}.issubset(
+            set(pks.cmd_runtime_bind.__code__.co_names)
+        ))
+
+    def test_entrypoint_delegates_with_live_runtime_context(self):
+        args = object()
+        with mock.patch.object(pks, "run_bind_command", return_value=37) as run:
+            self.assertEqual(pks.cmd_runtime_bind(args), 37)
+        run.assert_called_once_with(args, pks.__dict__)
+
+    def test_runtime_context_is_refreshed_for_each_dispatch(self):
+        original = pks_runtime.validate_against
+        sentinel = object()
+        context = dict(pks.__dict__)
+        context["validate_against"] = sentinel
+        try:
+            pks_runtime._bind_cli_context(context)
+            self.assertIs(pks_runtime.validate_against, sentinel)
+        finally:
+            pks_runtime._bind_cli_context(pks.__dict__)
+        self.assertIs(pks_runtime.validate_against, original)
+
+    def test_incomplete_runtime_context_is_rejected(self):
+        with self.assertRaisesRegex(RuntimeError, "context is incomplete"):
+            pks_runtime._bind_cli_context({})
+
+    def test_direct_cli_entrypoint_dispatches_runtime_bind(self):
+        with tempfile.TemporaryDirectory(prefix="pks-runtime-bind-entry-") as instance:
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(PRODUCT_ROOT / "pks.py"),
+                    "runtime",
+                    "bind",
+                    "--instance",
+                    instance,
+                ],
+                cwd=PRODUCT_ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                shell=False,
+                timeout=30,
+            )
+        self.assertEqual(
+            completed.returncode,
+            pks.EXIT_BLOCKED,
+            completed.stdout + completed.stderr,
+        )
+        self.assertIn("目标不是有效的 Project PKS Instance", completed.stdout)
+
+
 class RuntimeCliTests(unittest.TestCase):
     def call_cli(self, argv):
         output = io.StringIO()

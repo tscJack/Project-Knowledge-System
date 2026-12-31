@@ -159,7 +159,7 @@ from git_url import (  # noqa: E402  标准库实现，无第三方依赖
 import pks_ui as ui  # noqa: E402  统一终端输出（标准库）
 from pks_runtime import (  # noqa: E402
     TOOL_BY_ID, RuntimeExecutionError, check_runtime, describe_tool, execute_tool,
-    format_check_report, list_tools,
+    format_check_report, list_tools, run_bind_command,
 )
 
 
@@ -4663,155 +4663,11 @@ def cmd_instance_upgrade(args) -> int:
     )
 
 
-# ---------------------------------------------------------------- Product Runtime 定位与绑定
+# ---------------------------------------------------------------- Produdef cmd_runtime_bind(args) -> int:
+    """保留 runtime bind 公开 CLI 入口；实现位于 pks_runtime。"""
+    return run_bind_command(args, globals())
 
-def cmd_runtime_bind(args) -> int:
-    """把当前产品源码库绑定到指定 Instance；只更新本机 local-paths，不修改项目数据。"""
-    ensure_runtime_imports()
-    import yaml
-    from pks_paths import (
-        PathResolveError, resolve_workspace_root, validate_product_root,
-        write_yaml_transactional,
-    )
-
-    instance = Path(os.path.expandvars(str(args.instance))).expanduser().resolve()
-    config_path = instance / ".pks" / "config.yaml"
-    local_paths_path = instance / ".pks" / "local-paths.yaml"
-    if not instance.is_dir() or not config_path.is_file():
-        _status("blocked", "目标不是有效的 Project PKS Instance",
-                f"缺少目录或配置：{config_path}")
-        return EXIT_BLOCKED
-
-    try:
-        config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-        if not isinstance(config, dict):
-            raise ValueError(".pks/config.yaml 顶层必须是对象")
-        if local_paths_path.exists():
-            local_paths = yaml.safe_load(local_paths_path.read_text(encoding="utf-8")) or {}
-            if not isinstance(local_paths, dict):
-                raise ValueError(".pks/local-paths.yaml 顶层必须是对象")
-        else:
-            local_paths = {}
-    except Exception as exc:  # noqa: BLE001
-        _status("blocked", "Instance 本机配置无法解析",
-                f"{exc.__class__.__name__}: {exc}")
-        return EXIT_BLOCKED
-
-    gitignore = instance / ".gitignore"
-    try:
-        ignore_lines = {
-            line.strip().replace("\\\\", "/")
-            for line in gitignore.read_text(encoding="utf-8").splitlines()
-            if line.strip() and not line.lstrip().startswith("#")
-        } if gitignore.is_file() else set()
-    except OSError as exc:
-        _status("blocked", "无法读取 Instance .gitignore", str(exc))
-        return EXIT_BLOCKED
-    if ".pks/local-paths.yaml" not in ignore_lines:
-        _status("blocked", "Instance 未排除本机路径文件，拒绝写入绝对路径",
-                "请先在 Instance .gitignore 中加入 .pks/local-paths.yaml，再重新执行绑定。")
-        return EXIT_BLOCKED
-
-    # 必须是独立 Git Root；不能把本机路径写进上层业务仓库。
-    instance_git_root = git_root_of(instance)
-    if instance_git_root is None or not same_path(Path(instance_git_root), instance):
-        _status("blocked", "目标 Instance 没有独立 Git 边界",
-                "请先确认该目录是独立 Project PKS Instance，不要在业务源码仓库内部绑定。")
-        return EXIT_BLOCKED
-
-    # .gitignore 不会停止跟踪已经纳入 Git 的文件；Git check-ignore 默认会排除已跟踪文件。
-    ignore_check = subprocess.run(
-        ["git", "-C", str(instance), "check-ignore", "-q", "--",
-         ".pks/local-paths.yaml"],
-        capture_output=True, shell=False, encoding="utf-8", errors="replace",
-    )
-    if ignore_check.returncode != 0:
-        _status("blocked", "本机路径文件未被 Git 实际忽略或已处于跟踪状态",
-                "拒绝写入绝对路径；请先确认 .gitignore 规则并解除该文件的 Git 跟踪。")
-        return EXIT_BLOCKED
-
-    saved_workspace = local_paths.get("workspace_root")
-    if saved_workspace:
-        saved_path = Path(os.path.expandvars(str(saved_workspace))).expanduser()
-        if not saved_path.is_absolute():
-            _status("blocked", "local-paths.yaml 的 workspace_root 不是绝对路径",
-                    "本命令只绑定 Product Runtime，不会擅自修改 Workspace 定位。")
-            return EXIT_BLOCKED
-        workspace = saved_path.resolve()
-        if args.workspace and not same_path(
-            workspace, Path(os.path.expandvars(args.workspace)).expanduser().resolve()
-        ):
-            _status("blocked", "指定的 Workspace 与 Instance 已保存的路径不一致",
-                    "本命令只绑定 Product Runtime；请先修复 Workspace 定位，避免覆盖本机路径事实。")
-            return EXIT_BLOCKED
-    else:
-        try:
-            if args.workspace:
-                workspace = Path(os.path.expandvars(args.workspace)).expanduser().resolve()
-            else:
-                workspace = resolve_workspace_root(instance, config, local_paths)
-        except (PathResolveError, OSError, ValueError) as exc:
-            _status("blocked", "无法安全确定 Instance 对应的 Workspace",
-                    f"{exc}；旧配置可通过 --workspace 显式提供 Workspace 路径。")
-            return EXIT_BLOCKED
-
-    if not workspace.is_dir():
-        _status("blocked", "Workspace 目录不存在", str(workspace))
-        return EXIT_BLOCKED
-    product_root = PRODUCT_ROOT.resolve()
-    product_errors = validate_product_root(product_root)
-    if product_errors:
-        _status("blocked", "当前目录不是完整的 PKS Product Runtime",
-                "; ".join(product_errors))
-        return EXIT_BLOCKED
-
-    old_product_root = str(local_paths.get("product_root") or "").strip()
-    out(ui.section("Product Runtime 绑定计划", stream=sys.stdout))
-    out(f"  Project PKS Instance：{instance}")
-    out(f"  Workspace            ：{workspace}")
-    out(f"  当前 Product Runtime ：{old_product_root or '（尚未绑定）'}")
-    out(f"  本次绑定目标         ：{product_root}")
-    out("  变更范围             ：仅更新 .pks/local-paths.yaml 的 product_root")
-    out("  保留                 ：Workspace 路径、项目配置、Profile、工作记录与知识")
-    out("  不执行               ：复制产品源码、修改业务源码、覆盖其他 Instance 文件")
-
-    if args.dry_run:
-        _status("info", "dry-run", "仅展示绑定计划；未写入任何文件")
-        return EXIT_OK
-    interactive = stdin_is_tty()
-    if interactive and not args.yes:
-        if not ask_confirm("确认绑定当前 PKS Product Runtime？[y/N]："):
-            out("已取消；未修改 Instance。")
-            return EXIT_USAGE
-    elif not interactive and not args.yes:
-        _status("warning", "非交互模式必须显式提供 --yes；本次未写入")
-        return EXIT_USAGE
-
-    updated = dict(local_paths)
-    updated.setdefault("schema_version", 1)
-    updated["workspace_root"] = str(workspace)
-    updated.setdefault("created_at", _today_iso())
-    updated["product_root"] = str(product_root)
-    errors = validate_against(updated, "local-paths.schema.json")
-    if errors:
-        _status("blocked", "更新后的 local-paths.yaml 未通过 Schema 校验",
-                "; ".join(errors[:3]))
-        return EXIT_BLOCKED
-
-    try:
-        write_yaml_transactional([(local_paths_path, updated)])
-        from pks_paths import resolve_product_root
-        resolved = resolve_product_root(instance)
-    except Exception as exc:  # noqa: BLE001
-        _status("failed", "Product Runtime 绑定失败",
-                f"{exc.__class__.__name__}: {exc}")
-        return EXIT_ERROR
-    if not same_path(resolved, product_root):
-        _status("failed", "绑定后的 Product Runtime 路径复核失败",
-                f"{resolved} != {product_root}")
-        return EXIT_ERROR
-    _status("done", "Product Runtime 绑定完成", str(resolved))
-    return EXIT_OK
+ return EXIT_OK
 
 
 # ---------------------------------------------------------------- doctor
