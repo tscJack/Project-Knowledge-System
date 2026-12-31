@@ -243,7 +243,7 @@ def _bug_files(instance: Path):
 
 
 def _feature_files(instance: Path):
-    from feature_workflow import feature_dirs, load_feature, load_tasks
+    from tools.workflows.feature_workflow import feature_dirs, load_feature, load_tasks
     for d in feature_dirs(instance):
         try:
             fm, _ = load_feature(d)
@@ -276,7 +276,7 @@ def check_bugs(instance: Path, col: Collector):
 
 
 def check_tasks(instance: Path, col: Collector):
-    from feature_workflow import has_cycle
+    from tools.workflows.feature_workflow import has_cycle
     found = 0
     for d, fm, tasks_fm, err in _feature_files(instance):
         found += 1
@@ -302,7 +302,7 @@ def check_tasks(instance: Path, col: Collector):
 
 
 def check_acceptance(instance: Path, col: Collector):
-    from feature_workflow import ac_gate_problems, ac_rows
+    from tools.workflows.feature_workflow import ac_gate_problems, ac_rows
     found = 0
     for d, fm, _, err in _feature_files(instance):
         found += 1
@@ -327,7 +327,7 @@ def check_acceptance(instance: Path, col: Collector):
 
 
 def _feature_body(feat_dir: Path) -> str:
-    from feature_workflow import split_md
+    from tools.workflows.feature_workflow import split_md
     return split_md((feat_dir / "FEATURE.md").read_text(encoding="utf-8"))[2]
 
 
@@ -505,7 +505,7 @@ def check_links(instance: Path, col: Collector):
         rel = p.relative_to(instance).as_posix()
         fid = fm.get("feature_id")
         if fid and fid != "N/A":
-            from feature_workflow import find_feature
+            from tools.workflows.feature_workflow import find_feature
             if not find_feature(instance, str(fid)):
                 col.emit("Failed", f"BUG Feature 关联：{rel}", f"feature_id={fid} 不存在")
                 assoc_fail += 1
@@ -708,7 +708,7 @@ def check_index_consistency(instance: Path, col: Collector, regenerate: bool = F
     from pks_index import (IndexWriteBlocked, render_active_bugs,
                            render_active_features, region_status, write_generated)
     from tools.workflows.bug_workflow import bug_files
-    from feature_workflow import feature_dirs
+    from tools.workflows.feature_workflow import feature_dirs
     specs = [
         ("ACTIVE-BUGS", render_active_bugs, bug_files(instance)),
         ("ACTIVE-FEATURES", render_active_features, feature_dirs(instance)),

@@ -201,7 +201,7 @@ class TestResumePlacementAndGate(ResumeBugBase):
         inst.mkdir(parents=True)
         sh("git", "-C", inst, "init", "-b", "main")
         head_before = pks.git_head(st)
-        from b0_install import TEMPLATE_FILES
+        from tools.bootstrap.b0_install import TEMPLATE_FILES
         src_root = PRODUCT_ROOT / "templates" / "instance"
         for rel in TEMPLATE_FILES:
             dst = inst / rel
@@ -354,7 +354,7 @@ class TestPartialB0Recovery(ResumeBugBase):
         inst = self.ws / pks.INSTANCE_NAME
         inst.mkdir(parents=True)
         sh("git", "-C", inst, "init", "-b", "main")
-        from b0_install import TEMPLATE_FILES
+        from tools.bootstrap.b0_install import TEMPLATE_FILES
         src_root = PRODUCT_ROOT / "templates" / "instance"
         for rel in TEMPLATE_FILES:
             dst = inst / rel
@@ -372,7 +372,7 @@ class TestPartialB0Recovery(ResumeBugBase):
         inst = self.ws / pks.INSTANCE_NAME
         inst.mkdir(parents=True)
         sh("git", "-C", inst, "init", "-b", "main")
-        from b0_install import TEMPLATE_FILES
+        from tools.bootstrap.b0_install import TEMPLATE_FILES
         src_root = PRODUCT_ROOT / "templates" / "instance"
         for rel in TEMPLATE_FILES:
             dst = inst / rel
