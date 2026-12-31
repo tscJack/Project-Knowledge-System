@@ -37,7 +37,8 @@ python -m pip install PyYAML jsonschema
 | `pks_init_wizard.py` | 初始化项目 / 仓库交互输入、返回导航、配置编辑和计划确认；`pks.py` 保留原函数签名兼容入口，InitPlan 构建继续留在 CLI 编排层 |
 | `pks_init_clone.py` | Git 远端可达性验证、分支名称 / 实际分支检查、Clone 子进程和真实进度展示；由 `pks.py` 保留原函数签名兼容入口 |
 | `pks_init_staging.py` | 初始化 Clone staging 的 Git 完整性探测、安全放置和 B0 前置门禁；由 `pks.py` 保留原函数签名兼容入口，继续由 `execute_plan()` 统一编排 |
-| `pks_init_execution.py` | B0 / B1 子进程调用、精简结果摘要、实例最终验证和失败诊断；由 `pks.py` 保留原函数签名兼容入口 |\n| `pks_init_orchestrator.py` | 初始化恢复、远端验证、Clone、放置、B0/B1、最终验证和收尾的阶段编排；由 `pks.py` 保留 `execute_plan()` 原函数签名兼容入口 |
+| `pks_init_execution.py` | B0 / B1 子进程调用、精简结果摘要、实例最终验证和失败诊断；由 `pks.py` 保留原函数签名兼容入口 |
+| `pks_init_orchestrator.py` | 初始化恢复、远端验证、Clone、放置、B0/B1、最终验证和收尾的阶段编排；由 `pks.py` 保留 `execute_plan()` 原函数签名兼容入口 |
 
 ### 初始化与实例配置
 
