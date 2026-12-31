@@ -431,7 +431,7 @@ def _apply_lifecycle_changes(cfg_path: Path, prof_path: Path,
 
 def _post_lifecycle_validation(inst: Path) -> int:
     proc = subprocess.run(
-        [sys.executable, str(PRODUCT_ROOT / "scripts" / "validate_instance.py"),
+        [sys.executable, str(PRODUCT_ROOT / "tools" / "bootstrap" / "validate_instance.py"),
          "--instance", str(inst)],
         capture_output=True, shell=False, encoding="utf-8", errors="replace")
     if proc.returncode == 0:

@@ -314,7 +314,7 @@ def already_initialized_report(workspace: Path, pointer: dict) -> int:
 
     # 只读校验：validate_instance.py（不改任何文件）
     r = subprocess.run(
-        [sys.executable, str(PRODUCT_ROOT / "scripts" / "validate_instance.py"),
+        [sys.executable, str(PRODUCT_ROOT / "tools" / "bootstrap" / "validate_instance.py"),
          "--instance", str(inst)],
         capture_output=True, shell=False, encoding="utf-8", errors="replace")
     ok = r.returncode == 0

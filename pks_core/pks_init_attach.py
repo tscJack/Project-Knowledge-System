@@ -499,11 +499,11 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
 
     _status("running", "实例完整性校验")
     validate = subprocess.run(
-        [sys.executable, str(PRODUCT_ROOT / "scripts" / "validate_instance.py"),
+        [sys.executable, str(PRODUCT_ROOT / "tools" / "bootstrap" / "validate_instance.py"),
          "--instance", str(instance)],
         capture_output=True, shell=False, encoding="utf-8", errors="replace")
     check = subprocess.run(
-        [sys.executable, str(PRODUCT_ROOT / "scripts" / "pks_check.py"),
+        [sys.executable, str(PRODUCT_ROOT / "tools" / "quality" / "pks_check.py"),
          "all", "--instance", str(instance)],
         capture_output=True, shell=False, encoding="utf-8", errors="replace")
     verbose = bool(getattr(args, "verbose", False))
