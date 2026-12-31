@@ -96,8 +96,8 @@ def render_plan(plan, entry: str, entry_status: str,
         "  1. 远端仓库验证",
         "  2. 克隆到临时目录",
         "  3. 仓库安全放置",
-        "  4. 创建 PKS 实例（B0）",
-        "  5. 生成项目画像（B1）",
+        "  4. 创建 PKS 项目实例",
+        "  5. 生成项目最小画像",
         "  6. 完成实例校验",
     ]
     if resume:
@@ -147,7 +147,7 @@ def claude_state_label(status: Optional[str]) -> str:
         return "不适用（AGENTS.md 待人工合并前不创建）"
     if status.startswith("error("):
         return "创建失败：" + status[len("error("):-1]
-    return status
+    return "初始化状态待确认"
 
 
 def initialization_status_label(
@@ -165,9 +165,9 @@ def initialization_status_label(
     if agent_entry_status in ("not_selected", "not_created", "unknown"):
         return f"初始化完成，Agent 入口未配置（{status}）"
     if status == "ready_for_first_task":
-        return f"可开始首个真实任务（{status}）"
+        return "可开始首个真实任务"
     if status == "ready":
-        return f"已就绪（{status}）"
+        return "已就绪"
     return status
 
 
@@ -254,11 +254,11 @@ def render_initialization_result(
         stage_passed["B0"] and stage_passed["B1"] and validation_ok and check_ok
     )
     if checks_passed:
-        out("  B0 / B1 / 实例校验 / 完整检查均通过")
+        out("  实例创建 / 项目画像 / 实例校验 / 完整检查均通过")
     else:
         checks = [
-            ("B0", stage_passed["B0"]),
-            ("B1", stage_passed["B1"]),
+            ("实例创建", stage_passed["B0"]),
+            ("项目画像", stage_passed["B1"]),
             ("实例校验", validation_ok),
             ("完整检查", check_ok),
         ]
@@ -288,7 +288,7 @@ def render_initialization_result(
 
     out("后续任务")
     if success:
-        out("  B2 尚未执行；初始化仅完成有限只读发现，未运行项目构建/测试或安装依赖。")
+        out("  首个真实任务尚未执行；初始化仅完成有限只读发现，未运行项目构建/测试或安装依赖。")
         out("  首个真实任务将按实例 AGENTS.md 的任务路由与渐进发现规则触发。")
         if agent_entry_status == "needs_manual_merge":
             out("  下一步：先人工合并 Workspace 的 AGENTS.md，再启动 AI Agent。")
@@ -297,7 +297,7 @@ def render_initialization_result(
         else:
             out("  下一步：进入 Workspace，启动 AI Agent，开始首个真实开发任务。")
     else:
-        out("  B2 尚未执行；当前初始化未通过最终验收。")
+        out("  首个真实任务尚未执行；当前初始化未通过最终验收。")
         out("  下一步：先处理上方失败项及诊断信息，再恢复或重新检查。")
     _footer()
 
