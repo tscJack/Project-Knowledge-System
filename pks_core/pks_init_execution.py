@@ -395,12 +395,12 @@ def _print_failure_summary_impl(state: dict, *, stage: str, repo: str = "",
                 + "、".join(candidates))
             out("  如确认第一候选就是目标分支，可直接执行：")
             out(f'    python "{cli_entry}" init --workspace "{ws}" --resume '
-                f'--repo-branch {repo}={candidates[0]}')
+                f'--repo-branch "{repo}={candidates[0]}"')
         else:
             out("  请先在 Git 服务页面确认正确的分支名称；PKS 不会猜测或自动切换分支。")
             out("  确认后执行：")
             out(f'    python "{cli_entry}" init --workspace "{ws}" --resume '
-                f'--repo-branch {repo}=BRANCH_NAME')
+                f'--repo-branch "{repo}=BRANCH_NAME"')
             out("    将 BRANCH_NAME 替换为你确认存在的分支名称。")
         out("    交互模式会再次要求输入与原计划一致的仓库地址；"
             "非交互模式还需提供 --repo ID=原仓库地址。")
