@@ -96,6 +96,7 @@ REQUIRED_PRODUCT_FILES = [
     "scripts/pks_init_execution.py",
     "scripts/pks_init_orchestrator.py",
     "scripts/pks_init_finalize.py",
+    "scripts/pks_init_plan.py",
     "schemas/managed-files-lock.schema.json",
     "schemas/config.schema.json",
     "schemas/project-profile.schema.json",
@@ -175,6 +176,7 @@ import pks_init_wizard as _pks_init_wizard
 import pks_init_execution as _pks_init_execution  # noqa: E402
 import pks_init_orchestrator as _pks_init_orchestrator  # noqa: E402
 import pks_init_finalize as _pks_init_finalize  # noqa: E402
+import pks_init_plan as _pks_init_plan  # noqa: E402
 from pks_runtime import (  # noqa: E402
     TOOL_BY_ID, RuntimeExecutionError, check_runtime, describe_tool, execute_tool,
     format_check_report, list_tools, run_bind_command,
@@ -935,20 +937,7 @@ def cleanup_run_state(workspace: Path, state: dict) -> tuple[bool, str]:
 # ---------------------------------------------------------------- resume 校验
 
 def prepare_resume_plan(args, interactive: bool) -> tuple[InitPlan, dict, str]:
-    """加载状态并重建与原计划一致的 InitPlan。返回 (plan, state, entry)。"""
-    ws_arg = Path(args.workspace).resolve() if args.workspace else None
-    if ws_arg is None:
-        raise SystemExitWithCode(EXIT_USAGE, "[参数错误] --resume 需要提供 --workspace "
-                                 "（或在交互模式输入 Workspace）")
-    state = load_state(ws_arg)
-    if state is None:
-        raise SystemExitWithCode(
-            EXIT_BLOCKED,
-            f"[阻断] {state_file(ws_arg)} 不存在：没有可恢复的初始化状态。\n"
-            "       已有 project-pks 实例时请使用 pks_check.py 诊断，本工具不自动接管。")
-    if ws_arg != Path(state["workspace"]).resolve():
-        raise SystemExitWithCode(EXIT_BLOCKED,
-            f"[阻断] --workspace 与状态记录不一致：{ws_arg} != {state['workspace']}")
+    return _pks_init_plan.run_prepare_resume_plan(args, interactive, globals())
 
     snap = state.get("plan_snapshot") or {}
     specs: list[RepositorySpec] = []
@@ -1161,9 +1150,7 @@ def edit_local_repositories_interactive(args, plan: InitPlan) -> None:
 
 
 def build_init_plan(args, interactive: bool) -> tuple[InitPlan, str]:
-    """构建唯一 InitPlan（设计 §5.1 / §7）。返回 (plan, entry)。"""
-    if interactive:
-        wizard_collect(args)
+    return _pks_init_plan.run_build_init_plan(args, interactive, globals())
 
     specs = collect_repos_from_args(args)
     if not specs:
