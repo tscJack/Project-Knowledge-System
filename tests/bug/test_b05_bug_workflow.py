@@ -31,6 +31,7 @@ SCRIPT_PATHS = {
     "next_id.py": TOOLS / "knowledge" / "next_id.py",
 }
 sys.path.insert(0, str(TOOLS / "workflows"))
+sys.path.insert(0, str(TOOLS / "knowledge"))
 sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 
 PY = sys.executable

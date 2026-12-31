@@ -32,6 +32,7 @@ from pathlib import Path
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PRODUCT_ROOT))
 sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
+sys.path.insert(0, str(PRODUCT_ROOT / "tools" / "knowledge"))
 from pks_bootstrap_common import (  # noqa: E402
     EXIT_BLOCKED, EXIT_ERROR, EXIT_PAUSED, load_yaml, print_zh, today,
     validate_against,
