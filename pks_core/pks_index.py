@@ -47,7 +47,7 @@ def end_marker(name: str) -> str:
 
 def render_active_bugs(instance: Path) -> str:
     """根据 work/bugs/*.md Frontmatter 确定性渲染 ACTIVE-BUGS 生成区。"""
-    from bug_workflow import load_bug, bug_files
+    from tools.workflows.bug_workflow import load_bug, bug_files
     active_statuses = {"reported", "triaged", "in_fix", "fixed", "verified", "reopened"}
     disposition_statuses = {"wont_fix", "duplicate"}
     bugs = []
@@ -79,7 +79,7 @@ def render_active_bugs(instance: Path) -> str:
 
 def render_active_features(instance: Path) -> str:
     """根据 work/features/*/FEATURE.md + TASKS.md 确定性渲染 ACTIVE-FEATURES 生成区。"""
-    from feature_workflow import feature_dirs, load_feature, load_tasks
+    from tools.workflows.feature_workflow import feature_dirs, load_feature, load_tasks
     active_set = {"draft", "discovery", "designed", "ready", "in_development",
                   "integrating", "acceptance_testing", "verified", "released"}
     active_rows, other_rows = [], []

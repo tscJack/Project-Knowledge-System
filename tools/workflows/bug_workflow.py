@@ -550,7 +550,7 @@ def cmd_transition(args) -> int:
 
 def cmd_closeout(args) -> int:
     """B-11：复用 Knowledge Lifecycle 统一决策（引用结论，不复制正文）。"""
-    from knowledge_closeout import decide_from_workflow_args
+    from tools.knowledge.knowledge_closeout import decide_from_workflow_args
     result = decide_from_workflow_args(args)
     result["bug_id"] = args.bug_id
     instance = Path(args.instance).resolve()

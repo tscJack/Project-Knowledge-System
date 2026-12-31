@@ -582,7 +582,7 @@ def precheck_resume_paths(plan: InitPlan, state: dict) -> list[str]:
         if b0 is None and not (inst / ".pks").exists():
             # BUG-B09-RESUME-001：部分完成的 B0（git init + 模板，无 config/state）
             # 是合法的恢复现场；仅当模板与产品模板无冲突时允许继续，B0 负责补齐。
-            from b0_install import check_partial_instance  # 延迟导入
+            from tools.bootstrap.b0_install import check_partial_instance  # 延迟导入
             partial, conflicts, _missing = check_partial_instance(inst)
             if not partial or conflicts:
                 errors.append(
