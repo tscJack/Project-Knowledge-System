@@ -355,12 +355,28 @@ class RuntimeExecutionTests(unittest.TestCase):
         self.assertEqual(code, pks_runtime.EXIT_BLOCKED)
         run.assert_not_called()
 
+    def test_missing_runtime_entry_reports_recovery_steps_without_execution(self):
+        entry = self.tmp / "tools" / "routing" / "route_task.py"
+        entry.unlink()
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output), mock.patch.object(
+            pks_runtime.subprocess, "run"
+        ) as run:
+            code = pks_runtime.execute_tool("route", [], self.tmp)
+        self.assertEqual(code, pks_runtime.EXIT_BLOCKED)
+        self.assertIn("下一步操作", output.getvalue())
+        self.assertIn("python pks.py runtime check", output.getvalue())
+        self.assertIn("未执行底层工具", output.getvalue())
+        run.assert_not_called()
+
     def test_startup_os_error_is_reported_as_runtime_error(self):
         with mock.patch.object(
             pks_runtime.subprocess, "run", side_effect=OSError("cannot start")
         ):
-            with self.assertRaises(pks_runtime.RuntimeExecutionError):
+            with self.assertRaises(pks_runtime.RuntimeExecutionError) as raised:
                 pks_runtime.execute_tool("route", [], self.tmp)
+        self.assertIn("下一步操作", str(raised.exception))
+        self.assertIn("python pks.py runtime check", str(raised.exception))
 
 
 class RuntimeBindModuleBoundaryTests(unittest.TestCase):
