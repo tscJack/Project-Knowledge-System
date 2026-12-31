@@ -43,4 +43,18 @@
 
 检查发现 `REQUIRED_PRODUCT_FILES` 是 doctor / 初始化前置检查所需的关键子集；Manifest 的 `runtime_scripts` 是发行资产清单，两者职责不同，不应简单合并成一个列表。当前缺少的是跨清单契约测试，而不是必须引入新的动态清单架构。
 
-已补充测试，确保每个 Runtime 注册入口同时存在于初始化必要文件清单和 Manifest `runtime_scripts`，并覆盖必要文件缺失路径的报告行为。未改变清单结构和运行逻辑。
+已补充测试，确保每个 Runtime 注册入口均登记在 Manifest `runtime_scripts` 并对应真实文件；另行测试 `REQUIRED_PRODUCT_FILES` 缺失路径的报告行为。未错误要求 Runtime 的全部入口都进入 init/doctor 最小前置清单，也未改变清单结构和运行逻辑。
+
+### AUD-04：CLI 入口与模块职责边界
+
+检查了 `pks.py`（当前 1,456 行）、`pks_core/pks_cli_parser.py`、`pks_core/pks_runtime.py`、`pks_core/pks_repository_cli.py`、`pks_core/pks_agent_check.py` 与 `pks_core/pks_init_*.py` 的现有拆分和调用方式。
+
+结论：`pks.py` 目前同时承担兼容门面、命令装配、若干共享初始化/路径辅助函数和命令入口。Parser 已独立；Runtime、Instance Upgrade、Repository CLI、Agent Check、初始化阶段均有独立模块。剩余兼容函数仍被现有测试和 monkeypatch 直接引用。当前没有证据显示 CLI 参数契约、命令行为或一个具体业务职责因文件边界而发生故障。
+
+本轮不继续机械拆分。AUD-04 作为“已审查、无新增结构性修改”关闭；以后只有明确重复逻辑、强耦合故障或可验证测试收益时才迁移。公开 `pks.py` API、CLI 参数、退出码和初始化状态语义继续保持稳定。
+
+### AUD-05：受管规则副本同步
+
+依据 `product-manifest.json` 的 `core_sources` 与 `role_profiles`，逐项对比产品源文件、`templates/instance` 和 `examples/example-instance` 中对应副本。实测 9 组（6 份 Core / Retrieval 规则 + 3 份 Role Profile）均完全一致。
+
+已补充自动化测试，直接依据 Manifest 的资产列表构造同步矩阵，并逐字节比较产品源、安装模板和示例实例。此测试不覆盖 adapters 的不同部署策略，也不改变 Instance Upgrade 的三方基线/本地修改保护规则。
