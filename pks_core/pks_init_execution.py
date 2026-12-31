@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import difflib
 import re
 import subprocess
 import sys
@@ -368,7 +369,45 @@ def _print_failure_summary_impl(state: dict, *, stage: str, repo: str = "",
     out("  清理状态   ：" + (f"尚未清理，现场已保留：{sdir}"
                             if sdir.exists() else "已清理"))
     if suggestion:
-        out(f"  恢复建议   ：{suggestion}")
+        out(f"  下一步操作 ：{suggestion}")
+
+    failed_repo = next(
+        (item for item in state.get("repositories", [])
+         if repo and item.get("id") == repo),
+        None,
+    )
+    if (
+        stage == "远端仓库验证"
+        and failed_repo
+        and failed_repo.get("last_error_kind") == "branch_not_found"
+    ):
+        requested_branch = str(failed_repo.get("branch") or "")
+        remote_branches = [
+            line.strip() for line in (raw or "").splitlines()
+            if line.strip() and not line.strip().startswith("原始技术输出")
+        ]
+        candidates = difflib.get_close_matches(
+            requested_branch, remote_branches, n=3, cutoff=0.55
+        )
+        if candidates:
+            out("  远端相近分支（仅供确认，不会自动切换）："
+                + "、".join(candidates))
+        else:
+            out("  请先在 Git 服务页面确认正确的分支名称；PKS 不会猜测或自动切换分支。")
+        out("  修正后执行：")
+        out(f'    python pks.py init --workspace "{ws}" --resume '
+            f'--repo-branch {repo}=BRANCH_NAME')
+        out("    将 BRANCH_NAME 替换为你确认存在的分支名称。")
+        out("    交互模式会再次要求输入与原计划一致的仓库地址；"
+            "非交互模式还需提供 --repo ID=原仓库地址。")
+        out("  安全说明：本次尚未 Clone 或放置该仓库；修正命令只重置该仓库的验证状态，"
+            "不会删除或覆盖已有目录。")
+    elif suggestion and "python pks.py init --resume" in suggestion:
+        out("  恢复命令：")
+        out(f'    python pks.py init --workspace "{ws}" --resume')
+        out("    如为远端仓库，按提示提供与原计划一致的仓库地址；"
+            "如为其他阶段失败，先按上方建议处理后再恢复。")
+
     if raw and raw.strip():
         lines = sanitize_git_output(raw).strip().splitlines()
         if not verbose:
