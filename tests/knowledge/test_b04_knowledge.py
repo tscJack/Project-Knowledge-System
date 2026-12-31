@@ -603,7 +603,7 @@ class TestKnowledgeSearchEnhancement(B04TestBase):
 
     def test_cjk_bigrams_respect_contiguous_boundaries(self):
         """仅在连续 CJK 片段内部生成二元组，不跨越英文/标点/空格/数字边界。"""
-        from knowledge_check import _cjk_bigrams
+        from tools.knowledge.knowledge_check import _cjk_bigrams
         self.assertEqual(_cjk_bigrams("权限分配"), {"权限", "限分", "分配"})
         for value in ("权限 API 分配", "权限-分配", "权限  分配", "权限123分配"):
             with self.subTest(value=value):
