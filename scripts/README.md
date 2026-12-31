@@ -28,6 +28,7 @@ python -m pip install PyYAML jsonschema
 |---|---|
 | `pks_cli_parser.py` | CLI 参数与帮助文本的唯一解析定义；由根目录 `pks.py` 注入命令处理器与静态工具 ID，保留 `pks.build_parser()` 兼容入口 |
 | `pks_workflow_common.py` | BUG / Feature 共用 Markdown Frontmatter 读写与章节定位；通过显式匹配模式保留两类记录的历史格式差异 |
+| `pks_repository_cli.py` | Repository Lifecycle 的六个 CLI 子命令实现；由 `pks.py repo` 分发并注入兼容运行时依赖 |
 
 ### 初始化与实例配置
 
@@ -42,7 +43,7 @@ python -m pip install PyYAML jsonschema
 | `pks_paths.py` | 统一路径解析；Repository 生命周期集合 / 一致性辅助与多文件安全事务写入 |
 | `next_id.py` | 从 Canonical Path 扫描最大序号并独占创建记录，避免中央序号数据库 |
 
-> Repository 生命周期管理（list / inspect / remove / move / restore / reconcile）统一由产品根 `pks.py repo` 提供（见 `docs/CLI-REFERENCE-zh-CN.md` §9）；B1 扫描与 Profile 合并会跳过 Retired Repository，并在 Pending Repository 重新核验成功后恢复 Active。
+> Repository 生命周期管理（list / inspect / remove / move / restore / reconcile）的公开入口仍是产品根 `pks.py repo`（见 `docs/CLI-REFERENCE-zh-CN.md` §9），命令实现位于 `pks_repository_cli.py`；路径解析与多文件事务写入继续以 `pks_paths.py` 为唯一权威。B1 扫描与 Profile 合并会跳过 Retired Repository，并在 Pending Repository 重新核验成功后恢复 Active。
 
 > 编排关系：`pks.py init` 按设计依次调用 `b0_install.py`（退出码 0/3/4/1 严格区分）、`b1_profile.py`，随后调用 `validate_instance.py` 与 `pks_check.py all` 做最终验证；Clone、staging、运行状态（`<workspace>/.pks-init/state.json`）与恢复由 `pks.py` 负责。
 
