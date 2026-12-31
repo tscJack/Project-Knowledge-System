@@ -51,6 +51,73 @@ class RuntimeRegistryTests(unittest.TestCase):
         self.assertIn("runtime bind", core_rules)
         self.assertIn("不得", core_rules)
 
+    def test_retrieval_policy_copies_use_the_registered_knowledge_runtime_entry(self):
+        source_rel = "core/retrieval/RETRIEVAL-POLICY.md"
+        expected_command = (
+            "python pks.py runtime run knowledge search "
+            "--instance <Project PKS Instance 路径> "
+            "--keyword <关键词1> --keyword <关键词2>"
+        )
+        source = (PRODUCT_ROOT / source_rel).read_text(encoding="utf-8")
+        template = (PRODUCT_ROOT / "templates/instance/retrieval/RETRIEVAL-POLICY.md").read_text(
+            encoding="utf-8"
+        )
+        example = (PRODUCT_ROOT / "examples/example-instance/retrieval/RETRIEVAL-POLICY.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(source, template)
+        self.assertEqual(source, example)
+        self.assertIn(expected_command, source)
+        self.assertNotIn("scripts/knowledge_check.py", source)
+        knowledge_tool = next(
+            item for item in pks_runtime.list_tools() if item["tool_id"] == "knowledge"
+        )
+        self.assertEqual(knowledge_tool["entry_point"], "tools/knowledge/knowledge_check.py")
+
+    def test_runtime_entries_are_covered_by_manifest_runtime_assets(self):
+        manifest = json.loads(
+            (PRODUCT_ROOT / "product-manifest.json").read_text(encoding="utf-8")
+        )
+        manifest_runtime = set(manifest.get("runtime_scripts") or [])
+        for tool in pks_runtime.TOOL_REGISTRY:
+            with self.subTest(tool=tool.tool_id):
+                # Runtime 注册表负责允许执行哪些工具；Manifest runtime_scripts
+                # 负责发行资产登记。REQUIRED_PRODUCT_FILES 是 init/doctor
+                # 的最小前置清单，语义不同，不要求所有工具都列入其中。
+                self.assertIn(tool.entry_point, manifest_runtime)
+                self.assertTrue((PRODUCT_ROOT / tool.entry_point).is_file())
+
+    def test_managed_core_and_role_rules_match_templates_and_example_instance(self):
+        manifest = json.loads(
+            (PRODUCT_ROOT / "product-manifest.json").read_text(encoding="utf-8")
+        )
+        managed_sources = [
+            (source, source.removeprefix("core/"))
+            for source in manifest.get("core_sources", [])
+        ] + [
+            (source, source)
+            for source in manifest.get("role_profiles", [])
+        ]
+        self.assertTrue(managed_sources, "Manifest must declare managed core and role sources")
+        for source_rel, instance_rel in managed_sources:
+            with self.subTest(source=source_rel):
+                source = (PRODUCT_ROOT / source_rel).read_bytes()
+                template = (
+                    PRODUCT_ROOT / "templates" / "instance" / instance_rel
+                ).read_bytes()
+                example = (
+                    PRODUCT_ROOT / "examples" / "example-instance" / instance_rel
+                ).read_bytes()
+                self.assertEqual(source, template, f"template drift: {source_rel}")
+                self.assertEqual(source, example, f"example drift: {source_rel}")
+
+    def test_required_product_files_report_missing_paths(self):
+        missing_path = "tools/quality/required-file-fixture.py"
+        with mock.patch.object(pks, "REQUIRED_PRODUCT_FILES", [missing_path]):
+            self.assertEqual(pks.check_product_files(PRODUCT_ROOT), [missing_path])
+        with mock.patch.object(pks, "REQUIRED_PRODUCT_FILES", ["pks.py"]):
+            self.assertEqual(pks.check_product_files(PRODUCT_ROOT), [])
+
     def test_registry_is_static_and_contains_only_approved_tools(self):
         tools = pks_runtime.list_tools()
         ids = [item["tool_id"] for item in tools]
@@ -288,12 +355,28 @@ class RuntimeExecutionTests(unittest.TestCase):
         self.assertEqual(code, pks_runtime.EXIT_BLOCKED)
         run.assert_not_called()
 
+    def test_missing_runtime_entry_reports_recovery_steps_without_execution(self):
+        entry = self.tmp / "tools" / "routing" / "route_task.py"
+        entry.unlink()
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output), mock.patch.object(
+            pks_runtime.subprocess, "run"
+        ) as run:
+            code = pks_runtime.execute_tool("route", [], self.tmp)
+        self.assertEqual(code, pks_runtime.EXIT_BLOCKED)
+        self.assertIn("下一步操作", output.getvalue())
+        self.assertIn("python pks.py runtime check", output.getvalue())
+        self.assertIn("未执行底层工具", output.getvalue())
+        run.assert_not_called()
+
     def test_startup_os_error_is_reported_as_runtime_error(self):
         with mock.patch.object(
             pks_runtime.subprocess, "run", side_effect=OSError("cannot start")
         ):
-            with self.assertRaises(pks_runtime.RuntimeExecutionError):
+            with self.assertRaises(pks_runtime.RuntimeExecutionError) as raised:
                 pks_runtime.execute_tool("route", [], self.tmp)
+        self.assertIn("下一步操作", str(raised.exception))
+        self.assertIn("python pks.py runtime check", str(raised.exception))
 
 
 class RuntimeBindModuleBoundaryTests(unittest.TestCase):
@@ -358,6 +441,35 @@ class RuntimeCliTests(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             code = pks.main(argv)
         return code, output.getvalue()
+
+    def test_runtime_knowledge_search_executes_with_repeatable_keywords(self):
+        with tempfile.TemporaryDirectory(prefix="pks-runtime-knowledge-") as instance:
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(PRODUCT_ROOT / "pks.py"),
+                    "runtime",
+                    "run",
+                    "knowledge",
+                    "search",
+                    "--instance",
+                    instance,
+                    "--keyword",
+                    "数据库",
+                    "--keyword",
+                    "MyBatis",
+                ],
+                cwd=PRODUCT_ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                shell=False,
+                timeout=30,
+            )
+        self.assertEqual(completed.returncode, pks.EXIT_OK, completed.stdout + completed.stderr)
+        self.assertIn("SEARCH '数据库 | mybatis': 0 hits", completed.stdout)
+        self.assertNotIn("Traceback", completed.stderr)
 
     def test_runtime_list_human_and_json(self):
         code, output = self.call_cli(["runtime", "list"])
