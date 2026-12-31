@@ -85,6 +85,7 @@ pks.py（产品 CLI 入口）
   ├── scripts/pks_init_staging.py：Clone staging 恢复探测、安全放置与 B0 门禁
   ├── scripts/pks_init_execution.py：B0 / B1 子进程执行、最终验证与失败诊断
   ├── scripts/pks_init_orchestrator.py：初始化阶段顺序、状态转换与结果收尾编排
+  ├── scripts/pks_init_plan.py：初始化计划构建与 --resume 原计划重建
   ├── scripts/pks_init_finalize.py：Agent 入口归档、Workspace 指针更新和运行状态安全清理
   ├── scripts/pks_init_state.py：state.json 原子持久化、阶段迁移和仓库状态记录
   ├── 命令处理与初始化编排
