@@ -78,7 +78,12 @@ def _bind_context(context: dict) -> None:
         )
     globals().update({name: context[name] for name in _CONTEXT_NAMES})
     _sync_state_from_context(context)
-    globals()["_ask_input_hook"] = context["ask_input"]
+    input_hook = context["ask_input"]
+    # pks.ask_input 是本模块的兼容分发入口；内部调用它会重新进入 run_ask_input。
+    # 只把外部 Mock / 替代钩子作为输入 Hook，正常运行则直接读取终端输入。
+    if getattr(input_hook, "__pks_wizard_compat__", False):
+        input_hook = None
+    globals()["_ask_input_hook"] = input_hook
     globals()["_ACTIVE_CONTEXT"] = context
 
 
