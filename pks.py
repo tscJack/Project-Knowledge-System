@@ -781,7 +781,11 @@ def decide_agent_entry(workspace: Path) -> tuple[str, str]:
     except Exception:
         text = ""
     if agent_entry_is_linked(text):
-        return "AGENTS.md", def claude_entry_outlook(workspace: Path, entry_status: str) -> str:
+        return "AGENTS.md", "already_linked"
+    return "none", "needs_manual_merge"
+
+
+def claude_entry_outlook(workspace: Path, entry_status: str) -> str:
     return _pks_init_display.claude_entry_outlook(workspace, entry_status)
 
 
