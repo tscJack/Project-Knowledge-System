@@ -43,8 +43,9 @@ PKS 采用文件优先、离线可用的结构。主要职责如下：
 
 | 组成 | 位置 | 主要职责 |
 |---|---|---|
-| 产品入口与编排 | `pks.py` | CLI 主入口、命令处理和初始化编排；保留 `build_parser()` 兼容接口 |
+| 产品入口与编排 | `pks.py` | CLI 主入口、命令分发和初始化编排；保留 `build_parser()`、`cmd_repo()` 兼容入口 |
 | CLI 参数定义 | `scripts/pks_cli_parser.py` | 集中维护命令、参数、别名与帮助文本；由 `pks.py` 注入处理器与静态工具 ID |
+| Repository Lifecycle CLI | `scripts/pks_repository_cli.py` | 实现 Repository 的 list / inspect / remove / move / restore / reconcile；复用 `pks.py` 运行时依赖与 `pks_paths.py` 路径事务能力 |
 | 通用 Agent 规则 | `core/agent-system/`、`core/retrieval/` | 固定上下文、按需加载、知识生命周期、任务路由和检索策略 |
 | Agent 薄适配 | `adapters/` | 发现和引用 PKS 入口；不复制 Core 正文 |
 | 角色能力 | `roles/` | Frontend、Backend、Full-stack 的角色视角 |
@@ -60,7 +61,8 @@ PKS 采用文件优先、离线可用的结构。主要职责如下：
 ```text
 pks.py（产品 CLI 入口）
   ├── scripts/pks_cli_parser.py：集中定义命令、参数与帮助文本
-  ├── 命令处理与初始化 / Repository 生命周期编排
+  ├── scripts/pks_repository_cli.py：Repository Lifecycle 命令实现
+  ├── 命令处理与初始化编排
   ├── scripts/：路由、BUG / Feature、Knowledge、Checker
   └── templates/ + schemas/：生成和校验 Project PKS Instance
 
