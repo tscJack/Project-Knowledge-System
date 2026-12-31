@@ -2,10 +2,16 @@
 """Regression tests for the extracted Agent Entry Check CLI boundary."""
 from __future__ import annotations
 
+import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
-import pks
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "scripts"))
+
+import pks  # noqa: E402
 import pks_agent_check
 from pks_paths import PRODUCT_RUNTIME_REQUIRED_FILES
 
