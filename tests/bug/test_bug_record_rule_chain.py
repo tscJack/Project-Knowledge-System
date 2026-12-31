@@ -254,8 +254,8 @@ class TestRuleConformance(unittest.TestCase):
         self.addCleanup(shutil.rmtree, inst.parent, ignore_errors=True)
         import unittest.mock as mock
         sys.path.insert(0, str(PRODUCT / "pks_core"))
-        sys.path.insert(0, str(PRODUCT / "tools" / "workflows"))
-        sys.path.insert(0, str(PRODUCT / "tools" / "knowledge"))
+sys.path.insert(0, str(PRODUCT / "tools" / "workflows"))
+sys.path.insert(0, str(PRODUCT / "tools" / "knowledge"))
         try:
             import bug_workflow
             with mock.patch.object(bug_workflow, "validate_against",
@@ -266,8 +266,6 @@ class TestRuleConformance(unittest.TestCase):
             self.assertEqual(rc, 1)  # EXIT_ERROR：响亮失败
             self.assertEqual(bug_files(inst), [])
         finally:
-            sys.path.pop(0)
-            sys.path.pop(0)
             sys.path.pop(0)
 
     def test_bug08_no_plain_docs_created_alongside_records(self):

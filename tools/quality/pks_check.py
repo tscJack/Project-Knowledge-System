@@ -233,7 +233,7 @@ def check_bootstrap(instance: Path, col: Collector):
 
 def _bug_files(instance: Path):
     """产出 (path, fm, err)。解析失败不抛异常：err 为可读原因（转为 Failed）。"""
-    from bug_workflow import bug_files, load_bug
+    from tools.workflows.bug_workflow import bug_files, load_bug
     for p in bug_files(instance):
         try:
             fm, _ = load_bug(p)
@@ -254,7 +254,7 @@ def _feature_files(instance: Path):
 
 
 def check_bugs(instance: Path, col: Collector):
-    from bug_workflow import find_bug
+    from tools.workflows.bug_workflow import find_bug
     found = 0
     for p, fm, err in _bug_files(instance):
         found += 1
@@ -707,7 +707,7 @@ def check_secrets(instance: Path, col: Collector, fast: bool = False):
 def check_index_consistency(instance: Path, col: Collector, regenerate: bool = False):
     from pks_index import (IndexWriteBlocked, render_active_bugs,
                            render_active_features, region_status, write_generated)
-    from bug_workflow import bug_files
+    from tools.workflows.bug_workflow import bug_files
     from feature_workflow import feature_dirs
     specs = [
         ("ACTIVE-BUGS", render_active_bugs, bug_files(instance)),
