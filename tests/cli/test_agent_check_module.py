@@ -22,7 +22,7 @@ class AgentCheckCliModuleTests(unittest.TestCase):
         run.assert_called_once_with(args, pks.__dict__)
 
     def test_runtime_context_is_refreshed_for_each_dispatch(self):
-        original = pks_agent_check.validate_against
+        original = pks.validate_against
         sentinel = object()
         context = dict(pks.__dict__)
         context["validate_against"] = sentinel
