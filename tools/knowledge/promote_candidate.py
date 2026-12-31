@@ -35,7 +35,7 @@ from pks_bootstrap_common import (  # noqa: E402
     EXIT_BLOCKED, EXIT_ERROR, EXIT_PAUSED, exclusive_write_text, print_zh, today,
 )
 
-KNOWLEDGE_TEMPLATE = PRODUCT_TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "KNOWLEDGE-TEMPLATE.md"
+KNOWLEDGE_TEMPLATE = PRODUCT_TEMPLATE = PRODUCT_ROOT / "templates" / "KNOWLEDGE-TEMPLATE.md"
 CANDIDATE_STATES = ("proposed", "promoted", "rejected")
 SENSITIVE_KINDS = ("business_rule", "security", "data", "deployment", "contract")
 
