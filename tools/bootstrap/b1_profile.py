@@ -997,7 +997,7 @@ def run(args: argparse.Namespace) -> int:
 
     # 前置：config 必须存在且合法
     if not config_path.exists():
-        _zh("blocked", "未找到 .pks/config.yaml；请先完成 B0（b0_install.py）")
+        _zh("blocked", "未找到 .pks/config.yaml；请先创建 PKS 项目实例")
         return EXIT_BLOCKED
     config = load_yaml(config_path)
     errs = validate_against(config, "config.schema.json")
@@ -1008,8 +1008,8 @@ def run(args: argparse.Namespace) -> int:
     state = load_yaml(state_path) if state_path.exists() else None
     b0_status = state["bootstrap"]["stages"]["B0"]["status"] if state else "not_started"
     if b0_status != "completed":
-        _zh("paused", f"B0 尚未完成（当前 {b0_status}）",
-            "B1 依赖 B0 的仓库关联与 Git 边界")
+        _zh("paused", "PKS 项目实例尚未创建完成", 
+            "项目画像生成依赖已完成仓库关联与 Git 初始化")
         if state:
             state["bootstrap"]["stages"]["B1"] = new_stage("blocked", blocked_reason="B0 未完成")
             state["bootstrap"]["overall_status"] = derive_overall_status(state["bootstrap"]["stages"])
@@ -1017,7 +1017,7 @@ def run(args: argparse.Namespace) -> int:
             dump_yaml(state, state_path)
         return EXIT_PAUSED
 
-    print_zh("== PKS 初始化阶段：B1 最小项目画像 ==")
+    print_zh("== 生成项目最小画像 ==")
 
     # B1-01：验证仓库路径（不猜测缺失路径；统一 resolver 支持 workspace/instance 基准）
     # Retired Repository 不参与正常 B1 扫描；Pending 仓库参与扫描核验。
@@ -1025,7 +1025,7 @@ def run(args: argparse.Namespace) -> int:
     configured_ids: list[str] = []
     for rid, entry in config["repositories"].items():
         if repo_entry_status(entry) == REPO_STATUS_RETIRED:
-            _zh("info", f"跳过 Retired Repository：{rid}", "不参与 B1 扫描")
+            _zh("info", f"跳过已停用仓库：{rid}", "不参与项目画像扫描")
             continue
         configured_ids.append(rid)
         try:
@@ -1172,7 +1172,7 @@ def run(args: argparse.Namespace) -> int:
                "database": "数据库", "api": "API", "worker": "后台任务"}
 
     print_zh("")
-    print_zh("== PKS 初始化阶段摘要：B1 最小项目画像 ==")
+    print_zh("== 项目最小画像生成结果 ==")
     print_zh(f"项目形态：{shape_zh}（{shape_raw}）")
     print_zh(f"项目用途：{final['project']['purpose']['value'] or '待确认'}")
     langs = sorted({l['name'] for l in final["technology"]["languages"]})
@@ -1181,13 +1181,13 @@ def run(args: argparse.Namespace) -> int:
     print_zh("主要框架：" + ("、".join(fws) if fws else "尚未识别"))
     current_cmds = available_profile_commands(final, config)
     print_zh(f"已声明命令：{len(final['commands'])} 条"
-             f"（当前可用 {len(current_cmds)} 条；B1 未执行任何构建/测试）")
+             f"（当前可用 {len(current_cmds)} 条；未执行任何构建/测试）")
     caps_available = available_profile_capabilities(final, config)
     caps = sorted(caps_available.keys())
     print_zh("项目能力：" + ("、".join(cap_map.get(x, x) for x in caps)
                               if caps else "尚未识别"))
     print_zh(f"未知信息：{len(final.get('unknowns') or [])} 项（见 PROFILE.yaml unknowns）")
-    print_zh(f"阶段状态：B1=completed；overall_status={state['bootstrap']['overall_status']}")
+    print_zh("项目画像：已生成")
     print_zh("说明：本流程未进行全量扫描、未运行测试、未安装依赖；现在可以开始第一个真实任务。")
     return EXIT_OK
 
