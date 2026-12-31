@@ -148,6 +148,25 @@ class InitializationExecutionModuleTests(unittest.TestCase):
             output_hook.assert_called_once_with("B1 summary", False, "stdout", "B1 ")
             summary_hook.assert_called_once_with("B1 summary")
 
+    def test_raw_subprocess_output_uses_user_facing_stage_labels(self):
+        cases = (
+            ("B0 ", "实例创建："),
+            ("B1 ", "项目画像："),
+        )
+        for internal_label, display_label in cases:
+            with self.subTest(label=internal_label):
+                with mock.patch.object(pks_init_execution, "out") as output:
+                    with mock.patch.object(
+                        pks_init_execution, "sanitize_git_output",
+                        side_effect=lambda value: value,
+                    ):
+                        pks_init_execution._print_subprocess_output_impl(
+                            "diagnostic detail", True, "stdout", internal_label
+                        )
+                output.assert_called_once_with(
+                    f"  {display_label}原始技术输出（stdout）："
+                )
+
     def test_check_summary_parser_keeps_chinese_and_english_formats(self):
         self.assertEqual(
             pks.parse_check_summary("汇总：通过=4 失败=1 跳过=2 阻断=3"),
