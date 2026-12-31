@@ -11,7 +11,7 @@ Batch 07 / Gate 7：
   - 组合：all [--fast]（跳过较重检查并显式记为 Skipped，不算 Passed）；
   - 产品自检：product（Schema 可解析、模板/角色/Manifest 自洽，供 CI 使用）。
 
-每个检查可单独调用（python scripts/pks_check.py <name> --instance <实例根>）。
+每个检查可单独调用（python tools/quality/pks_check.py <name> --instance <实例根>）。
 输出行：[Passed]/[Failed]/[Skipped]/[Blocked] + 最终 SUMMARY；退出码 0 无 Failed/Blocked，1 存在失败或阻塞。
 """
 from __future__ import annotations
@@ -27,13 +27,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 from pks_bootstrap_common import (  # noqa: E402
     derive_overall_status, is_secret_file, load_yaml, validate_against, today,
 )
 import pks_ui as ui  # noqa: E402
 
-PRODUCT_ROOT = Path(__file__).resolve().parent.parent
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
 SKIP_DIRS = {".git", ".workbuddy", "__pycache__", "node_modules", ".pytest_cache"}
 SECRET_PATTERNS = [
     ("token=", re.compile(r"(?i)\b(?:token|access_token|api_key|apikey|secret|password|passwd)\s*[=:]\s*\S{6,}")),

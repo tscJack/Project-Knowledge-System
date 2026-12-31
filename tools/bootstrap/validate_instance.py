@@ -5,7 +5,7 @@
 是否符合对应 JSON Schema，并核对 overall_status 是否等于由阶段状态派生的值
 （Bootstrap 设计 §4.2：overall_status 是派生摘要，不得手写为别的值）。
 
-用法：python scripts/validate_instance.py --instance <实例根>
+用法：python tools/bootstrap/validate_instance.py --instance <实例根>
 退出码：0 全部通过；1 存在 Failed。
 """
 from __future__ import annotations
@@ -14,7 +14,9 @@ import argparse
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 from pks_bootstrap_common import (  # noqa: E402
     derive_overall_status, load_yaml, print_zh, validate_against,
 )

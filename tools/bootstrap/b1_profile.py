@@ -7,7 +7,7 @@
   不运行 Build/Test；命令只记录声明（declared / user_confirmed）。
 
 用法：
-  python scripts/b1_profile.py --instance <实例根> \
+  python tools/bootstrap/b1_profile.py --instance <实例根> \
       [--project-id slug] [--project-name "..."] [--purpose "..."] \
       [--lifecycle brownfield|greenfield] \
       [--constraint id=category=statement] [--empty-project]
@@ -25,7 +25,9 @@ import sys
 import tomllib
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 from pks_bootstrap_common import (  # noqa: E402
     EXIT_BLOCKED, EXIT_ERROR, EXIT_OK, EXIT_PAUSED,
     derive_overall_status, dump_yaml, exclusive_write_yaml, is_secret_file,

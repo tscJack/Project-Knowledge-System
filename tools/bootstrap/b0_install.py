@@ -6,7 +6,7 @@
   → Agent 入口（需用户同意，绝不覆盖已有文件）→ 边界检查 → 记录状态。
 
 用法示例：
-  python scripts/b0_install.py --workspace <workspace> \
+  python tools/bootstrap/b0_install.py --workspace <workspace> \
       [--instance-name project-pks] [--repo backend=/abs/path/backend] \
       [--discover-repos] [--git | --no-git] [--entry AGENTS.md|CLAUDE.md|pks-root|none] \
       [--absolute-paths] [--defer-repos] [--resume]
@@ -23,7 +23,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 from agent_entry import (  # noqa: E402
     agent_entry_is_linked,
     claude_entry_delegates_to_agents,
@@ -461,7 +463,7 @@ def run(args: argparse.Namespace) -> int:
         # B0 仍可完成；升级器会把缺少基线的旧文件标为需人工审查，不会自动覆盖。
         _zh("warning", "未能自动记录受管文件安装基线",
             f"{exc.__class__.__name__}: {exc}；后续升级将要求逐文件确认")
-    print_zh("下一步：生成项目最小画像 B1（python scripts/b1_profile.py --instance <实例根>）")
+    print_zh("下一步：生成项目最小画像 B1（python tools/bootstrap/b1_profile.py --instance <实例根>）")
     return EXIT_OK
 
 
