@@ -337,12 +337,14 @@ def _run_with_wizard_navigation(context: str, callback, *args, **kwargs):
         _WIZARD_NAVIGATION_HINT_SHOWN = False
         _WIZARD_PATH_HINT_SHOWN = False
     _WIZARD_NAVIGATION_CONTEXT = context
+    _sync_state_to_context()
     try:
         return callback(*args, **kwargs)
     finally:
         _WIZARD_NAVIGATION_CONTEXT = previous
         _WIZARD_NAVIGATION_HINT_SHOWN = previous_navigation_hint
         _WIZARD_PATH_HINT_SHOWN = previous_path_hint
+        _sync_state_to_context()
 
 def _snapshot_init_wizard_args(args) -> dict:
     """为可中断的计划编辑创建完整快照，避免半成品设置污染后续计划。"""
@@ -933,6 +935,7 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
     )
     while True:
         _WIZARD_NAVIGATION_CONTEXT = repository_context
+        _sync_state_to_context()
         try:
             # 4) 按已选来源收集仓库：本地路径 / 远端 Git URL，互斥。
             _step(2)
@@ -1049,6 +1052,7 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
                     break
         except WizardBackToProject:
             _WIZARD_NAVIGATION_CONTEXT = "project_setup"
+            _sync_state_to_context()
             _status(
                 "info",
                 "返回项目配置",
@@ -1063,6 +1067,7 @@ def _wizard_collect_impl(args, *, prompt_source_mode: bool = False) -> None:
             break
         finally:
             _WIZARD_NAVIGATION_CONTEXT = outer_context
+            _sync_state_to_context()
 
 def wizard_collect(args, *, prompt_source_mode: bool = False) -> None:
     """交互向导入口；首次进入从项目配置开始，重新录入仓库时保留编辑上下文。"""
