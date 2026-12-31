@@ -40,6 +40,7 @@ python -m pip install PyYAML jsonschema
 | `pks_init_execution.py` | B0 / B1 子进程调用、精简结果摘要、实例最终验证和失败诊断；由 `pks.py` 保留原函数签名兼容入口 |
 | `pks_init_orchestrator.py` | 初始化恢复、远端验证、Clone、放置、B0/B1、最终验证和收尾的阶段编排；由 `pks.py` 保留 `execute_plan()` 原函数签名兼容入口 |
 | `pks_init_finalize.py` | Agent 入口状态归档、Workspace 指针 Schema 校验更新、本次 run 所有权校验与安全清理；由 `pks.py` 保留原函数签名兼容入口 |
+| `pks_init_plan.py` | 将 CLI 输入构建为唯一 `InitPlan`，并依据状态快照重建严格一致的 `--resume` 计划；由 `pks.py` 保留原函数签名兼容入口 |
 | `pks_init_finalize.py` | Agent 入口状态归档、Workspace 指针 Schema 校验更新、本次 run 所有权校验与安全清理；由 `pks.py` 保留原函数签名兼容入口 |
 
 ### 初始化与实例配置
