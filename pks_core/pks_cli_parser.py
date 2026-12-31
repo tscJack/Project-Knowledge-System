@@ -48,7 +48,7 @@ def build_parser(
                         help="已有本地 Git 仓库（可多次，如 --local-repo backend=D:\\Projects\\App\\backend）；"
                              "与远端 URL 参数互斥，不 Clone、不移动源码")
     p_init.add_argument("--repo-branch", metavar="ID=BRANCH", action="append", default=[],
-                        help="附加仓库目标代码分支（可多次，如 --repo-branch docs=develop）")
+                        help="指定仓库目标代码分支（可多次，如 --repo-branch docs=develop）；--resume 时可修正尚未 Clone / 放置的仓库分支")
     p_init.add_argument("--verbose", action="store_true",
                         help="详细模式：展示每项校验详情、子脚本原始技术输出与完整错误信息")
     p_init.add_argument("--project-name", help="项目展示名称（可选，默认从 Workspace / 仓库名推导）")

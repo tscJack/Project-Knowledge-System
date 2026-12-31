@@ -1018,7 +1018,7 @@ class TestInitUxEndToEnd(BranchExecutionBase):
         for field in ("失败阶段   ：项目代码准备", "失败仓库   ：backend",
                       "失败命令   ：git clone --branch develop",
                       "失败原因", "已完成阶段 ：", "部分放置   ：",
-                      "清理状态   ：尚未清理", "恢复建议   ："):
+                      "清理状态   ：尚未清理", "下一步操作 ："):
             self.assertIn(field, out)
         self.assertIn("fatal-line-14", out)
         self.assertNotIn("fatal-line-0", out)

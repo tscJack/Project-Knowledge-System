@@ -158,6 +158,36 @@ class InitializationExecutionModuleTests(unittest.TestCase):
             {"passed": 5, "failed": 0, "skipped": 1, "blocked": 0},
         )
 
+    def test_branch_failure_shows_candidate_and_exact_resume_command(self):
+        with tempfile.TemporaryDirectory(prefix="pks-init-recovery-") as temp:
+            workspace = Path(temp).resolve()
+            state = {
+                "workspace": str(workspace),
+                "repositories": [{
+                    "id": "app",
+                    "branch": "test-nt-nb",
+                    "last_error_kind": "branch_not_found",
+                }],
+            }
+            with mock.patch.object(pks, "out") as output:
+                pks.print_failure_summary(
+                    state,
+                    stage="远端仓库验证",
+                    repo="app",
+                    reason="远端仓库不存在指定分支：test-nt-nb",
+                    suggestion="请检查仓库地址和分支名称。",
+                    raw="prod-jsy-nj\ntest-nt-nj\ntest-nj-kb",
+                )
+
+            rendered = "\n".join(
+                str(call.args[0]) for call in output.call_args_list
+            )
+            self.assertIn("test-nt-nj", rendered)
+            self.assertIn("--repo-branch \"app=test-nt-nj\"", rendered)
+            self.assertIn(str((PRODUCT_ROOT / "pks.py").resolve()), rendered)
+            self.assertIn("不会删除或覆盖已有目录", rendered)
+            self.assertIn("下一步操作", rendered)
+
     def test_module_is_registered_as_a_required_runtime_asset(self):
         self.assertIn("pks_core/pks_init_execution.py", pks.REQUIRED_PRODUCT_FILES)
         self.assertIn("pks_core/pks_init_execution.py", PRODUCT_RUNTIME_REQUIRED_FILES)
