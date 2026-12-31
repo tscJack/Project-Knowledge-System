@@ -153,7 +153,7 @@ python /path/to/Project-Knowledge-System/pks.py runtime run --json route --reque
 
 ```powershell
 # 示例：将 app 仓库分支修正为 test-nt-nj，并从原初始化状态恢复
-python pks.py init --workspace "D:\\Projects\\MyApp" --resume --repo-branch app=test-nt-nj
+python pks.py init --workspace "D:\Projects\\MyApp" --resume --repo-branch app=test-nt-nj
 ```
 
 交互模式会要求再次输入与原计划一致的仓库地址；非交互模式还需通过 `--repo ID=URL` 提供与原计划一致的仓库地址。PKS 不会自动选择相近分支，也不会回退到远端默认分支。若仓库已存在 Clone 临时目录或最终放置目录，分支修正会被安全阻断，应先人工检查现场。
@@ -161,7 +161,7 @@ python pks.py init --workspace "D:\\Projects\\MyApp" --resume --repo-branch app=
 其他可恢复阶段失败时，先按失败摘要中的建议修复网络、凭据或本地环境，再执行：
 
 ```powershell
-python pks.py init --workspace "D:\\Projects\\MyApp" --resume
+python pks.py init --workspace "D:\Projects\\MyApp" --resume
 ```
 
 遇到目录冲突、仓库损坏或放置状态不明确时，不要直接删除目录或强行恢复；先保留现场并人工核实。
