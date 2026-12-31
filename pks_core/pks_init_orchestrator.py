@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""初始化主执行编排：恢复、远端验证、Clone、放置、B0/B1 与最终验收。
+"""初始化主执行编排：恢复、远端验证、Clone、放置、实例创建与最终验收。
 
-本模块只承接 execute_plan 的阶段编排实现。pks.py 保留兼容入口；
-具体 staging、Clone、B0/B1 子进程及最终验证细节仍委托各自模块。
+本模块只承接初始化执行编排实现。pks.py 保留兼容入口；
+具体 staging、Clone、实例创建、项目画像及最终验证细节仍委托各自模块。
 """
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def run_execute_plan(plan, entry, state, project_name, verbose, context):
 
 def execute_plan(plan: InitPlan, entry: str, state: dict,
                  project_name: Optional[str], verbose: bool = False) -> int:
-    """按阶段执行：preparing → cloning → placing → B0 → B1 → validating → completed。
+    """按既定顺序执行仓库准备、实例创建、项目画像和最终校验。
 
     所有阶段都从 state.json 读写推进，保证中断可恢复、幂等。
     """
@@ -121,7 +121,7 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
         print_failure_summary(
             state, stage="仓库暂存（staging）探测", repo=rstate["id"],
             reason=probe["detail"],
-            suggestion="未执行 Clone / 放置 / B0；现场已保留，修复后运行 "
+            suggestion="未执行 Clone / 放置 / 实例创建；现场已保留，修复后运行 "
                        "python pks.py init --resume", verbose=verbose)
         return rc_code
 
@@ -174,7 +174,7 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
         if not _so.strip():
             rstate["note"] = "empty_repository"
             _status("info", f"{rstate['id']} 是空仓库（尚无分支）",
-                    "将按空仓库接入，不影响后续 B0/B1")
+                    "将按空仓库接入，不影响后续初始化步骤")
         set_repo_status(workspace, state, rstate["id"], "remote_verified")
         _status("done", f"远端仓库验证：{rstate['id']}",
                 f"目标分支={spec.branch_label()}")
@@ -260,7 +260,7 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             _status("failed", f"仓库安全放置：{rstate['id']}", detail)
             print_failure_summary(
                 state, stage="仓库安全放置", repo=rstate["id"], reason=detail,
-                suggestion="未进入 B0；请人工核实目录状态后运行 "
+                suggestion="尚未创建 PKS 实例；请人工核实目录状态后运行 "
                            "python pks.py init --resume", verbose=verbose)
             return EXIT_BLOCKED
         set_repo_status(workspace, state, rstate["id"], "placed",
@@ -275,7 +275,7 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
         state["last_error"] = "B0 placement gate: " + "; ".join(gate_errors[:3])
         transition(workspace, state, "blocked", "B0 gate failed")
         for e in gate_errors:
-            _status("blocked", "B0 前置门禁", e)
+            _status("blocked", "实例创建前检查", e)
         print_failure_summary(
             state, stage="B0 前置门禁",
             reason="；".join(gate_errors[:3]),
@@ -288,7 +288,7 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
     # ---- B0：创建 / 恢复 Project PKS Instance（复用现有脚本，严格区分退出码）----
     update_phase(workspace, state, "b0_running")
     if state["b0_status"] != "completed":
-        _status("running", "创建 PKS 项目实例（B0）",
+        _status("running", "创建 PKS 项目实例",
                 "安装模板、独立 Git 边界、仓库关联、Agent 入口")
         rc, meaning = run_b0(plan, entry, verbose)
         if rc != 0:
@@ -301,7 +301,7 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             print_failure_summary(
                 state, stage="创建 PKS 项目实例（B0）",
                 reason=f"B0 退出码 {rc}（{meaning}）",
-                suggestion="未运行 B1；解决原因后运行 python pks.py init --resume",
+                suggestion="未生成项目画像；解决原因后运行 python pks.py init --resume",
                 verbose=verbose)
             return {3: EXIT_PAUSED, 4: EXIT_BLOCKED}.get(rc, EXIT_ERROR)
         # 不能仅相信 stdout：读取 bootstrap-state.yaml 核对 B0 状态
@@ -314,10 +314,10 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             state["last_error"] = "B0 bootstrap-state not completed"
             save_state(workspace, state)
             _status("failed", "创建 PKS 项目实例（B0）",
-                    f"退出码 0 但 bootstrap-state.yaml 中 B0={b0_file_status}")
+                    f"实例创建状态未完成：{b0_file_status}（来源：bootstrap-state.yaml）")
             print_failure_summary(
                 state, stage="创建 PKS 项目实例（B0）",
-                reason=f"bootstrap-state.yaml 中 B0={b0_file_status}（以文件为准，不继续 B1）",
+                reason=f"实例创建状态为 {b0_file_status}（以状态文件为准，不继续生成项目画像）",
                 suggestion="检查实例目录 .pks/bootstrap-state.yaml 与 B0 输出后运行 "
                            "python pks.py init --resume", verbose=verbose)
             return EXIT_ERROR
@@ -328,7 +328,7 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
     # ---- B1：最小 Project Profile ----
     update_phase(workspace, state, "b1_running")
     if state["b1_status"] != "completed":
-        _status("running", "生成项目最小画像（B1）", "有限只读发现")
+        _status("running", "生成项目最小画像", "有限只读发现")
         rc = run_b1(plan, project_name, verbose)
         if rc != 0:
             state["b1_status"] = b0_exit_meaning(rc)
@@ -338,8 +338,8 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             _status("failed", "生成项目最小画像（B1）", f"退出码 {rc}")
             print_failure_summary(
                 state, stage="生成项目最小画像（B1）",
-                reason=f"B1 退出码 {rc}（{state['b1_status']}）",
-                suggestion="运行状态已保留（B0 完成状态不受影响）；解决原因后运行 "
+                reason=f"项目画像生成步骤退出码 {rc}（{state['b1_status']}）",
+                suggestion="运行状态已保留（已完成的实例创建结果不受影响）；解决原因后运行 "
                            "python pks.py init --resume", verbose=verbose)
             return {3: EXIT_PAUSED, 4: EXIT_BLOCKED}.get(rc, EXIT_ERROR)
         boot = read_bootstrap_status(plan.instance_dir())
@@ -351,10 +351,10 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             state["last_error"] = "B1 bootstrap-state not completed"
             save_state(workspace, state)
             _status("failed", "生成项目最小画像（B1）",
-                    f"退出码 0 但 bootstrap-state.yaml 中 B1={b1_file_status}")
+                    f"项目画像状态未完成：{b1_file_status}（来源：bootstrap-state.yaml）")
             print_failure_summary(
                 state, stage="生成项目最小画像（B1）",
-                reason=f"bootstrap-state.yaml 中 B1={b1_file_status}",
+                reason=f"项目画像状态：{b1_file_status}",
                 suggestion="检查实例目录 project/PROFILE.yaml 后运行 "
                            "python pks.py init --resume", verbose=verbose)
             return EXIT_ERROR
