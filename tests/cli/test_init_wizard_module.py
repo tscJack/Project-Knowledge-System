@@ -92,6 +92,7 @@ class InitializationWizardModuleTests(unittest.TestCase):
         pks._WIZARD_PATH_HINT_SHOWN = False
         try:
             def fail():
+                self.assertEqual(pks._WIZARD_NAVIGATION_CONTEXT, "repositories")
                 raise ValueError("expected test failure")
 
             with self.assertRaisesRegex(ValueError, "expected test failure"):
