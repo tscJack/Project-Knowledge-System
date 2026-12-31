@@ -134,6 +134,95 @@ class InitializationPlanModuleTests(unittest.TestCase):
             self.assertEqual(rebuilt.plan_hash(), state["plan_hash"])
             self.assertEqual(loaded_state["run_id"], state["run_id"])
 
+    def test_prepare_resume_plan_allows_branch_correction_before_clone(self):
+        with tempfile.TemporaryDirectory(prefix="pks-init-plan-branch-") as temp:
+            workspace = Path(temp).resolve()
+            remote = "https://example.com/acme/backend.git"
+            original = pks.InitPlan(
+                project_name="Demo",
+                project_id="demo",
+                workspace=str(workspace),
+                instance_name=pks.INSTANCE_NAME,
+                repositories=[
+                    pks.RepositorySpec(
+                        id="backend", clone_url=remote,
+                        target_name="backend", branch="missing-branch",
+                    )
+                ],
+            )
+            state = pks.new_state(original, "will_create")
+            repository = pks.repo_state(state, "backend")
+            repository.update(
+                status="clone_failed",
+                last_error_kind="branch_not_found",
+                last_error_code="branch_not_found",
+            )
+            state["phase"] = "paused"
+            pks.save_state(workspace, state)
+
+            args = argparse.Namespace(
+                workspace=str(workspace),
+                repo=[f"backend={remote}"],
+                repo_branch=["backend=release"],
+            )
+            with mock.patch.object(
+                pks, "decide_agent_entry", return_value=("AGENTS.md", "will_create")
+            ):
+                rebuilt, loaded_state, entry = pks.prepare_resume_plan(
+                    args, interactive=False
+                )
+
+            self.assertEqual(entry, "AGENTS.md")
+            self.assertEqual(rebuilt.repositories[0].branch, "release")
+            self.assertEqual(rebuilt.plan_hash(), loaded_state["plan_hash"])
+            self.assertEqual(loaded_state["plan_snapshot"], rebuilt.canonical())
+            self.assertEqual(
+                pks.repo_state(loaded_state, "backend")["status"], "planned"
+            )
+            self.assertIsNone(
+                pks.repo_state(loaded_state, "backend")["last_error_kind"]
+            )
+            self.assertEqual(loaded_state["run_id"], state["run_id"])
+
+    def test_prepare_resume_plan_blocks_branch_change_after_staging_exists(self):
+        with tempfile.TemporaryDirectory(prefix="pks-init-plan-branch-") as temp:
+            workspace = Path(temp).resolve()
+            remote = "https://example.com/acme/backend.git"
+            original = pks.InitPlan(
+                project_name="Demo",
+                project_id="demo",
+                workspace=str(workspace),
+                instance_name=pks.INSTANCE_NAME,
+                repositories=[
+                    pks.RepositorySpec(
+                        id="backend", clone_url=remote,
+                        target_name="backend", branch="missing-branch",
+                    )
+                ],
+            )
+            state = pks.new_state(original, "will_create")
+            pks.repo_state(state, "backend").update(
+                status="clone_failed",
+                staging_path=str(workspace / ".pks-init" / "staging" / "backend"),
+            )
+            pks.save_state(workspace, state)
+            args = argparse.Namespace(
+                workspace=str(workspace),
+                repo=[f"backend={remote}"],
+                repo_branch=["backend=release"],
+            )
+
+            with self.assertRaises(pks.SystemExitWithCode) as raised:
+                pks.prepare_resume_plan(args, interactive=False)
+
+            self.assertEqual(raised.exception.code, pks.EXIT_BLOCKED)
+            unchanged = pks.load_state(workspace)
+            self.assertEqual(unchanged["plan_hash"], state["plan_hash"])
+            self.assertEqual(
+                pks.repo_state(unchanged, "backend")["staging_path"],
+                state["repositories"][0]["staging_path"],
+            )
+
     def test_prepare_resume_plan_blocks_changed_repository_url(self):
         with tempfile.TemporaryDirectory(prefix="pks-init-plan-resume-") as temp:
             workspace = Path(temp).resolve()
