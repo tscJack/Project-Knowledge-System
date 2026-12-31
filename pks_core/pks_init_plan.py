@@ -31,7 +31,7 @@ _CONTEXT_NAMES = (
     "out",
     "ask_input",
     "validate_branch_name",
-    "save_state",
+    "transition",
 )
 
 
@@ -175,9 +175,9 @@ def prepare_resume_plan(args, interactive: bool) -> tuple[InitPlan, dict, str]:
                 repository["last_error"] = None
         state["plan_snapshot"] = plan.canonical()
         state["plan_hash"] = plan.plan_hash()
-        state["phase"] = "planned"
         state["last_error"] = None
-        save_state(ws_arg, state)
+        corrected_ids = "、".join(sorted(branch_overrides))
+        transition(ws_arg, state, "planned", f"用户显式修正仓库分支：{corrected_ids}")
 
     if plan.plan_hash() != state.get("plan_hash"):
         if snap and "instance_path" not in snap:
