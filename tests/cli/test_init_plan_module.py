@@ -183,6 +183,16 @@ class InitializationPlanModuleTests(unittest.TestCase):
                 pks.repo_state(loaded_state, "backend")["last_error_kind"]
             )
             self.assertEqual(loaded_state["run_id"], state["run_id"])
+            self.assertIn(
+                "用户显式修正仓库分支：backend",
+                loaded_state["transitions"][-1]["note"],
+            )
+            # 计划确认前只修改内存状态；用户取消时磁盘上的原计划保持不变。
+            persisted = pks.load_state(workspace)
+            self.assertEqual(persisted["plan_hash"], original.plan_hash())
+            self.assertEqual(
+                pks.repo_state(persisted, "backend")["branch"], "missing-branch"
+            )
 
     def test_prepare_resume_plan_blocks_branch_change_after_staging_exists(self):
         with tempfile.TemporaryDirectory(prefix="pks-init-plan-branch-") as temp:
