@@ -184,6 +184,7 @@ class InitializationExecutionModuleTests(unittest.TestCase):
             )
             self.assertIn("test-nt-nj", rendered)
             self.assertIn("--resume --repo-branch app=BRANCH_NAME", rendered)
+            self.assertIn("--repo-branch app=test-nt-nj", rendered)
             self.assertIn(str((PRODUCT_ROOT / "pks.py").resolve()), rendered)
             self.assertIn("不会删除或覆盖已有目录", rendered)
             self.assertIn("下一步操作", rendered)
