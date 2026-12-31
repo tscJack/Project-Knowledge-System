@@ -76,7 +76,7 @@ workspace/
 | 目录 | 谁维护 | 存放什么 | 是否独立 Git |
 |---|---|---|---|
 | PKS Product Repository | PKS 产品维护者 | Core、角色模板、Agent Adapter、Schema、脚本、通用模板、测试 | 是 |
-| Project PKS Instance | 当前项目开发团队 | `PROFILE.yaml`、BUG、Feature、知识、项目约束、状态索引 | 是，推荐且 B0 要求建立独立边界 |
+| Project PKS Instance | 当前项目开发团队 | `PROFILE.yaml`、BUG、Feature、知识、项目约束、状态索引 | 是，推荐；初始化时会建立独立边界 |
 | Source Repository | 业务开发团队 | 实际业务源码、测试、构建和部署文件 | 保持原有 Git 仓库 |
 
 ### 2.1 PKS Product Repository
@@ -143,7 +143,7 @@ workspace/
 
 - `templates/instance/` 是新实例安装时复制的空白产品模板。
 - `examples/example-instance/` 是用于演示和测试的实例样本，不是新的权威模板。
-- `examples/example-instance/` 当前演示 B0 已完成、B1 尚未开始的状态；其中缺少 `project/PROFILE.yaml`、知识和工作记录是有意设计，不是漏文件。
+- `examples/example-instance/` 当前演示项目知识环境已创建、项目基础信息尚未整理的状态；其中缺少 `project/PROFILE.yaml`、知识和工作记录是有意设计，不是漏文件。
 - `examples/demo-project/` 是合成源码项目，不包含真实客户业务信息。
 
 ### 3.3 哪些文件不属于产品仓库
@@ -211,7 +211,7 @@ project-pks/
 | `AGENTS.md` | Managed | Agent 入口；通常不用修改 | 只负责引用，不应复制规则正文 |
 | `CLAUDE.md` | Managed | Claude Code 入口 | 引用 `AGENTS.md`，不要维护第二套规则 |
 | `.pks/config.yaml` | User-owned | 配置 Workspace 和源码仓库相对路径，以及 Repository 生命周期注册（`repositories` active/pending；`retired_repositories` 历史身份） | 新配置 `base: workspace` 时相对 Workspace 根解析；旧配置（无 `base`）相对实例根解析；换目录后需重新核对 |
-| `.pks/bootstrap-state.yaml` | User-owned / 脚本更新 | 查看 B0/B1 初始化里程碑与 B2 首任务发现里程碑 | 只记录初始化状态，不记录每次任务状态 |
+| `.pks/bootstrap-state.yaml` | User-owned / 脚本更新 | 查看项目知识环境创建、基础信息整理与首次任务发现的里程碑 | 只记录初始化状态，不记录每次任务状态 |
 | `agent-system/` | Managed | 阅读通用执行、上下文、语言和知识规则 | 不要直接修改实例副本；应通过产品升级流程更新 |
 | `retrieval/` | Managed | 任务路由与检索规则 | 是 Agent 检索入口，实例副本不可独立演进 |
 | `roles/` | Managed | Agent 按任务读取对应角色 Profile | 不需要每次同时加载三份角色文件 |
@@ -287,7 +287,7 @@ python "$ProductRoot\pks.py" runtime run check product
 
 ---
 
-## 6. 新项目接入：B0 → B1 初始化与 B2 首个任务发现
+## 6. 新项目接入：创建项目知识环境、整理项目基础信息与首次任务发现
 
 ### 6.0 推荐入口：`python pks.py init`（普通开发者）
 
@@ -318,9 +318,9 @@ python "$PKS_ROOT/pks.py" init
 简体中文向导依次收集：项目名称（先问名称，避免与路径混淆；例如：PKS，留空时根据工作区或仓库名称自动生成）、Workspace 路径（默认为启动 `init` 命令时的当前终端工作目录，回车接受；也可输入自定义绝对路径，相对路径按当前终端工作目录解析）、PKS 实例目录（默认 `<Workspace>/project-pks`，回车接受；也可输入独立绝对路径——允许在 Workspace 外部或不同盘符）、后端 Git 地址（可留空）、前端 Git 地址（可留空）、两端都留空时的单仓库 / Monorepo Git 地址、可选附加仓库（`id=url`）、Project ID（可全部回车自动推导）。确认初始化计划后，CLI 自动完成：
 
 1. `git ls-remote` 验证所有远端可达；
-2. Clone 到 Workspace 内隐藏 staging 目录，全部成功后移动到 `backend/`、`frontend/`、`app/` 或 `<id>/` 最终目录；
-3. 调用 B0 创建 PKS Instance（含 Config、Bootstrap State、实例 Git 边界、Workspace 指针 `.pks-workspace.yaml` 与本机路径文件 `.pks/local-paths.yaml`）；
-4. 调用 B1 生成最小 `project/PROFILE.yaml`（有限只读发现，未知保持 unknown）；
+2. 将代码克隆到 Workspace 内的临时准备目录，全部成功后放置到 `backend/`、`frontend/`、`app/` 或 `<id>/` 最终目录；
+3. 创建独立 Project PKS Instance（含 Config、Bootstrap State、实例 Git 边界、Workspace 指针 `.pks-workspace.yaml` 与本机路径文件 `.pks/local-paths.yaml`）；
+4. 整理项目基础信息并生成最小 `project/PROFILE.yaml`（有限只读发现，未知保持 unknown）；
 5. 运行 `validate_instance.py` 与 `pks_check.py all` 做最终校验并输出摘要。
 
 **向导返回与错误恢复：** 初始化向导会在每一个交互输入框前显示当前阶段可用的操作，不需要记忆隐藏命令。输入 `back` 或兼容旧写法 `:back` 可返回当前阶段的上一步；输入 `cancel` 或兼容旧写法 `:cancel` 可随时取消本次初始化。第 1 步「项目配置」已经是最前面的步骤，输入 `back` 会提示当前没有更早步骤并重新显示当前输入框，不会将其误当作路径。第 2 步「代码仓库配置」输入 `back` 可返回项目配置；返回后本轮已录入的仓库信息会清空，需要重新录入。第 3 步计划确认菜单输入 `back` 可返回仓库配置重新录入；选择修改仓库配置时，CLI 会先明确提示当前仓库录入将被清空，但不会修改源码目录或 Git 仓库。在计划确认阶段编辑项目或仓库配置时输入 `back`，会放弃本轮尚未完成的修改并回到计划确认，原计划保持不变。取消命令在所有向导输入阶段有效，取消后不会继续 Clone、创建 Instance 或写入项目文件。若需要将 `back` / `cancel` 作为普通字段值（例如项目名称或 Project ID），请在前面加 `=`，例如 `=back` / `=cancel`；若需输入同名 Windows 相对目录，也可使用 `.\back` / `.\cancel`。完整绝对路径不受影响。确认菜单仍支持 `1/2/3/0`，其中 `0` 仅在确认菜单中表示取消。URL、分支、仓库 ID 和路径的格式错误仍优先在当前输入项重试。
@@ -349,15 +349,15 @@ MyWorkspace/
 └── project-pks/
 ```
 
-成功时显示 `ready_for_first_task` 与目录布局；随后在 Workspace 中打开受支持的 Agent，直接描述第一个真实任务即可（不需要手工执行 B0/B1/B2 命令）。`pks.py init` 只编排 B0、B1 与最终校验，不会自动调用 B2；日常任务不强制执行正式路由，只有任务边界不清、跨组件协作或需要正式追踪时才按需参考 `TASK-ROUTING.md`（见 §7.4）。
+成功时会显示 `ready_for_first_task` 与目录布局。随后在 Workspace 中打开受支持的 Agent，直接描述第一个真实任务即可，无需手工运行任何初始化阶段工具。`pks.py init` 会创建项目知识环境、整理项目基础信息并完成最终校验，但不会自动进行首次任务深入发现；日常任务不强制执行正式路由，只有任务边界不清、跨组件协作或需要正式追踪时才按需参考 `TASK-ROUTING.md`（见 §7.4）。
 
 **安全约定（向导自动遵守）：** 计划确认前不访问网络、不安装依赖、不写入任何文件；支持 HTTP / HTTPS / SSH（`ssh://` 与 `git@host:path`，含 Host Alias、自定义端口、多级 Group、内网 IP / 域名、IPv6 标准形式，`.git` 后缀可选）——检测到 HTTP 时提示传输未加密并需用户明确确认；URL 内嵌密码 / PAT / Token 一律拒绝（认证走系统 SSH Key / SSH Agent / Git Credential Manager）；保持默认 TLS 证书校验（企业 CA 请导入系统信任，不提供全局关闭 sslVerify 的选项）；`git://` 明文协议默认不支持并给出明确原因；不覆盖任何已有目录和文件；不自动安装源码依赖、不运行 Build/Test、不迁移数据库；日志与运行状态脱敏。
 
 **错误分类（不与"URL 无效"混为一谈）：** URL 格式错误、DNS 解析失败、连接被拒绝 / 超时、认证失败、TLS 证书错误、仓库不存在或无权限、空仓库由语法校验与 `git ls-remote --heads` 分层区分；空仓库属合法情况（无分支也能完成接入）；认证失败等访问类错误会给出对应中文修复建议，不会提示"URL 无效"。
 
-**失败与恢复：** 任一仓库验证或 Clone 失败时初始化暂停，已成功的仓库与运行状态保留在 `<workspace>/.pks-init/state.json`；修复网络或凭据后运行 `python pks.py init --resume` 从断点继续（已放置仓库不重复 Clone，B0/B1 已完成阶段不重复执行）。`--resume` 会校验 run_id、计划 hash 与各仓库 Git Root / remote；与原计划不一致时暂停并要求重新确认。
+**失败与恢复：** 任一仓库验证或 Clone 失败时初始化暂停，已成功的仓库与运行状态保留在 `<workspace>/.pks-init/state.json`；修复网络或凭据后运行 `python pks.py init --resume` 从断点继续（已放置仓库不会重复克隆；已完成的初始化步骤不会重复执行）。`--resume` 会校验 run_id、计划 hash 与各仓库 Git Root / remote；与原计划不一致时暂停并要求重新确认。
 
-**再次运行与变更：** 对已初始化（存在 `.pks-workspace.yaml`）的 Workspace 再运行 `python pks.py init --workspace <workspace>`，进入已初始化项目模式：展示现有配置与检查结果并返回 `already_initialized`，不再询问路径与 Git URL、不重复 Clone / B0 / B1。如需变更实例路径或仓库，显式使用 `--reconfigure`：展示差异计划并要求重新确认；`--reconfigure` 仅自动应用"新增仓库"（Clone + 放置 + 追加 config 条目 + B1 增量合并）；已移除（Retired）Repository 的 ID 不允许被新增仓库复用，必须走显式 `pks.py repo restore`。Repository 的移除、路径移动/重绑、恢复与只读核对使用 `pks.py repo`（见 §6.6）。
+**再次运行与变更：** 对已初始化（存在 `.pks-workspace.yaml`）的 Workspace 再运行 `python pks.py init --workspace <workspace>`，进入已初始化项目模式：展示现有配置与检查结果并返回 `already_initialized`，不再询问路径与 Git URL、不重复克隆代码或重新执行已完成的初始化步骤。如需变更实例路径或仓库，显式使用 `--reconfigure`：展示差异计划并要求重新确认；`--reconfigure` 仅自动应用"新增仓库"（克隆 + 放置 + 追加 config 条目 + 更新项目基础信息）；已移除（Retired）Repository 的 ID 不允许被新增仓库复用，必须走显式 `pks.py repo restore`。Repository 的移除、路径移动/重绑、恢复与只读核对使用 `pks.py repo`（见 §6.6）。
 
 **环境自检：** `python pks.py doctor` 检查 Python 3.11+、Git、`PyYAML` / `jsonschema` 与产品必要文件（只读，不安装）。
 
@@ -383,7 +383,7 @@ python pks.py init `
   --non-interactive --yes
 ```
 
-B0 / B1 底层脚本仍保留给维护者精细控制与诊断，见以下小节。
+普通使用者统一通过 `pks.py init` 完成初始化；底层工具仅供维护者诊断，不需要在日常开发中单独调用。
 
 ### 6.1 初始化前准备
 
@@ -405,9 +405,9 @@ my-workspace/
 └── frontend/
 ```
 
-### 6.2 B0：Install / Attach（内部初始化阶段）
+### 6.2 创建项目知识环境
 
-B0 是 `pks.py init` 内部调用的安装与仓库关联阶段，不是普通开发者需要单独执行的入口。开发者统一使用 `pks.py init`：
+创建项目知识环境是 `pks.py init` 自动完成的工作，不是需要单独执行的命令。普通开发者统一使用 `pks.py init`：
 
 - 远端仓库：使用 `--backend` / `--frontend` / `--app` / `--repo`，由 PKS Clone。
 - 已有本地仓库：使用 `--local-repo ID=PATH`，原地关联已有 Git Root，不 Clone、不移动源码。
@@ -432,35 +432,17 @@ python "$ProductRoot\pks.py" init `
   --non-interactive --yes
 ```
 
-无论仓库来源如何，B0 都负责创建独立 Project PKS Instance、建立实例 Git 边界、生成 `.pks/config.yaml` 与 `.pks/bootstrap-state.yaml`，并按选择准备 Workspace 薄入口。源码仓库只会被读取与关联，不会被 PKS 执行 Git init 或修改。
+无论仓库来源如何，初始化都会创建独立 Project PKS Instance、建立实例 Git 边界、生成 `.pks/config.yaml` 与 `.pks/bootstrap-state.yaml`，并按选择准备 Workspace 薄入口。源码仓库只会被读取与关联，不会被 PKS 执行 Git init 或修改。
 
-### 6.3 B1：Minimal Project Profile
+### 6.3 整理项目基础信息
 
-B1 建立最小 `project/PROFILE.yaml`，让 Agent 知道项目是什么、有哪些仓库和组件、使用什么主要技术、哪些构建命令已声明以及哪些事实还未知。
+初始化会整理基础信息并建立最小 `project/PROFILE.yaml`，让 Agent 知道项目是什么、有哪些仓库和组件、使用什么主要技术、哪些构建命令已声明以及哪些事实还未知。
 
-示例：
+普通使用者无需单独运行底层工具。初始化完成后，建议检查 `project/PROFILE.yaml` 中的项目标识、仓库映射、项目形态、技术栈和已声明命令。只有有证据的事实才应标记为已观察；未确认的业务含义应继续保留为 `unknown` / `pending`，不要为了填满档案而猜测。底层档案生成工具仅供维护者诊断和专项维护，直接调用方式见开发者指南。
 
-```powershell
-python "$ProductRoot\scripts\b1_profile.py" `
-  --instance "$Workspace\project-pks" `
-  --project-id "my-project" `
-  --project-name "My Project" `
-  --purpose "项目用途说明" `
-  --lifecycle brownfield
-```
+信息整理范围是有限的：仓库根目录一层、README、明确的构建/包配置 allowlist、CI 入口及明确声明的子项目信息。它不会递归读取整个源码树，不运行 Build/Test，不安装依赖，也不读取 `.env`、私钥等凭据文件内容。
 
-常用参数：
-
-- `--project-id`：项目 slug，会参与 BUG、Feature、Knowledge ID 前缀生成；建立后不要随意改名。
-- `--project-name`：项目显示名称。
-- `--purpose`：项目用途；业务含义应由开发者确认，不要仅凭目录名推断。
-- `--lifecycle`：`brownfield` 或 `greenfield`。
-- `--constraint id=category=statement`：添加用户确认的关键约束，可多次传入。
-- `--empty-project`：用户明确选择空项目初始化时使用。
-
-B1 的检查范围是有限的：仓库根目录一层、README、明确的构建/包配置 allowlist、CI 入口及明确声明的子项目信息。它不会递归读取整个源码树，不运行 Build/Test，不安装依赖，也不读取 `.env`、私钥等凭据文件内容。
-
-B1 生成后应人工核对 `project/PROFILE.yaml`：
+生成后应人工核对 `project/PROFILE.yaml`：
 
 - `project.id` 是否正确；
 - `topology.repositories` 是否与 `.pks/config.yaml` 一致；
@@ -468,37 +450,23 @@ B1 生成后应人工核对 `project/PROFILE.yaml`：
 - 未确认的业务含义是否保留为 `unknown` / `pending`；
 - 声明的构建/测试命令是否只是“声明”，而不是被错误标成实际执行通过。
 
-B1 完成后，`.pks/bootstrap-state.yaml` 中 B1 应为 `completed`，`overall_status` 应派生为 `ready_for_first_task`。
+完成后，初始化记录文件中的对应状态应为 `completed`，`overall_status` 应派生为 `ready_for_first_task`。
 
-### 6.4 B2：首个真实任务发现（独立可选脚本）
+### 6.4 首次任务深入发现（可选）
 
-B2 是独立脚本 `tools/bootstrap/b2_first_task.py`，**不是 `pks.py init` 自动执行的步骤，也不是每个任务都要执行的流程**。它要求 B1 已完成，使用首个真实任务调用统一 Router，按角色和任务类型发现相关知识域、记录 ID 和源码路径，并记录 `first_task_discovery` 里程碑；它不生成永久 Route 数据库。日常简单任务不需要 Router；复杂或需要正式追踪的任务再按需读取 `TASK-ROUTING.md`，与 B2 的首次任务发现不是同一概念。
+首次任务深入发现是一项独立可选能力，**不会由 `pks.py init` 自动执行，也不需要在每个任务中重复运行**。它以首个真实任务为依据，按角色和任务类型查找相关知识域、工作记录 ID 和源码路径，并记录 `first_task_discovery` 里程碑；不会生成永久 Route 数据库。日常简单任务不需要额外操作；复杂或需要正式追踪的任务再按需读取 `TASK-ROUTING.md`。
 
-示例：
+普通使用者无需手动调用底层工具，直接进入 Workspace 并向 Agent 描述第一个真实任务即可。需要专项诊断或验证该能力时，维护者可参考开发者指南中的工具说明。
 
-```powershell
-python "$ProductRoot\scripts\b2_first_task.py" `
-  --instance "$Workspace\project-pks" `
-  --request "修复用户列表分页后筛选条件丢失的问题" `
-  --explicit-role backend
-```
+首次任务深入发现是可选操作：可以在首个真实任务时按需触发并记录 `first_task_discovery` 里程碑，也可以跳过并直接开始开发。是否执行都不影响开始开发；复杂或需要正式追踪时，再按需使用任务路由。不要为了“完善 PKS”而先生成所有知识域或完整 API 清单。
 
-`--explicit-role` 可选；不指定时由 Router 根据请求、证据、项目 Capability 推断。若跨端事实尚不明确，不要强行指定 `fullstack`。
-
-可按需提供：
-
-- `--evidence`：已知错误信息、文件、符号或证据线索；
-- `--target-path repo=path`：明确提示目标仓库中的相对路径，可多次提供。
-
-B2 是可选的首任务发现步骤：可以执行以记录 `first_task_discovery` 里程碑，也可以跳过并直接开始真实任务；复杂或需要正式追踪时才按需路由。无论是否执行 B2，都不影响开始开发。不要为了“完善 PKS”而先生成所有知识域或完整 API 清单。
-
-### 6.5 B0 / B1 / B2 的边界
+### 6.5 项目初始化、首次任务发现与日常任务的边界
 
 | 阶段 | 建立什么 | 不做什么 |
 |---|---|---|
-| B0 | 实例目录、Git、仓库映射、配置、受管入口文件 | 不分析完整项目，不生成 Profile |
-| B1 | 最小 Profile、有限技术事实、未知项 | 不递归扫描源码，不运行测试，不建立所有业务知识 |
-| B2（独立可选） | 首个任务的路由与精准发现；记录 `first_task_discovery` 里程碑 | 不是 `pks.py init` 步骤；不预建空知识域，不生成永久 Route 数据库 |
+| 创建项目知识环境 | 实例目录、Git、仓库映射、配置、受管入口文件 | 不分析完整项目，不生成 Profile |
+| 整理项目基础信息 | 最小 Profile、有限技术事实、未知项 | 不递归扫描源码，不运行测试，不建立所有业务知识 |
+| 首次任务发现（独立可选） | 首个任务的路由与精准发现；记录 `first_task_discovery` 里程碑 | 不是 `pks.py init` 步骤；不预建空知识域，不生成永久 Route 数据库 |
 | 日常任务 | 根据 BUG / Feature / Research 等实际工作补充记录 | 不重复执行全量初始化 |
 
 ### 6.6 Repository 生命周期管理（pks.py repo）
@@ -509,8 +477,8 @@ PKS 管理项目与 Repository 的关联生命周期，不接管 Git 仓库。re
 
 - **查看：** List / Inspect 用于查看 Active、Pending Revalidation、Retired 状态，以及路径、Git、Profile 和历史引用。
 - **解除关联：** Remove 将 Repository 转为 Retired；不删除源码目录、Git 数据、实例或历史记录。存在未完成 Task、未归属活动 BUG / Feature 或最后一个 Active Repository 时，会按对应保护条件阻断或要求显式确认。
-- **移动映射：** Move / Rebind 只更新路径映射，不移动目录、不 Clone、不修改 Git Remote；更新后先进入 pending_revalidation，经 B1 核验成功才恢复 Active。
-- **恢复与核对：** Restore 使用原 Repository ID 重新加入并经 B1 核验；Reconcile 只读检查 Config / Profile、路径、Git Root 和历史引用，不自动修复或删除数据。
+- **移动映射：** Move / Rebind 只更新路径映射，不移动目录、不克隆、不修改 Git Remote；更新后先进入 pending_revalidation，重新整理项目基础信息并核验成功后才恢复 Active。
+- **恢复与核对：** Restore 使用原 Repository ID 重新加入，并在重新整理项目基础信息、核验通过后恢复使用；Reconcile 只读检查 Config / Profile、路径、Git Root 和历史引用，不自动修复或删除数据。
 
 Retired Repository 仍是有效历史身份，历史 BUG / Feature / Task / Knowledge 引用继续合法，但不能作为新开发任务目标；其历史 Commands / Capabilities 不作为当前可执行能力推荐。Pending Repository 在重新核验通过前不得用于正常代码修改、构建或部署。Config 是操作依据，Profile 中的 lifecycle_status 是可读投影。
 
@@ -564,7 +532,7 @@ python "$PksRoot\pks.py" init --workspace "$Workspace" `
 - 默认尝试创建 Workspace `AGENTS.md` 薄入口；已有 `AGENTS.md` / `CLAUDE.md` 永不覆盖。已有文件没有 PKS 定位引用时，需要人工合并后 Agent 才能从 Workspace 根自动发现实例。
 - 接入完成后应确认初始化状态为 `ready_for_first_task`，并查看 Profile 中的 Repository、技术栈和 Unknown 项。不要为了消除 Unknown 而扩大扫描范围。
 
-`init` 的本地仓库模式复用 B0 / B1，不是第二套初始化或知识治理流程。远端 Clone 与已有本地仓库均使用 `pks.py init`；已有 Instance 的仓库增删、移动和恢复仍使用 `pks.py repo` / `--reconfigure`。
+`init` 的本地仓库模式复用同一套项目初始化流程，不是第二套初始化或知识治理流程。远端 Clone 与已有本地仓库均使用 `pks.py init`；已有 Instance 的仓库增删、移动和恢复仍使用 `pks.py repo` / `--reconfigure`。
 
 ---
 
@@ -597,12 +565,12 @@ python "$PksRoot\pks.py" init --workspace "$Workspace" `
 ```text
 python pks.py init
     ↓
-Git 远端验证 / Clone 到 staging / 安全放置到最终目录
+验证 Git 远端 / 克隆到临时准备目录 / 安全放置到最终目录
     ↓
-B0：创建独立 Project PKS Instance（配置、Git 边界、仓库映射、
+创建独立 Project PKS Instance（配置、Git 边界、仓库映射、
      Workspace 指针 .pks-workspace.yaml 与本机路径 .pks/local-paths.yaml）
     ↓
-B1：有限只读发现（根目录一层、README、构建/包配置 allowlist、CI 入口、
+整理项目基础信息：有限只读发现（根目录一层、README、构建/包配置 allowlist、CI 入口、
      显式声明的 Monorepo 子项目清单），生成最小 project/PROFILE.yaml
     ↓
 validate_instance.py + pks_check.py all 最终校验
@@ -610,12 +578,12 @@ validate_instance.py + pks_check.py all 最终校验
 ready_for_first_task
 ```
 
-必须区分 **B2 首次任务发现** 与 **日常按需路由**：
+必须区分 **首次任务深入发现** 与 **日常按需路由**：
 
-- `pks.py init` 只编排 B0、B1 和最终校验，**不会调用 `tools/bootstrap/b2_first_task.py`**，也不会运行 Build/Test 或执行全量源码扫描。
-- B2 是独立可选脚本，用于首个真实任务的任务驱动发现：检查 `.pks/bootstrap-state.yaml` 存在且 B1 已完成，调用统一 Router `route_task.route`，有限发现相关 Knowledge Domain 是否存在、精确工作记录 ID 是否有对应记录、目标源码路径是否可解析；不预建空知识域、占位文件或永久 Route 数据库；完成时把 `first_task_discovery` 记录为 `completed`。
-- B2 不是必须步骤，也不随每个任务重复执行。日常简单任务直接处理；只有边界不清、跨仓库/跨组件协作、需要正式追踪或用户要求结构化路由时，才按 §7.4 加载 `TASK-ROUTING.md`。
-- B0 / B1 是初始化步骤，后续任务不重复执行。
+- `pks.py init` 只负责创建项目知识环境、整理项目基础信息和最终校验，**不会自动执行首次任务深入发现工具**，也不会运行 Build/Test 或执行全量源码扫描。
+- 首次任务深入发现用于首个真实任务的任务驱动发现：检查 `.pks/bootstrap-state.yaml` 和 `project/PROFILE.yaml` 已准备就绪，调用统一 Router `route_task.route`，有限发现相关 Knowledge Domain 是否存在、精确工作记录 ID 是否有对应记录、目标源码路径是否可解析；不预建空知识域、占位文件或永久 Route 数据库；完成时把 `first_task_discovery` 记录为 `completed`。
+- 该操作不是必须步骤，也不随每个任务重复执行。日常简单任务直接处理；只有边界不清、跨仓库/跨组件协作、需要正式追踪或用户要求结构化路由时，才按 §7.4 加载 `TASK-ROUTING.md`。
+- 创建项目知识环境和整理项目基础信息只在初始化时执行，后续任务不重复执行。
 
 ### 7.3 Agent 启动与最小上下文加载
 
@@ -1057,7 +1025,7 @@ python "$ProductRoot\pks.py" runtime run feature index --instance "$Instance"
 
 `pks_check.py` 在没有 `Failed` 和 `Blocked` 时返回成功退出码，但报告中仍可能包含 Skipped。必须同时阅读数量汇总和具体检查项。
 
-示例实例当前只演示 B0 完成、B1 未完成，所以对该示例执行全部检查时，部分依赖 B1、BUG、Feature、Integration 的项目出现 `Skipped` 是预期行为，不代表所有新实例都已经完成初始化。
+示例实例当前只演示项目知识环境已创建、项目基础信息尚未整理，所以对该示例执行全部检查时，部分需要项目基础信息的检查，以及 BUG、Feature、Integration 检查出现 `Skipped` 是预期行为，不代表所有新实例都已经完成初始化。
 
 ---
 
@@ -1096,7 +1064,7 @@ PKS Core 规则不按模型复制多套。更换模型或 Harness 时，应先�
 ## 12. 安全、隐私与授权
 
 1. 不把 `.env`、私钥、Token、Cookie、密码、个人敏感信息或未脱敏生产数据写入 PKS。
-2. B1 只记录敏感文件/配置引用是否存在，不读取凭据内容；开发者也不要要求 Agent 为了初始化而读取凭据。
+2. 初始化的信息整理只记录敏感文件/配置引用是否存在，不读取凭据内容；开发者也不要要求 Agent 为了初始化而读取凭据。
 3. 生产数据变更、生产部署、不可逆操作、外部系统写入必须取得明确授权。
 4. `risk_overlay: L4` 只是风险标记，不代表已经获得执行许可。
 5. 在 PKS Instance 中记录证据时，使用脱敏后的路径、命令和结果；不要粘贴完整生产数据。
@@ -1169,7 +1137,7 @@ python pks.py instance upgrade --instance <Instance Path> --yes --accept-managed
 
 ### 13.3 备份、回滚与数据保护
 
-- B0 初始化新 Instance 时会创建 `.pks/managed-files.lock.yaml`，记录受管文件的安装哈希、产品版本、内容修订号和升级协议；它不保存绝对路径或项目知识，并应随 Instance Git 管理。
+- 创建新项目知识环境时会创建 `.pks/managed-files.lock.yaml`，记录受管文件的安装哈希、产品版本、内容修订号和升级协议；它不保存绝对路径或项目知识，并应随 Instance Git 管理。
 - 升级前会在系统临时目录创建备份，并在结果中显示备份位置。
 - 升级后会复核受管文件哈希、Config 产品版本和安装锁；写入或复核失败时自动回滚本次修改。
 - 只更新产品 Manifest 声明的 Instance Managed 文件，并仅更新 `.pks/config.yaml` 中的 `pks.product_version`。Repository 配置、Workspace 路径和其他 Config 字段不会被重建。
@@ -1190,25 +1158,25 @@ python pks.py instance upgrade --instance <Instance Path> --yes --accept-managed
 
 ## 14. 常见问题与故障处理
 
-### 14.1 B0 提示目标目录非空
+### 14.1 目标目录非空时
 
-B0 不会清空或覆盖已有目录。检查目标目录是否已经含其他文件，选择一个空目录或正确的实例目录名。不要手工删除后重试，除非已确认备份且目录确实不含用户资料。
+PKS 不会清空或覆盖已有目录。检查目标目录是否已经含其他文件，选择一个空目录或正确的实例目录名。不要手工删除后重试，除非已确认备份且目录确实不含用户资料。
 
-### 14.2 B0 提示 Source Repository 位于 Instance 内部
+### 14.2 源码仓库与实例目录发生嵌套时
 
-说明实例目录放进了业务源码仓库，违反隔离规则。把实例放到源码仓库外的 Workspace Root 同级位置，再重新执行 B0。
+说明实例目录放进了业务源码仓库，违反隔离规则。把实例放到源码仓库外的 Workspace Root 同级位置，再重新执行 `pks.py init`。
 
-### 14.3 B0 因 Git 未授权而暂停
+### 14.3 实例 Git 权限不足时
 
-B0 需要 Project PKS Instance 自己的 Git 边界。用户确认后重新执行并添加 `--git`，或手动在实例目录初始化 Git 后再运行验证。该操作不应修改源码仓库 Git。
+项目知识环境需要独立的 Git 边界。用户确认后重新执行并添加 `--git`，或手动在实例目录初始化 Git 后再运行验证。该操作不应修改源码仓库 Git。
 
-### 14.4 B1 生成了大量 `unknown` / `pending`
+### 14.4 项目基础信息中存在大量 `unknown` / `pending`
 
-这通常不是失败。B1 只建立有证据的最小档案。业务规则、模块职责、接口含义和复杂架构关系应在真实任务需要时再确认，不应为了消除 unknown 而推测或全量扫描。
+这通常不是失败。基础信息整理只建立有证据的最小档案。业务规则、模块职责、接口含义和复杂架构关系应在真实任务需要时再确认，不应为了消除 unknown 而推测或全量扫描。
 
-### 14.5 B2 提示 B1 未完成
+### 14.5 首次任务发现的前置条件尚未完成
 
-先检查 `.pks/bootstrap-state.yaml` 和 `project/PROFILE.yaml`，修复 B1 未完成的原因。B2 依赖最小项目档案，不能跳过。
+先检查 `.pks/bootstrap-state.yaml` 和 `project/PROFILE.yaml`，先检查项目基础信息未整理完成的原因。首次任务深入发现依赖最小项目档案，不能跳过。
 
 ### 14.6 Router 选择的角色不符合预期
 
@@ -1228,7 +1196,7 @@ B0 需要 Project PKS Instance 自己的 Git 边界。用户确认后重新执�
 
 ### 14.10 Checker 有 Skipped
 
-阅读每条 Skipped 的原因。示例实例 B1 尚未完成时，Profile 后续任务出现 Skipped 是预期的。若是真实使用中的实例，应补齐对应前置条件或说明为何不适用，而不是将 Skipped 改成 Passed。
+阅读每条 Skipped 的原因。示例实例的项目基础信息尚未整理时，Profile 后续任务出现 Skipped 是预期的。若是真实使用中的实例，应补齐对应前置条件或说明为何不适用，而不是将 Skipped 改成 Passed。
 
 ### 14.11 脚本报缺少 PyYAML 或 jsonschema
 
@@ -1242,7 +1210,7 @@ py -3.11 -m pip install PyYAML jsonschema
 
 ### 14.12 Agent 不读取 PKS 入口
 
-确认 Agent 的工作目录覆盖实例根，确认 Harness 支持并发现 `AGENTS.md` / `CLAUDE.md`。若初始化时选择了 `--entry none`，B0 不会创建 Workspace Root 薄入口：需将 Agent 工作目录直接指向实例根，或按对应 Harness 的官方方式指定实例入口。必要时按官方方式指定项目目录或指令文件；不要因此把全部规则复制进提示词、污染源码仓库，也不要在 `.pks-workspace.yaml` 中写入规则正文。默认规则上下文是实例入口与 `CORE-RULES.md`；Workspace 指针只用于定位实例，其他规则按当前任务需要加载。
+确认 Agent 的工作目录覆盖实例根，确认 Harness 支持并发现 `AGENTS.md` / `CLAUDE.md`。若初始化时选择了 `--entry none`，初始化不会创建 Workspace Root 薄入口：需将 Agent 工作目录直接指向实例根，或按对应 Harness 的官方方式指定实例入口。必要时按官方方式指定项目目录或指令文件；不要因此把全部规则复制进提示词、污染源码仓库，也不要在 `.pks-workspace.yaml` 中写入规则正文。默认规则上下文是实例入口与 `CORE-RULES.md`；Workspace 指针只用于定位实例，其他规则按当前任务需要加载。
 
 ### 14.13 为什么默认 Workspace 是当前终端目录？
 
@@ -1293,7 +1261,7 @@ E:\PKSData\MyProject
 当前产品状态为 `0.1.0`，属于预发行开发版本。当前已具备并经静态/真实项目检查的核心能力包括：
 
 - 独立 Project PKS Instance 创建及 Git 边界；
-- B0 / B1 渐进初始化与独立的 B2 首任务发现；
+- 项目知识环境创建、项目基础信息整理，以及独立可选的首次任务深入发现；
 - Project Profile Schema 和有限只读发现；
 - 任务路由和三种角色 Profile；
 - Knowledge Candidate / Validation / Promotion / Evolution 工具链；

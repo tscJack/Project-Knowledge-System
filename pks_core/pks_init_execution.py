@@ -346,17 +346,17 @@ def _print_failure_summary_impl(state: dict, *, stage: str, repo: str = "",
     placed = [r["id"] for r in state.get("repositories", [])
               if r.get("status") == "placed"]
     if placed:
-        completed.append("仓库安全放置：" + ", ".join(placed))
+        completed.append("项目代码放置：" + ", ".join(placed))
     if state.get("b0_status") == "completed":
-        completed.append("创建 PKS 项目实例（B0）")
+        completed.append("创建项目知识环境")
     if state.get("b1_status") == "completed":
-        completed.append("生成项目最小画像（B1）")
+        completed.append("整理项目基础信息")
     out("  已完成阶段 ：" + ("；".join(completed) if completed else "无"))
     partial: list[str] = []
     for r in state.get("repositories", []):
         sp = r.get("staging_path")
         if sp and Path(sp).exists():
-            partial.append(f"staging 目录保留：{sp}")
+            partial.append(f"临时准备目录保留：{sp}")
         fp = r.get("final_path")
         if fp and Path(fp).exists():
             partial.append(f"最终目录存在：{fp}")

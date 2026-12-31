@@ -13,15 +13,15 @@
 
 | 命令 | 用途 |
 |---|---|
-| `python /path/to/Project-Knowledge-System/pks.py init` | 交互式初始化：Git URL 验证 → Clone → Project PKS Instance（B0）→ 最小 Profile（B1）→ 校验 |
+| `python /path/to/Project-Knowledge-System/pks.py init` | 交互式初始化：验证远端仓库 → 准备项目代码 → 创建项目知识环境 → 整理项目基础信息 → 最终校验 |
 | `python /path/to/Project-Knowledge-System/pks.py repo ...` | Repository 生命周期管理：list / inspect / remove / move / restore / reconcile |
 | `python /path/to/Project-Knowledge-System/pks.py doctor` | 检查 Python 3.11+、Git、PyYAML / jsonschema 与产品必要文件（只读，不安装） |
 | `python /path/to/Project-Knowledge-System/pks.py safety delete-check ...` | 删除操作只读安全预检；仅评估路径与影响，不执行删除 |
-| `python /path/to/Project-Knowledge-System/pks.py init --local-repo ID=PATH ...` | 在统一 init 流程中原地关联已有本地 Git 仓库；不 Clone、不移动源码 |
+| `python /path/to/Project-Knowledge-System/pks.py init --local-repo ID=PATH ...` | 在统一 init 流程中原地关联已有本地 Git 仓库；不 克隆、不移动源码 |
 
-`pks.py init` 是编排层：内部复用 `tools/bootstrap/b0_install.py`、`tools/bootstrap/b1_profile.py`、`tools/bootstrap/validate_instance.py`、`tools/quality/pks_check.py`，不复制其核心业务逻辑。底层脚本继续保留给维护者（见 [`../tools/README.md`](../tools/README.md)）。
+`pks.py init` 是唯一公开的初始化入口，负责准备项目代码、创建项目知识环境、整理项目基础信息并完成检查。底层实现工具仅供维护者诊断，不是普通使用者需要单独执行的命令（见 [`../tools/README.md`](../tools/README.md)）。
 
-**交互向导返回：** 在第 2 步「代码仓库配置」的任意输入提示中输入 `:back`，可返回第 1 步「项目配置」，修改项目名称、Project ID、代码来源、仓库结构、Workspace 或 PKS Instance 路径。返回时会清空此前本轮仓库输入，修改完成后需要重新录入，避免新旧配置混合。第 3 步计划确认阶段仍可分别选择修改项目配置或仓库配置。返回和编辑过程不会触发网络访问、Clone 或文件写入。
+**交互向导返回：** 在第 2 步「代码仓库配置」的任意输入提示中输入 `:back`，可返回第 1 步「项目配置」，修改项目名称、Project ID、代码来源、仓库结构、Workspace 或 PKS Instance 路径。返回时会清空此前本轮仓库输入，修改完成后需要重新录入，避免新旧配置混合。第 3 步计划确认阶段仍可分别选择修改项目配置或仓库配置。返回和编辑过程不会触发网络访问、克隆 或文件写入。
 
 ### 1.1 Agent 入口检查与统一工作流入口
 
@@ -104,10 +104,10 @@ python /path/to/Project-Knowledge-System/pks.py runtime run --json route --reque
 
 - 必须选择一种仓库来源：至少一个远端仓库（`--backend` / `--frontend` / `--app` / `--repo`），或一个/多个已有本地仓库（`--local-repo ID=PATH`）；两种来源不能混用。
 - Workspace 与 PKS Instance 是两个独立路径：Workspace 默认为启动 `init` 命令时的当前终端工作目录（不是 PKS 脚本所在目录、用户 Home 目录，也不按 Project ID / 项目名拼接）；PKS Instance 默认为 `<Workspace>/project-pks`，修改 Workspace 后默认 Instance 路径随之重新计算；不允许二者相等、Instance 为 Workspace 祖先、Instance 落入任何源码 Git Root；
-- 已初始化项目（存在 `.pks-workspace.yaml`）再次 `init --workspace` → `already_initialized`（只读展示，不重复 Clone / B0 / B1）；
+- 已初始化项目（存在 `.pks-workspace.yaml`）再次 `init --workspace` → `already_initialized`（只读展示，不重复克隆代码、创建已存在的项目知识环境或覆盖现有项目档案）；
 - 仓库 ID 不得重复；相同 Git URL 不得无提示重复注册；
-- 默认完整历史 Clone，跟随远端默认分支；空仓库合法（无分支亦可完成接入）；
-- 远端仓库（`backend` / `frontend` / `app` / 附加仓库）可独立指定目标分支：交互向导在填写 URL 后询问（留空 = 远端默认分支），非交互使用对应 `--*-branch` / `--repo-branch`；本地仓库保持现有检出分支，不切换分支；分支名先经 `git check-ref-format --branch` 校验，执行前经 `git ls-remote --heads` 确认远端存在；Clone 使用 `--branch <branch>`（不启用 `--single-branch`），并校验实际检出分支与指定一致后才放置；分支不存在时明确失败，不自动回退默认分支；B1 在 Profile 中记录实际检出分支；
+- 默认完整历史 克隆，跟随远端默认分支；空仓库合法（无分支亦可完成接入）；
+- 远端仓库（`backend` / `frontend` / `app` / 附加仓库）可独立指定目标分支：交互向导在填写 URL 后询问（留空 = 远端默认分支），非交互使用对应 `--*-branch` / `--repo-branch`；本地仓库保持现有检出分支，不切换分支；分支名先经 `git check-ref-format --branch` 校验，执行前经 `git ls-remote --heads` 确认远端存在；克隆 使用 `--branch <branch>`（不启用 `--single-branch`），并校验实际检出分支与指定一致后才放置；分支不存在时明确失败，不自动回退默认分支；项目档案记录实际检出分支；
 - 初始化输出为简体中文（统一 Banner / 计划 / 进度 / 结果 / 失败摘要），状态同时使用中文文字与 `[完成]` 等标签；颜色仅在交互终端启用并遵循 `NO_COLOR`；终端不支持 Unicode 时降级为 ASCII 框线（亦可用 `PKS_ASCII=1` 强制）；
 - 首次交互式远端初始化在选择“远端仓库”后，会先选择仓库结构：`单仓库 / Monorepo`（填写 `--app` 对应 URL）、`前后端分离`（Backend / Frontend 均必填）或`自定义多仓库`（按 `ID=URL` 录入一个或多个）；已有本地仓库模式不显示该选择；已经通过命令行提供远端 URL 时沿用参数，不额外询问结构；
 - 非交互模式不会询问或等待输入：远端结构分别使用 `--app`、`--backend + --frontend` 或重复 `--repo ID=URL` 表达；本地结构使用重复 `--local-repo ID=PATH`；必须显式提供 `--workspace` 和 `--yes`；
@@ -189,15 +189,15 @@ frontend=D:\Projects\MyApp\frontend
 | `--instance-path PATH` | 独立 PKS Instance 目录；相对路径以 Workspace 为基准，默认 `<Workspace>/project-pks` |
 | `--project-name NAME` | 项目展示名称（缺省从本地仓库名称推导） |
 | `--project-id SLUG` | 稳定 Project ID（缺省自动生成） |
-| `--dry-run` | 只读验证路径和 Git Root，不创建文件、不运行 B0/B1 |
-| `--non-interactive --yes` | 非交互执行时明确授权创建独立 Instance 并执行 B0/B1 |
-| `--verbose` | 展示 B0/B1 子脚本的详细输出 |
+| `--dry-run` | 只读验证路径和 Git Root，不创建文件、不执行初始化写入 |
+| `--non-interactive --yes` | 非交互执行时明确授权创建独立项目知识环境并执行完整初始化 |
+| `--verbose` | 展示底层工具的详细诊断输出 |
 
 安全边界：
 
 - Workspace 不得位于任何现有 Git Root 内；若项目根本身就是 Git Root，可创建一个独立的 PKS Workspace，再通过 `--local-repo app=D:\Projects\MyApp` 关联原仓库。Workspace 与源码仓库必须位于同一盘符/卷；跨盘符无法生成当前相对路径配置，会在写入前阻断。
 - 每个本地仓库路径必须指向独立 Git Root，可以位于 Workspace 内部或外部；不允许指向 Workspace 本身，也不允许仓库彼此嵌套。Monorepo 应关联仓库根目录，不要传普通子目录。
-- 不 Clone、不移动源码、不切换分支、不修改源码仓库 Git 配置或文件；执行前后会核对源码仓库 HEAD、分支、工作区状态和 Remote。
+- 不 克隆、不移动源码、不切换分支、不修改源码仓库 Git 配置或文件；执行前后会核对源码仓库 HEAD、分支、工作区状态和 Remote。
 - 默认 Instance 目标必须不存在；Workspace 已有 `.pks-workspace.yaml`、初始化状态或目标 Instance 时阻断，不自动接管。
 - 已存在的 `AGENTS.md` / `CLAUDE.md` 保留原样。没有 PKS 定位引用时，需人工合并后 Agent 才能从 Workspace 根自动发现实例。
 
@@ -207,12 +207,12 @@ frontend=D:\Projects\MyApp\frontend
 | 退出码 | 语义 |
 |---|---|
 | `0` | 成功（`ready_for_first_task` 或 dry-run 完成） |
-| `1` | 内部错误（如最终验证失败、B0/B1 错误） |
+| `1` | 内部错误（如最终验证失败或初始化步骤错误） |
 | `2` | 参数错误 / 用户取消 |
-| `3` | 可恢复暂停（远端验证 / Clone 失败、B0/B1 paused；状态已保留，可用 `--resume`） |
-| `4` | 安全阻断（Workspace 位置非法、目标目录已存在、URL 携带凭据、B0/B1 blocked 等） |
+| `3` | 可恢复暂停（远端验证 / 克隆 失败、项目知识环境创建或项目基础信息整理暂停；状态已保留，可用 `--resume`） |
+| `4` | 安全阻断（Workspace 位置非法、目标目录已存在、URL 携带凭据、初始化安全检查阻断 等） |
 
-子脚本（B0/B1）的原始退出码在输出中保留映射，CLI 以中文解释。
+底层初始化工具的原始退出码会映射为 CLI 统一退出码，并以中文说明原因。
 
 ## 4. 典型场景
 
@@ -275,7 +275,7 @@ python /path/to/Project-Knowledge-System/pks.py init --workspace "D:\Projects\de
 ### 4.6 失败恢复
 
 ```bash
-# Clone 中断或远端临时不可达后（退出码 3）：
+# 克隆 中断或远端临时不可达后（退出码 3）：
 python /path/to/Project-Knowledge-System/pks.py init --resume
 # 交互模式会重新收集与原计划一致的输入并校验计划 hash；
 # 非交互模式需提供 --workspace（及未完成仓库的 --repo id=url）
@@ -305,12 +305,12 @@ python "$PksRoot\pks.py" init --non-interactive --workspace "D:\PKSData\MyApp" -
 
 ## 5. 运行状态与恢复语义
 
-- 状态文件：`<workspace>/.pks-init/state.json`（含 staging 目录）；只记录脱敏 URL、仓库 ID、目标路径、阶段、错误码、`run_id` 与计划 hash，绝不记录 Token / 密码 / 私钥 / 环境变量值。
+- 状态文件：`<workspace>/.pks-init/state.json`（含临时准备目录位置）；只记录脱敏 URL、仓库 ID、目标路径、阶段、错误码、`run_id` 与计划 hash，绝不记录 Token / 密码 / 私钥 / 环境变量值。
 - 仓库状态：`planned → validated → cloning → staged → placed`（失败记 `failed`）；整体阶段：`planned / preparing / cloning / placing / b0_running / b1_running / validating / completed / paused / blocked / failed`。
 - `--resume` 校验：workspace 标记、`run_id`、计划 hash、各已放置仓库的 Git Root 与 origin remote；任何不一致都会暂停并要求重新确认，不会用旧状态执行新计划。
-- 已 `placed` 的仓库不重复 Clone；B0 `completed` 不重复运行；B1 `completed` 不覆盖 Profile。
+- 已 `placed` 的仓库不重复 克隆；项目知识环境创建完成后不会重复创建；项目基础信息整理完成后不会覆盖现有 Profile。
 - 已存在非空 Workspace、目标目录或 `project-pks` 实例时不得自动接管：无本工具状态 → 阻断（用 `pks_check.py` 诊断）；有本工具状态 → 用 `--resume`。
-- 成功并通过最终验证后自动清理 `.pks-init/`（清理前校验 `run_id` 归属）；失败时保留状态与 staging 供恢复。
+- 成功并通过最终验证后自动清理 `.pks-init/`（清理前校验 `run_id` 归属）；失败时保留状态与临时准备目录，以便恢复。
 
 ## 6. 环境自检（doctor）
 
@@ -318,24 +318,24 @@ python "$PksRoot\pks.py" init --non-interactive --workspace "D:\PKSData\MyApp" -
 python /path/to/Project-Knowledge-System/pks.py doctor
 ```
 
-检查项：Python 3.11+；`git` 可用；`PyYAML` / `jsonschema` 可导入；`product-manifest.json`、`requirements.txt`、B0/B1/校验器脚本、三个核心 Schema、实例模板与 Agent 适配入口是否齐全。doctor 只读报告，不安装任何依赖。
+检查项：Python 3.11+；`git` 可用；`PyYAML` / `jsonschema` 可导入；`product-manifest.json`、`requirements.txt`、初始化工具与校验器、三个核心 Schema、实例模板与 Agent 适配入口是否齐全。doctor 只读报告，不安装任何依赖。
 
-缺依赖时的自举：`pks.py init` 在最终确认后自动创建产品仓库隔离 `.venv` 并按 `requirements.txt` 安装（仅 PyYAML / jsonschema），随后用 `.venv` 解释器重启 CLI 继续；不写全局环境、不修改 PATH。`.venv` 建立或安装失败时停止项目 Clone 并给出中文修复命令。
+缺依赖时的自举：`pks.py init` 在最终确认后自动创建产品仓库隔离 `.venv` 并按 `requirements.txt` 安装（仅 PyYAML / jsonschema），随后用 `.venv` 解释器重启 CLI 继续；不写全局环境、不修改 PATH。`.venv` 建立或安装失败时停止项目 克隆 并给出中文修复命令。
 
-## 7. 安全边界（与 B0/B1 一致）
+## 7. 初始化过程的安全边界
 
-1. 确认前不执行 pip 安装、远端探测、Clone、Git init 或任何写入；`--dry-run` 完全无副作用。
+1. 确认前不执行 pip 安装、远端探测、克隆、Git init 或任何写入；`--dry-run` 完全无副作用。
 2. 所有外部命令使用参数数组调用（`shell=False`），不拼接用户输入。
 3. 接受 HTTP / HTTPS / SSH（`git@host:path`、`ssh://`、Host Alias）Git URL；HTTP 仅用于内网并需用户明确确认传输未加密；拒绝 `git://`（明文无认证，默认不支持）、`file://` 与其他协议；URL 内嵌密码 / Token（userinfo）、疑似凭据查询参数一律拒绝；SSH 的 `git@` 是传输用户名，不视为凭据；保持默认 TLS 证书校验，不支持全局关闭 sslVerify。
 4. 不读取 `.env`、私钥、凭据文件内容；不收集、不保存 Git 凭据（复用系统 SSH Agent / Git Credential Manager）。
 5. Workspace 不得位于 PKS 产品仓库或任何源码 Git Root 内（含 Workspace 尚不存在时沿最近存在祖先向上检查）。
 6. Project PKS Instance 与所有源码仓库是同 Workspace 下彼此独立的 sibling 目录；不覆盖任何已有目录 / 文件。
 7. 不自动安装源码依赖、不运行 Build / Test、不初始化 submodule、不迁移数据库、不运行项目代码。
-8. Workspace Root 入口：AGENTS.md 缺失或已引用 `project-pks` 时由 B0 创建 / 校验；已存在但无 PKS 指针时保留原文件并报告 `needs_manual_merge`；CLAUDE.md 仅在入口有效且不存在时独占创建，已存在永不覆盖。
+8. Workspace Root 入口：AGENTS.md 缺失或已引用 `project-pks` 时由初始化流程创建 / 校验；已存在但无 PKS 指针时保留原文件并报告 `needs_manual_merge`；CLAUDE.md 仅在入口有效且文件不存在时创建，已存在永不覆盖。
 
-## 8. B2 边界
+## 8. 首次任务深入发现的边界
 
-初始化只执行 B0 / B1。B2（首个真实任务的上下文发现）不在没有真实开发请求时执行：在 Workspace 中打开受支持的 Agent，直接描述第一个真实任务。简单、明确的任务直接开始；只有边界不清、涉及跨仓库/跨组件协作或需要正式追踪时，才按需读取任务路由规则。不要虚构"初始化任务"，也无需手工输入 B2 命令。
+初始化负责创建项目知识环境、整理项目基础信息并完成最终校验。首次任务深入发现不会在没有真实开发请求时自动执行：在 Workspace 中打开受支持的 Agent，直接描述第一个真实任务即可。简单、明确的任务直接开始；只有边界不清、涉及跨仓库/跨组件协作或需要正式追踪时，才按需读取任务路由规则。不要虚构“初始化任务”，也无需手工触发底层发现工具。
 
 ## 9. Repository 生命周期管理（`pks.py repo`）
 
@@ -370,7 +370,7 @@ python /path/to/Project-Knowledge-System/pks.py repo move --workspace C:\work\pl
   --path services/backend --base workspace --confirm-id backend `
   --confirm-same-repo --yes
 
-# Restore：使用原 Repository ID 重新加入，先 pending_revalidation，B1 核验通过后 Active
+# Restore：使用原 Repository ID 重新加入，先 pending_revalidation，项目基础信息重新核验通过后恢复 Active
 python /path/to/Project-Knowledge-System/pks.py repo restore --workspace C:\work\platform --id backend `
   --path backend --base workspace --confirm-id backend --yes
 
@@ -381,12 +381,12 @@ python /path/to/Project-Knowledge-System/pks.py repo reconcile --workspace C:\wo
 ### 9.2 规则摘要
 
 - `remove`：仅 Active Repository 可移除；存在未完成 Task 引用时默认 Blocked；影响分析会展示归属无法确定的未归属活动 Feature / BUG（不自动推断归属、不修改记录），实际移除需显式 `--confirm-unclassified-work`（交互模式需额外确认）；移除最后一个 Active Repository 需 `--allow-empty-project`；非交互模式必须同时提供 `--yes`、`--reason`、`--confirm-id <精确 ID>`；不删除任何源码目录、Git 内容或历史工作记录。`--dry-run` 只展示影响分析与风险提示，不写入。
-- `move`：目标必须存在且 `git rev-parse --show-toplevel` 与目标路径一致；同时可访问旧/新路径时核对标准化 Remote（不一致则阻断）；旧路径不可访问或无法比对时需 `--confirm-same-repo`；不移动目录、不 Clone、不改 Git Remote、不改变 Repository ID；更新后状态为 `pending_revalidation`，由 B1 重新核验通过后恢复 Active。
-- `restore`：Repository ID 必须在 `retired_repositories` 中；验证目标 Git Root 并确认原身份；先置为 `pending_revalidation` 并调用 B1 有限只读发现；B1 成功后才恢复 Active，失败则保持 `pending_revalidation` 并明确报告未成功，不删除历史 Profile 与工作记录。
+- `move`：目标必须存在且 `git rev-parse --show-toplevel` 与目标路径一致；同时可访问旧/新路径时核对标准化 Remote（不一致则阻断）；旧路径不可访问或无法比对时需 `--confirm-same-repo`；不移动目录、不 克隆、不改 Git Remote、不改变 Repository ID；更新后状态为 `pending_revalidation`，经项目基础信息重新核验通过后恢复 Active。
+- `restore`：Repository ID 必须在 `retired_repositories` 中；验证目标 Git Root 并确认原身份；先置为 `pending_revalidation` 并执行项目基础信息重新核验；核验通过后才恢复 Active，失败则保持 `pending_revalidation` 并明确报告未成功，不删除历史 Profile 与工作记录。
 - `reconcile`：V1 只读，不删除、移动或恢复任何 Repository；发现 Config/Profile 不一致、路径/Git Root 异常、重复 ID / 重复 Git Root、Retired 关联未完成任务、未知 Repository ID 引用、Pending 长期未核验等问题；路径暂时不存在不代表用户想删除仓库。
 - 旧 Config 缺少 `status` 按 `active` 兼容；旧 Profile 缺少 `lifecycle_status` 按 `active` 兼容；`retired_repositories` 可缺省。
 - Retired Repository 仍为有效历史身份：历史 BUG / Feature / Task / Knowledge 引用继续有效；但不得作为新开发任务目标；Retired 命令 / Capability 不作为当前可用能力推荐。
-- Restore 并执行 B1 后，旧 Commands / Capabilities 若在最近一次 B1 核验中未再被观察到，保留历史记录但标记为失效（`revalidation_status: stale` / `stale_repository_ids`），不再进入当前可用命令与能力；共享 Capability 保留仍然有效的 Active Scope。
+- Restore 并完成项目基础信息重新核验后，旧 Commands / Capabilities 若在最近一次项目基础信息核验中未再被观察到，保留历史记录但标记为失效（`revalidation_status: stale` / `stale_repository_ids`），不再进入当前可用命令与能力；共享 Capability 保留仍然有效的 Active Scope。
 
  
 ## 删除操作安全预检
@@ -416,7 +416,7 @@ python "$PksRoot/pks.py" safety delete-check --instance "$InstancePath" --scope 
 
 ## 10. 共享 Product Runtime 定位与绑定
 
-每个开发环境建议维护一份 PKS Product Repository，供多个 Project PKS Instance 共用。新 Instance 在 B0 阶段自动把当前产品目录写入 .pks/local-paths.yaml 的 product_root；该文件已由 Instance .gitignore 排除，不会提交本机绝对路径。
+每个开发环境建议维护一份 PKS Product Repository，供多个 Project PKS Instance 共用。新 Instance 初始化时自动把当前产品目录写入 .pks/local-paths.yaml 的 product_root；该文件已由 Instance .gitignore 排除，不会提交本机绝对路径。
 
 旧 Instance（尚无 product_root）或产品源码库移动后，需要从新的、当前正在使用的产品源码库执行显式绑定：
 
@@ -475,7 +475,7 @@ python "$PksRoot\pks.py" instance upgrade --instance "$InstancePath" --yes --acc
 - 用户修改过或缺少基线的文件默认保留；已从新版清单移除的旧文件仅报告，不自动删除。
 - 不改写 `project/PROFILE.yaml`、业务 Repository 配置、BUG、Feature、Task、Knowledge、Skill 或业务源码；`.pks/config.yaml` 仅更新 `pks.product_version`。
 - 升级前在系统临时目录创建备份并打印位置；升级后校验受管文件哈希、Config 版本和锁文件。写入或验证失败时自动回滚。
-- `.pks/managed-files.lock.yaml` 由 B0 自动创建并随 Instance Git 管理，保存受管文件安装基线与协议版本，不包含绝对路径或业务数据。
+- `.pks/managed-files.lock.yaml` 由初始化流程自动创建并随 Instance Git 管理，保存受管文件安装基线与协议版本，不包含绝对路径或业务数据。
 - 若旧 Instance 缺少基线，首次升级只会自动新增缺失文件；已有文件若无法证明未被修改，全部默认保留，需逐文件检查并显式接受。
 - 产品版本低于最低支持版本、升级协议不兼容、Config Schema 不通过或 Instance Git 边界无效时阻断升级，不提供强制绕过选项。
 

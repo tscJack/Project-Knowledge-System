@@ -589,7 +589,7 @@ def precheck_resume_paths(plan: InitPlan, state: dict) -> list[str]:
                     f"实例目录已存在但不含 PKS 结构或模板有冲突（不自动接管）：{inst}"
                     + ("；冲突：" + ", ".join(conflicts) if conflicts else ""))
             else:
-                _status("info", f"检测到部分完成的 B0 实例（模板无冲突）：{inst}")
+                _status("info", f"检测到已创建但尚未完成配置的 PKS 实例（模板无冲突）：{inst}")
     return errors
 
 
