@@ -267,7 +267,12 @@ def execute_tool(
     else:
         entry_problem = _entry_error(root, tool)
     if entry_problem:
-        message = f"[阻断] Runtime 工具 {tool_id} 不可用：{entry_problem}"
+        message = (
+            f"[阻断] Runtime 工具 {tool_id} 不可用：{entry_problem}\\n"
+            "下一步操作：先在产品仓库根目录运行 `python pks.py runtime check`，"
+            "按检查结果恢复固定入口文件或目录权限；复核通过后再重试原命令。\\n"
+            "安全说明：本次未执行底层工具；不要改用任意脚本路径绕过 Runtime 静态注册表。"
+        )
         if json_output:
             _emit_json({
                 "tool_id": tool_id,
@@ -319,7 +324,10 @@ def execute_tool(
     except OSError as exc:
         message = (
             f"无法启动 Runtime 工具 {tool_id}："
-            f"{exc.__class__.__name__}: {exc}"
+            f"{exc.__class__.__name__}: {exc}\\n"
+            "下一步操作：检查当前 Python 解释器、产品目录访问权限和固定工具文件是否可用；"
+            "运行 `python pks.py runtime check` 确认 Runtime 状态。修复后重试原命令。\\n"
+            "安全说明：未切换到其他脚本或 Shell 命令，原有工具退出码与执行门禁不变。"
         )
         if json_output:
             _emit_json({
