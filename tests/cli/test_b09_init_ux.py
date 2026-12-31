@@ -1289,7 +1289,7 @@ class TestBrownfieldAttach(BranchExecutionBase):
             "--workspace", ws, "--repo", "backend=backend", "--dry-run", "--yes")
         self.assertEqual(rc, pks.EXIT_OK, output)
         self.assertIn("dry-run", output)
-        self.assertIn("Git Clone", output)
+        self.assertIn("克隆代码", output)
         self.assertFalse((ws / pks.INSTANCE_NAME).exists())
         self.assertFalse((ws / ".pks-workspace.yaml").exists())
         self.assertEqual(pks._attach_git_snapshot(repo), before)
