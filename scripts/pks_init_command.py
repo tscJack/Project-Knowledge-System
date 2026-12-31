@@ -25,6 +25,7 @@ _CONTEXT_NAMES = (
     "EXIT_BLOCKED",
     "_status",
     "_section",
+    "_banner",
     "out",
     "err",
     "ui",
