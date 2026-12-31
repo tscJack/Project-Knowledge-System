@@ -65,15 +65,15 @@ class InitializationWizardModuleTests(unittest.TestCase):
         ask.assert_called_once()
 
     def test_dispatch_wrappers_forward_the_live_pks_context(self):
+        callbacks_args = object()
         callbacks = (
             ("run_ask_remote_repository_topology", (pks.__dict__,),
              lambda: pks.ask_remote_repository_topology()),
             ("run_local_init_workspace_default", (pks.__dict__,),
              lambda: pks.local_init_workspace_default()),
-            ("run_collect_repos_from_args", (object(), pks.__dict__),
+            ("run_collect_repos_from_args", (callbacks_args, pks.__dict__),
              lambda: pks.collect_repos_from_args(callbacks_args)),
         )
-        callbacks_args = object()
         for function, expected, invoke in callbacks:
             with self.subTest(function=function), mock.patch.object(
                 pks_init_wizard, function, return_value="delegated"
