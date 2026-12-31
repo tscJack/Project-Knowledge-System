@@ -21,7 +21,9 @@ from pks_paths import PRODUCT_RUNTIME_REQUIRED_FILES
 class AgentCheckCliModuleTests(unittest.TestCase):
     def test_command_implementation_lives_outside_the_entrypoint(self):
         self.assertTrue(callable(pks_agent_check.cmd_agent_check))
-        self.assertIn("run_agent_check", pks.cmd_agent_check.__code__.co_names)
+        self.assertTrue({"pks_agent_check", "run", "globals"}.issubset(
+            set(pks.cmd_agent_check.__code__.co_names)
+        ))
 
     def test_entrypoint_delegates_with_live_runtime_context(self):
         args = object()
