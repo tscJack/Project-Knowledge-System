@@ -90,7 +90,7 @@ python /path/to/Project-Knowledge-System/pks.py runtime run --json route --reque
 | `--app URL` | 单仓库 / Monorepo Git URL（对应仓库 ID `app`，目录 `app/`；前后端都为空时必填其一） |
 | `--app-branch BRANCH` | 单仓库 / Monorepo 目标代码分支（可选；缺省使用远端默认分支） |
 | `--repo ID=URL` | 附加仓库，可重复；`ID` 必须是小写字母 / 数字 / 连字符 slug，目录为 `<ID>/` |
-| `--repo-branch ID=BRANCH` | 附加仓库目标代码分支，可重复（`ID` 必须与某个 `--repo` 对应；缺省使用远端默认分支） |
+| `--repo-branch ID=BRANCH` | 指定仓库目标代码分支，可重复；初始化恢复时可显式修正尚未 Clone / 放置的仓库分支（例如 `--repo-branch app=develop`） |
 | `--project-name NAME` | 项目展示名称；缺省从 Workspace / 仓库名推导 |
 | `--project-id SLUG` | 稳定项目 ID；缺省自动推导，纯中文名等无 ASCII slug 时使用 `project-<稳定哈希>` 后备并提示 |
 | `--dry-run` | 只做本地输入与路径计划检查；不访问网络、不创建 `.venv`、不安装依赖、不写入任何文件 |
@@ -107,7 +107,7 @@ python /path/to/Project-Knowledge-System/pks.py runtime run --json route --reque
 - 已初始化项目（存在 `.pks-workspace.yaml`）再次 `init --workspace` → `already_initialized`（只读展示，不重复克隆代码、创建已存在的项目知识环境或覆盖现有项目档案）；
 - 仓库 ID 不得重复；相同 Git URL 不得无提示重复注册；
 - 默认完整历史 克隆，跟随远端默认分支；空仓库合法（无分支亦可完成接入）；
-- 远端仓库（`backend` / `frontend` / `app` / 附加仓库）可独立指定目标分支：交互向导在填写 URL 后询问（留空 = 远端默认分支），非交互使用对应 `--*-branch` / `--repo-branch`；本地仓库保持现有检出分支，不切换分支；分支名先经 `git check-ref-format --branch` 校验，执行前经 `git ls-remote --heads` 确认远端存在；克隆 使用 `--branch <branch>`（不启用 `--single-branch`），并校验实际检出分支与指定一致后才放置；分支不存在时明确失败，不自动回退默认分支；项目档案记录实际检出分支；
+- 远端仓库（`backend` / `frontend` / `app` / 附加仓库）可独立指定目标分支：交互向导在填写 URL 后询问（留空 = 远端默认分支），非交互使用对应 `--*-branch` / `--repo-branch`；本地仓库保持现有检出分支，不切换分支；分支名先经 `git check-ref-format --branch` 校验，执行前经 `git ls-remote --heads` 确认远端存在；克隆 使用 `--branch <branch>`（不启用 `--single-branch`），并校验实际检出分支与指定一致后才放置；分支不存在时明确失败，不自动回退默认分支；项目档案记录实际检出分支；\n- 初始化因远端分支不存在而暂停时，可使用 `init --resume --repo-branch ID=BRANCH` 显式修正分支；仅允许目标仓库尚未 Clone / 放置且没有临时目录或最终目录的情况，PKS 会更新原运行计划并重新验证，不删除或覆盖现场；已经进入 Clone / 放置阶段的仓库禁止通过此方式更换分支。
 - 初始化输出为简体中文（统一 Banner / 计划 / 进度 / 结果 / 失败摘要），状态同时使用中文文字与 `[完成]` 等标签；颜色仅在交互终端启用并遵循 `NO_COLOR`；终端不支持 Unicode 时降级为 ASCII 框线（亦可用 `PKS_ASCII=1` 强制）；
 - 首次交互式远端初始化在选择“远端仓库”后，会先选择仓库结构：`单仓库 / Monorepo`（填写 `--app` 对应 URL）、`前后端分离`（Backend / Frontend 均必填）或`自定义多仓库`（按 `ID=URL` 录入一个或多个）；已有本地仓库模式不显示该选择；已经通过命令行提供远端 URL 时沿用参数，不额外询问结构；
 - 非交互模式不会询问或等待输入：远端结构分别使用 `--app`、`--backend + --frontend` 或重复 `--repo ID=URL` 表达；本地结构使用重复 `--local-repo ID=PATH`；必须显式提供 `--workspace` 和 `--yes`；
@@ -145,7 +145,28 @@ python /path/to/Project-Knowledge-System/pks.py runtime run --json route --reque
 
 
 
-### 2.3 `init --local-repo`：已有本地项目接入
+### 2.3 初始化失败后的恢复操作
+
+初始化失败摘要会提供下一步操作建议。对于可以安全恢复的远端验证、Clone、项目知识环境创建或项目基础信息整理失败，优先保留 `.pks-init/state.json`，修复原因后使用 `--resume`，不要手动删除临时目录。
+
+远端分支不存在时，先确认 Git 服务上的正确分支名称。若目标仓库尚未 Clone / 放置，可显式修正原计划中的分支：
+
+```powershell
+# 示例：将 app 仓库分支修正为 test-nt-nj，并从原初始化状态恢复
+python pks.py init --workspace "D:\\Projects\\MyApp" --resume --repo-branch app=test-nt-nj
+```
+
+交互模式会要求再次输入与原计划一致的仓库地址；非交互模式还需通过 `--repo ID=URL` 提供与原计划一致的仓库地址。PKS 不会自动选择相近分支，也不会回退到远端默认分支。若仓库已存在 Clone 临时目录或最终放置目录，分支修正会被安全阻断，应先人工检查现场。
+
+其他可恢复阶段失败时，先按失败摘要中的建议修复网络、凭据或本地环境，再执行：
+
+```powershell
+python pks.py init --workspace "D:\\Projects\\MyApp" --resume
+```
+
+遇到目录冲突、仓库损坏或放置状态不明确时，不要直接删除目录或强行恢复；先保留现场并人工核实。
+
+### 2.4 `init --local-repo`：已有本地项目接入
 
 ```powershell
 python /path/to/Project-Knowledge-System/pks.py init `
