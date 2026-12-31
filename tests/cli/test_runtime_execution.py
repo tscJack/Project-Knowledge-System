@@ -74,6 +74,25 @@ class RuntimeRegistryTests(unittest.TestCase):
         )
         self.assertEqual(knowledge_tool["entry_point"], "tools/knowledge/knowledge_check.py")
 
+    def test_runtime_entries_are_covered_by_product_completeness_contracts(self):
+        manifest = json.loads(
+            (PRODUCT_ROOT / "product-manifest.json").read_text(encoding="utf-8")
+        )
+        required = set(pks.REQUIRED_PRODUCT_FILES)
+        manifest_runtime = set(manifest.get("runtime_scripts") or [])
+        for tool in pks_runtime.TOOL_REGISTRY:
+            with self.subTest(tool=tool.tool_id):
+                self.assertIn(tool.entry_point, required)
+                self.assertIn(tool.entry_point, manifest_runtime)
+                self.assertTrue((PRODUCT_ROOT / tool.entry_point).is_file())
+
+    def test_required_product_files_report_missing_paths(self):
+        missing_path = "tools/quality/required-file-fixture.py"
+        with mock.patch.object(pks, "REQUIRED_PRODUCT_FILES", [missing_path]):
+            self.assertEqual(pks.check_product_files(PRODUCT_ROOT), [missing_path])
+        with mock.patch.object(pks, "REQUIRED_PRODUCT_FILES", ["pks.py"]):
+            self.assertEqual(pks.check_product_files(PRODUCT_ROOT), [])
+
     def test_registry_is_static_and_contains_only_approved_tools(self):
         tools = pks_runtime.list_tools()
         ids = [item["tool_id"] for item in tools]
