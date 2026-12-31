@@ -23,7 +23,7 @@ jobs:
         run: python scripts/eval_routing.py
       - name: Routing unit tests (independent gate)
         run: python -m unittest discover -s tests/routing -v
-      - name: Unit test suites (bootstrap/routing/knowledge/bug/feature/checker/cli)
+      - name: Unit test suites (all tests/* directories)
         run: |
           for d in tests/*/; do
             echo "== $d"
@@ -42,3 +42,5 @@ jobs:
         run: python scripts/pks_check.py product
       - name: Runtime CLI and Windows path regression tests
         run: python -m unittest discover -s tests/cli -p test_runtime_execution.py -v
+      - name: Repository Lifecycle regression tests (Windows)
+        run: python -m unittest discover -s tests/repository -v
