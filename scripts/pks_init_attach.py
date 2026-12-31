@@ -24,8 +24,6 @@ _CONTEXT_NAMES = (
     "VENV_RELAUNCH_MARK",
     "SystemExitWithCode",
     "WizardBackToPlan",
-    "_attach_git_snapshot",
-    "_resolve_attach_plan",
     "_status",
     "_step",
     "_section",
@@ -65,17 +63,27 @@ _CONTEXT_NAMES = (
     "sys",
     "ui",
 )
+_CONTEXT_HOOKS = {
+    "_attach_git_snapshot_hook": "_attach_git_snapshot",
+    "_resolve_attach_plan_hook": "_resolve_attach_plan",
+}
 
 
 def _bind_context(context: dict) -> None:
     """绑定当前 pks.py 运行时依赖；不完整时 fail-closed。"""
-    missing = [name for name in _CONTEXT_NAMES if name not in context]
+    required = list(_CONTEXT_NAMES) + list(_CONTEXT_HOOKS.values())
+    missing = [name for name in required if name not in context]
     if missing:
         raise RuntimeError(
             "Brownfield Attach context is incomplete: " + ", ".join(missing)
         )
-    # 命令在单线程 CLI 进程中同步分发；每次刷新以保留兼容入口和测试钩子。
+    # 兼容入口通过独立 Hook 别名注入，不能覆盖本模块同名的实现函数。
+    # 每次刷新以保留 pks.py 的测试钩子与运行时依赖替换行为。
     globals().update({name: context[name] for name in _CONTEXT_NAMES})
+    globals().update({
+        local_name: context[context_name]
+        for local_name, context_name in _CONTEXT_HOOKS.items()
+    })
 
 
 def run_collect_local_repository_specs_interactive(args, context: dict) -> None:
@@ -331,7 +339,7 @@ def _resolve_attach_plan(args) -> tuple[InitPlan, list[tuple[str, Path, dict]]]:
             if is_within(repo_path, previous) or is_within(previous, repo_path):
                 raise SystemExitWithCode(
                     EXIT_BLOCKED, f"[阻断] 本地仓库目录彼此嵌套：{previous} / {repo_path}")
-        facts = _attach_git_snapshot(repo_path)
+        facts = _attach_git_snapshot_hook(repo_path)
         if not same_path(Path(facts["root"]), repo_path):
             raise SystemExitWithCode(
                 EXIT_BLOCKED, f"[阻断] Git Root 与指定本地目录不一致：{rid}={repo_path}")
@@ -395,7 +403,7 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
         raise SystemExitWithCode(EXIT_USAGE, "[参数错误] --entry 值无效。")
 
     while True:
-        plan, snapshots = _resolve_attach_plan(args)
+        plan, snapshots = _resolve_attach_plan_hook(args)
         workspace = Path(plan.workspace).resolve()
         instance = plan.instance_dir().resolve()
 
@@ -549,7 +557,7 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
     unchanged = True
     for rid, repo_path, facts in snapshots:
         try:
-            after = _attach_git_snapshot(repo_path)
+            after = _attach_git_snapshot_hook(repo_path)
             if after != facts:
                 unchanged = False
                 verify_errors.append(

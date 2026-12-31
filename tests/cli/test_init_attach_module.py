@@ -75,18 +75,72 @@ class BrownfieldAttachModuleTests(unittest.TestCase):
             run.assert_called_once_with(args, True, [], pks.__dict__)
 
     def test_runtime_context_refresh_and_incomplete_context_fail_closed(self):
-        missing = sorted(set(pks_init_attach._CONTEXT_NAMES) - set(pks.__dict__))
+        required = set(pks_init_attach._CONTEXT_NAMES) | set(
+            pks_init_attach._CONTEXT_HOOKS.values()
+        )
+        missing = sorted(required - set(pks.__dict__))
         self.assertEqual(missing, [])
+        snapshot_impl = pks_init_attach._attach_git_snapshot
+        resolve_impl = pks_init_attach._resolve_attach_plan
         context = dict(pks.__dict__)
         context["EXIT_OK"] = 73
         try:
             pks_init_attach._bind_context(context)
             self.assertEqual(pks_init_attach.EXIT_OK, 73)
+            self.assertIs(pks_init_attach._attach_git_snapshot, snapshot_impl)
+            self.assertIs(pks_init_attach._resolve_attach_plan, resolve_impl)
+            self.assertIs(
+                pks_init_attach._attach_git_snapshot_hook, pks._attach_git_snapshot
+            )
+            self.assertIs(
+                pks_init_attach._resolve_attach_plan_hook, pks._resolve_attach_plan
+            )
         finally:
             pks_init_attach._bind_context(pks.__dict__)
         self.assertEqual(pks_init_attach.EXIT_OK, pks.EXIT_OK)
         with self.assertRaisesRegex(RuntimeError, "context is incomplete"):
             pks_init_attach._bind_context({})
+
+    def test_attach_dry_run_uses_snapshot_hooks_without_recursive_dispatch(self):
+        import argparse
+        import contextlib
+        import io
+        import subprocess
+        import tempfile
+
+        with tempfile.TemporaryDirectory(prefix="pks-attach-module-") as temp:
+            workspace = Path(temp) / "workspace"
+            workspace.mkdir()
+            repository = workspace / "backend"
+            repository.mkdir()
+            subprocess.run(
+                ["git", "-C", str(repository), "init", "-b", "main"],
+                check=True, capture_output=True, text=True,
+            )
+            before = pks._attach_git_snapshot(repository)
+            self.assertEqual(Path(before["root"]).resolve(), repository.resolve())
+
+            args = argparse.Namespace(
+                workspace=str(workspace),
+                instance_path=None,
+                local_repo=["backend=backend"],
+                project_name="attach-module-test",
+                project_id="attach-module-test",
+                entry="none",
+                dry_run=True,
+                yes=True,
+                verbose=False,
+            )
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                result = pks._run_local_repository_init(
+                    args, interactive=False, deps_missing=[]
+                )
+            self.assertEqual(result, pks.EXIT_OK, output.getvalue())
+            self.assertIn("dry-run", output.getvalue())
+            self.assertFalse((workspace / pks.INSTANCE_NAME).exists())
+            self.assertFalse((workspace / ".pks-workspace.yaml").exists())
+            self.assertEqual(pks._attach_git_snapshot(repository), before)
 
     def test_module_is_registered_as_required_runtime_asset(self):
         self.assertIn("scripts/pks_init_attach.py", pks.REQUIRED_PRODUCT_FILES)
