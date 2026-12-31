@@ -51,6 +51,29 @@ class RuntimeRegistryTests(unittest.TestCase):
         self.assertIn("runtime bind", core_rules)
         self.assertIn("不得", core_rules)
 
+    def test_retrieval_policy_copies_use_the_registered_knowledge_runtime_entry(self):
+        source_rel = "core/retrieval/RETRIEVAL-POLICY.md"
+        expected_command = (
+            "python pks.py runtime run knowledge search "
+            "--instance <Project PKS Instance 路径> "
+            "--keyword <关键词1> --keyword <关键词2>"
+        )
+        source = (PRODUCT_ROOT / source_rel).read_text(encoding="utf-8")
+        template = (PRODUCT_ROOT / "templates/instance/retrieval/RETRIEVAL-POLICY.md").read_text(
+            encoding="utf-8"
+        )
+        example = (PRODUCT_ROOT / "examples/example-instance/retrieval/RETRIEVAL-POLICY.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(source, template)
+        self.assertEqual(source, example)
+        self.assertIn(expected_command, source)
+        self.assertNotIn("scripts/knowledge_check.py", source)
+        knowledge_tool = next(
+            item for item in pks_runtime.list_tools() if item["tool_id"] == "knowledge"
+        )
+        self.assertEqual(knowledge_tool["entry_point"], "tools/knowledge/knowledge_check.py")
+
     def test_registry_is_static_and_contains_only_approved_tools(self):
         tools = pks_runtime.list_tools()
         ids = [item["tool_id"] for item in tools]
