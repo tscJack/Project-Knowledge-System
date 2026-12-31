@@ -1413,9 +1413,10 @@ class TestBrownfieldAttach(BranchExecutionBase):
         self.assertEqual(pks._attach_git_snapshot(frontend), before["frontend"])
 
     def test_local_repo_wizard_accepts_lowercase_and_uppercase_n_as_terminators(self):
-        for terminator in ("n", "N"):
+        for label, terminator in (("lowercase", "n"), ("uppercase", "N")):
             with self.subTest(terminator=terminator):
-                workspace = self.tmp / f"workspace-{terminator}"
+                # Windows 文件系统通常大小写不敏感，测试目录名必须使用不同词根。
+                workspace = self.tmp / f"workspace-{label}"
                 workspace.mkdir()
                 repo = self.make_local_repo(
                     workspace / "backend", {"pom.xml": POM}
