@@ -604,7 +604,7 @@ class TestBranchExecution(BranchExecutionBase):
         self.assertEqual(st["repositories"][0]["status"], "branch_mismatch")
 
     def test_profile_merge_updates_observed_branch(self):
-        import b1_profile
+        from tools.bootstrap import b1_profile
         existing = {
             "topology": {"repositories": [
                 {"id": "backend", "kind": "source", "branch": "main"}]},

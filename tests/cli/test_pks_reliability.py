@@ -26,7 +26,7 @@ from pathlib import Path
 from unittest import mock
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = PRODUCT_ROOT / "pks_core"
+SCRIPTS = PRODUCT_ROOT / "tools" / "bootstrap"
 import sys
 sys.path.insert(0, str(PRODUCT_ROOT))
 sys.path.insert(0, str(SCRIPTS))
@@ -244,7 +244,7 @@ class TestAgentEntryReliability(unittest.TestCase):
         self.assertEqual(pks.decide_agent_entry(workspace), ("AGENTS.md", "already_linked"))
 
     def test_b0_preserves_existing_unlinked_agent_file(self):
-        import b0_install
+        from tools.bootstrap import b0_install
         workspace = self.tmp / "b0-workspace"
         workspace.mkdir()
         entry = workspace / "AGENTS.md"

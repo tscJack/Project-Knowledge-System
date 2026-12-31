@@ -311,7 +311,7 @@ class TestResolverAndLegacyConfig(B09cBase):
         plan, entry, state, _ = self.make_plan("ws-cb", [("backend", bare)],
                                                instance_path=inst)
         self.assertEqual(self.run_init(plan, entry, state), pks.EXIT_OK)
-        r = sh(PY, str(PRODUCT_ROOT / "pks_core" / "pks_check.py"),
+        r = sh(PY, str(PRODUCT_ROOT / "tools" / "quality" / "pks_check.py"),
                "config", "--instance", inst)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("[通过] 仓库路径可解析：backend", r.stdout)

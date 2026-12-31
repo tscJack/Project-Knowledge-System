@@ -248,7 +248,7 @@ class WorkflowDispatchTests(unittest.TestCase):
         self.assertEqual(code, 3)
         command = run.call_args.args[0]
         self.assertEqual(command[0], sys.executable)
-        self.assertEqual(Path(command[1]), PRODUCT_ROOT / "scripts" / "bug_workflow.py")
+        self.assertEqual(Path(command[1]), PRODUCT_ROOT / "tools" / "workflows" / "bug_workflow.py")
         self.assertEqual(command[2:], args.workflow_args)
         self.assertIs(run.call_args.kwargs["shell"], False)
         self.assertEqual(Path(run.call_args.kwargs["cwd"]), PRODUCT_ROOT)
