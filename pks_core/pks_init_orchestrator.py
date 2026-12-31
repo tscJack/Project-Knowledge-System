@@ -277,12 +277,12 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
         for e in gate_errors:
             _status("blocked", "实例创建前检查", e)
         print_failure_summary(
-            state, stage="B0 前置门禁",
+            state, stage="实例创建前检查",
             reason="；".join(gate_errors[:3]),
-            suggestion="未调用 B0、未创建 / 修改 PKS Instance；运行状态已保留，"
+            suggestion="未执行实例创建、未创建或修改 PKS 实例；运行状态已保留，"
                        "修复后运行 python pks.py init --resume", verbose=verbose)
         return EXIT_BLOCKED
-    _status("done", "B0 前置门禁",
+    _status("done", "实例创建前检查",
             "所有必需仓库均已安全放置（Git Root / HEAD / origin / tracked files 校验通过）")
 
     # ---- B0：创建 / 恢复 Project PKS Instance（复用现有脚本，严格区分退出码）----
@@ -296,11 +296,11 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             state["phase"] = "paused" if rc == 3 else ("blocked" if rc == 4 else "failed")
             state["last_error"] = f"B0 {meaning} (rc={rc})"
             save_state(workspace, state)
-            _status("failed", "创建 PKS 项目实例（B0）",
+            _status("failed", "创建 PKS 项目实例",
                     f"退出码 {rc}（{meaning}）")
             print_failure_summary(
-                state, stage="创建 PKS 项目实例（B0）",
-                reason=f"B0 退出码 {rc}（{meaning}）",
+                state, stage="创建 PKS 项目实例",
+                reason=f"实例创建步骤退出码 {rc}（{meaning}）",
                 suggestion="未生成项目画像；解决原因后运行 python pks.py init --resume",
                 verbose=verbose)
             return {3: EXIT_PAUSED, 4: EXIT_BLOCKED}.get(rc, EXIT_ERROR)
@@ -323,7 +323,7 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             return EXIT_ERROR
         state["b0_status"] = "completed"
         save_state(workspace, state)
-        _status("done", "创建 PKS 项目实例（B0）", "bootstrap-state.yaml 核对通过")
+        _status("done", "创建 PKS 项目实例", "bootstrap-state.yaml 核对通过")
 
     # ---- B1：最小 Project Profile ----
     update_phase(workspace, state, "b1_running")
@@ -335,9 +335,9 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             state["phase"] = "paused" if rc == 3 else ("blocked" if rc == 4 else "failed")
             state["last_error"] = f"B1 {state['b1_status']} (rc={rc})"
             save_state(workspace, state)
-            _status("failed", "生成项目最小画像（B1）", f"退出码 {rc}")
+            _status("failed", "生成项目最小画像", f"退出码 {rc}")
             print_failure_summary(
-                state, stage="生成项目最小画像（B1）",
+                state, stage="生成项目最小画像",
                 reason=f"项目画像生成步骤退出码 {rc}（{state['b1_status']}）",
                 suggestion="运行状态已保留（已完成的实例创建结果不受影响）；解决原因后运行 "
                            "python pks.py init --resume", verbose=verbose)
@@ -360,7 +360,7 @@ def execute_plan(plan: InitPlan, entry: str, state: dict,
             return EXIT_ERROR
         state["b1_status"] = "completed"
         save_state(workspace, state)
-        _status("done", "生成项目最小画像（B1）", "bootstrap-state.yaml 核对通过")
+        _status("done", "生成项目最小画像", "bootstrap-state.yaml 核对通过")
 
     # ---- validating：逐项最终验证 ----
     update_phase(workspace, state, "validating")
