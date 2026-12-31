@@ -1015,7 +1015,7 @@ class TestInitUxEndToEnd(BranchExecutionBase):
             rc, out = self.run_plan(plan, entry, state)
         self.assertEqual(rc, pks.EXIT_PAUSED, out)
         self.assertIn("初始化失败摘要", out)
-        for field in ("失败阶段   ：仓库克隆", "失败仓库   ：backend",
+        for field in ("失败阶段   ：项目代码准备", "失败仓库   ：backend",
                       "失败命令   ：git clone --branch develop",
                       "失败原因", "已完成阶段 ：", "部分放置   ：",
                       "清理状态   ：尚未清理", "恢复建议   ："):

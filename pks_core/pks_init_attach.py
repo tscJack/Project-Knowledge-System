@@ -421,8 +421,8 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
             out(f"    - {rid:<12} {repo_path}  branch={branch}  {dirty}")
         out(f"  Agent 入口   ：{entry}（已有文件只检查、不覆盖）")
         out("")
-        out("  将执行：创建独立 Project PKS Instance → 原地关联本地仓库 → B1 最小画像 → 实例检查")
-        out("  不执行：Git Clone / 源码移动 / 源码 Git init / 源码分支切换 / 源码文件写入")
+        out("  将执行：创建项目知识环境 → 原地关联本地仓库 → 整理项目基础信息 → 实例检查")
+        out("  不执行：克隆代码 / 源码移动 / 源码 Git init / 源码分支切换 / 源码文件写入")
         out("")
 
         if getattr(args, "dry_run", False):
@@ -478,23 +478,23 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
     before = {rid: facts for rid, _path, facts in snapshots}
 
     _section("执行已有项目接入")
-    _status("running", "创建独立 Project PKS Instance（B0）")
+    _status("running", "创建项目知识环境")
     b0_rc, b0_status = run_b0(plan, entry, verbose=bool(getattr(args, "verbose", False)))
     if b0_rc != EXIT_OK:
         _status("blocked" if b0_rc == EXIT_BLOCKED else "failed",
-                f"B0 未完成（{b0_status}）",
-                "已保留 B0 实际创建的文件；请按上方错误修复，不要删除源码仓库或实例现场")
+                f"项目知识环境创建未完成（{b0_status}）",
+                "已保留初始化过程中实际创建的文件；请按上方错误修复，不要删除源码仓库或实例现场")
         return b0_rc
-    _status("done", "创建独立 Project PKS Instance（B0）",
+    _status("done", "创建项目知识环境",
             "独立实例与已有本地仓库关联完成")
 
-    _status("running", "生成项目最小画像（B1）")
+    _status("running", "整理项目基础信息")
     b1_rc = run_b1(plan, plan.project_name, verbose=bool(getattr(args, "verbose", False)))
     if b1_rc != EXIT_OK:
-        _status("failed", f"B1 未完成（退出码 {b1_rc}）",
+        _status("failed", f"项目基础信息整理未完成（退出码 {b1_rc}）",
                 f"可检查并重跑：python tools/bootstrap/b1_profile.py --instance \"{instance}\"")
         return b1_rc
-    _status("done", "生成项目最小画像（B1）",
+    _status("done", "整理项目基础信息",
             "PROFILE.yaml 生成与 Schema 校验完成")
 
     _status("running", "实例完整性校验")
