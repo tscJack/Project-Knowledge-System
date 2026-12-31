@@ -216,7 +216,7 @@ class TestTaskB_ProfileConsumers(BoundaryBase):
     def test_B_active_pending_retired_consumers(self):
         from pks_paths import (available_profile_capabilities,
                                available_profile_commands)
-        from route_task import route
+        from tools.routing.route_task import route
         prof = self.load_prof()
         prof["topology"]["components"] = [
             {"id": "backend-api", "type": "service",
@@ -346,7 +346,7 @@ class TestTaskC_RestoreStaleFacts(BoundaryBase):
 
     def test_C2_stale_capability_not_selected(self):
         from pks_paths import available_profile_capabilities
-        from route_task import route
+        from tools.routing.route_task import route
         self.assertIn("backend", available_profile_capabilities(
             self.load_prof(), self.load_cfg()))
         r_active = route("整体分析当前项目", instance=self.inst)
