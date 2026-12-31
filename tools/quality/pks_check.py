@@ -386,7 +386,7 @@ def check_status(instance: Path, col: Collector):
 
 
 def check_knowledge(instance: Path, col: Collector):
-    import knowledge_check as kc
+    import tools.knowledge.knowledge_check as kc
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         rc = kc.cmd_canonical(instance, today(), False)
@@ -403,7 +403,7 @@ def check_knowledge(instance: Path, col: Collector):
 
 
 def check_candidates(instance: Path, col: Collector):
-    import knowledge_check as kc
+    import tools.knowledge.knowledge_check as kc
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         rc = kc.cmd_candidates(instance)
@@ -577,7 +577,7 @@ def check_links(instance: Path, col: Collector):
 
 
 def _knowledge_docs(instance: Path):
-    from knowledge_check import iter_canonical, parse_frontmatter
+    from tools.knowledge.knowledge_check import iter_canonical, parse_frontmatter
     for md in iter_canonical(instance):
         fm, _ = parse_frontmatter(md)
         if fm:
@@ -615,7 +615,7 @@ def check_ids(instance: Path, col: Collector):
             col.emit("Failed", f"Task ID 重复：{d.relative_to(instance).as_posix()}",
                      f"{sorted({x for x in tids if tids.count(x) > 1})}")
             dup += 1
-    from knowledge_check import iter_canonical, iter_candidates, parse_frontmatter
+    from tools.knowledge.knowledge_check import iter_canonical, iter_candidates, parse_frontmatter
     for md in iter_canonical(instance):
         fm, _ = parse_frontmatter(md)
         if fm:
