@@ -269,14 +269,14 @@ def run(args: argparse.Namespace) -> int:
     partial, conflicts, missing = check_partial_instance(target)
     if partial and conflicts:
         # 部分实例中已有模板与产品模板不同：可能是用户修改 → 不覆盖、不猜测
-        _zh("blocked", "检测到部分完成的 B0 实例，但以下已安装模板与产品模板不一致：")
+        _zh("blocked", "检测到未完成的 PKS 实例，但以下已安装模板与产品模板不一致：")
         for rel in conflicts:
             print_zh(f"       - {rel}")
         print_zh("       按设计不覆盖用户文件；请人工确认差异后再恢复。")
         return EXIT_BLOCKED
     if partial:
         resumable = True  # 允许安全补齐缺失步骤（git init / config / state）
-        _zh("info", f"检测到部分完成的 B0 实例（已安装 {len(TEMPLATE_FILES) - len(missing)}"
+        _zh("info", f"检测到未完成的 PKS 实例（已安装 {len(TEMPLATE_FILES) - len(missing)}"
                     f" 个模板，缺 {len(missing)} 个）",
             "不删除、不覆盖，仅补齐缺失步骤")
 
@@ -286,7 +286,7 @@ def run(args: argparse.Namespace) -> int:
         print_zh("       按设计不覆盖、不清空；请选择空目录或其他实例名。")
         return EXIT_BLOCKED
     if resumable:
-        _zh("info", "检测到未完成的 B0 状态（bootstrap-state.yaml）",
+        _zh("info", "检测到未完成的初始化记录（bootstrap-state.yaml）",
             "断点恢复，不覆盖已有文件")
 
     # ---------- B0-02 安装实例模板 ----------
@@ -307,7 +307,7 @@ def run(args: argparse.Namespace) -> int:
             _zh("done", "已初始化独立实例 Git 仓库", "按用户确认执行 git init，main 分支")
         else:
             _zh("warning", "用户未同意 Git 初始化",
-                "保留已创建文件；独立 Git 是 B0 完成的必需条件")
+                "保留已创建文件；独立 Git 初始化是完成实例创建的必要条件")
             state = new_bootstrap_state(
                 new_stage("paused", started_at=today(),
                           breakpoint="git init 未获用户同意；手动 git init 或以 --git 重新运行后恢复"),
@@ -343,7 +343,7 @@ def run(args: argparse.Namespace) -> int:
 
     if not valid_repos and not args.defer_repos:
         _zh("blocked", "未关联任何 Source Repository 且用户未明确选择稍后关联（--defer-repos）")
-        print_zh("       B0 不能标记 completed；请提供 --repo 或 --discover-repos，或使用 --defer-repos。")
+        print_zh("       实例创建尚未完成；请提供 --repo 或 --discover-repos，或使用 --defer-repos。")
         return EXIT_BLOCKED
 
     # 路径语义（B09 增量增强 v0.2 §4.3）：
@@ -485,7 +485,7 @@ def verify_existing(target: Path, args: argparse.Namespace) -> int:
         _zh("passed", "config.yaml Schema 校验")
     git_root = detect_git(target)
     _zh("passed" if git_root else "warning", "独立 Git 边界",
-        "已建立" if git_root else "尚未建立（B0 未完成）")
+        "已建立" if git_root else "尚未建立（实例创建未完成）")
     state_path = target / ".pks" / "bootstrap-state.yaml"
     if state_path.exists():
         from pks_bootstrap_common import derive_overall_status, load_yaml as ly
@@ -507,7 +507,7 @@ def verify_existing(target: Path, args: argparse.Namespace) -> int:
         st["bootstrap"]["overall_status"] = dv(st["bootstrap"]["stages"])
         st["bootstrap"]["last_updated_at"] = today()
         dump_yaml(st, state_path)
-        _zh("done", "B0 状态：completed（断点已恢复）")
+        _zh("done", "PKS 实例已恢复完成")
     return EXIT_OK if git_root else EXIT_PAUSED
 
 
