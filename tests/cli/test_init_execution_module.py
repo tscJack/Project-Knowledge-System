@@ -176,10 +176,10 @@ class InitializationExecutionModuleTests(unittest.TestCase):
                     repo="app",
                     reason="远端仓库不存在指定分支：test-nt-nb",
                     suggestion="请检查仓库地址和分支名称。",
-                    raw="prod-jsy-nj\\ntest-nt-nj\\ntest-nj-kb",
+                    raw="prod-jsy-nj\ntest-nt-nj\ntest-nj-kb",
                 )
 
-            rendered = "\\n".join(
+            rendered = "\n".join(
                 str(call.args[0]) for call in output.call_args_list
             )
             self.assertIn("test-nt-nj", rendered)
