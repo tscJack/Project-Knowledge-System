@@ -34,6 +34,7 @@ python -m pip install PyYAML jsonschema
 | `pks_init_precheck.py` | 初始化前路径安全预检、向导即时路径检查与 Agent 入口只读判定；由 `pks.py` 保留兼容函数入口 |
 | `pks_reconfigure.py` | `init --reconfigure` 的差异计划、授权校验、仓库新增与配置更新；复用当前 CLI 上下文并保留 `pks.cmd_reconfigure()` 兼容入口 |
 | `pks_init_attach.py` | `init --local-repo` 的本地仓库输入、Git 快照、路径边界预检与 Brownfield Attach 执行；由 `pks.py` 保留原函数签名兼容入口 |
+| `pks_init_wizard.py` | 初始化项目 / 仓库交互输入、返回导航、配置编辑和计划确认；`pks.py` 保留原函数签名兼容入口，InitPlan 构建继续留在 CLI 编排层 |
 | `pks_init_clone.py` | Git 远端可达性验证、分支名称 / 实际分支检查、Clone 子进程和真实进度展示；由 `pks.py` 保留原函数签名兼容入口 |
 | `pks_init_staging.py` | 初始化 Clone staging 的 Git 完整性探测、安全放置和 B0 前置门禁；由 `pks.py` 保留原函数签名兼容入口，继续由 `execute_plan()` 统一编排 |
 
