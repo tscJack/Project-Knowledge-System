@@ -442,6 +442,35 @@ class RuntimeCliTests(unittest.TestCase):
             code = pks.main(argv)
         return code, output.getvalue()
 
+    def test_runtime_knowledge_search_executes_with_repeatable_keywords(self):
+        with tempfile.TemporaryDirectory(prefix="pks-runtime-knowledge-") as instance:
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(PRODUCT_ROOT / "pks.py"),
+                    "runtime",
+                    "run",
+                    "knowledge",
+                    "search",
+                    "--instance",
+                    instance,
+                    "--keyword",
+                    "数据库",
+                    "--keyword",
+                    "MyBatis",
+                ],
+                cwd=PRODUCT_ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                shell=False,
+                timeout=30,
+            )
+        self.assertEqual(completed.returncode, pks.EXIT_OK, completed.stdout + completed.stderr)
+        self.assertIn("SEARCH '数据库 | mybatis': 0 hits", completed.stdout)
+        self.assertNotIn("Traceback", completed.stderr)
+
     def test_runtime_list_human_and_json(self):
         code, output = self.call_cli(["runtime", "list"])
         self.assertEqual(code, pks.EXIT_OK)
