@@ -89,11 +89,12 @@ class InitializationFinalizeModuleTests(unittest.TestCase):
 
             class Plan:
                 project_id = "new-project"
-                workspace = str(workspace)
+                def __init__(self, workspace_path):
+                    self.workspace = str(workspace_path)
 
             state = {"run_id": "run-finalize", "agent_entry_status": "already_linked"}
             with mock.patch.object(pks, "agent_entry_is_linked", return_value=True):
-                pks.finalize_agent_entry(Plan(), state)
+                pks.finalize_agent_entry(Plan(workspace), state)
 
             self.assertEqual(claude.read_text(encoding="utf-8"), "user-owned CLAUDE content")
             self.assertEqual(state["agent_entry_status"], "already_linked")
