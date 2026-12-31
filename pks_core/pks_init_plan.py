@@ -30,6 +30,8 @@ _CONTEXT_NAMES = (
     "sanitize_url",
     "out",
     "ask_input",
+    "validate_branch_name",
+    "save_state",
 )
 
 
@@ -70,6 +72,30 @@ def prepare_resume_plan(args, interactive: bool) -> tuple[InitPlan, dict, str]:
             f"[阻断] --workspace 与状态记录不一致：{ws_arg} != {state['workspace']}")
 
     snap = state.get("plan_snapshot") or {}
+    branch_overrides: dict[str, str] = {}
+    for raw_override in getattr(args, "repo_branch", None) or []:
+        rid, sep, branch = str(raw_override).partition("=")
+        rid, branch = rid.strip(), branch.strip()
+        if not sep or not rid or not branch:
+            raise SystemExitWithCode(
+                EXIT_USAGE,
+                "[参数错误] --repo-branch 需要 ID=BRANCH 形式，例如 --repo-branch app=develop",
+            )
+        if rid in branch_overrides:
+            raise SystemExitWithCode(
+                EXIT_USAGE, f"[参数错误] --repo-branch 不得重复指定仓库：{rid}"
+            )
+        branch_overrides[rid] = branch
+
+    known_ids = {str(r.get("id") or "") for r in state["repositories"]}
+    unknown_ids = sorted(set(branch_overrides) - known_ids)
+    if unknown_ids:
+        raise SystemExitWithCode(
+            EXIT_USAGE,
+            "[参数错误] --repo-branch 指向原计划中不存在的仓库："
+            + ", ".join(unknown_ids),
+        )
+
     specs: list[RepositorySpec] = []
     for r in state["repositories"]:
         rid = r["id"]
@@ -107,9 +133,27 @@ def prepare_resume_plan(args, interactive: bool) -> tuple[InitPlan, dict, str]:
                 EXIT_USAGE,
                 f"[参数错误] 非交互 --resume 缺少仓库 {rid} 的 URL（状态={r['status']}）；"
                 f"请提供 --repo {rid}=<与原计划一致的 Git URL>")
+        branch = str(r.get("branch") or "")
+        if rid in branch_overrides:
+            # 仅允许尚未 Clone / 放置的仓库显式更换分支；不触碰任何已有源码现场。
+            if (
+                r.get("status") not in ("planned", "validated", "failed", "clone_failed")
+                or r.get("staging_path")
+                or r.get("final_path")
+            ):
+                raise SystemExitWithCode(
+                    EXIT_BLOCKED,
+                    f"[阻断] 仓库 {rid} 已进入 Clone 或放置阶段，不能通过 --resume 更换分支。\n"
+                    "       已保留现有现场；请先人工检查，不要删除或覆盖目录。",
+                )
+            ok_branch, branch_error = validate_branch_name(branch_overrides[rid])
+            if not ok_branch:
+                raise SystemExitWithCode(EXIT_USAGE, f"[参数错误] {branch_error}")
+            branch = branch_overrides[rid]
+
         specs.append(RepositorySpec(id=rid, clone_url=clone_url,
                                     target_name=r["target_name"],
-                                    branch=r.get("branch") or ""))
+                                    branch=branch))
 
     plan = InitPlan(
         project_name=snap.get("project_name") or state["project_name"],
@@ -120,6 +164,21 @@ def prepare_resume_plan(args, interactive: bool) -> tuple[InitPlan, dict, str]:
         instance_path=state.get("instance_path")
         or str(ws_arg / state["instance_name"]),
     )
+    if branch_overrides:
+        # 显式分支修正形成新的计划快照；只重置被修正且尚未产生目录副作用的仓库。
+        for repository in state["repositories"]:
+            if repository["id"] in branch_overrides:
+                repository["branch"] = branch_overrides[repository["id"]]
+                repository["status"] = "planned"
+                repository["last_error_code"] = None
+                repository["last_error_kind"] = None
+                repository["last_error"] = None
+        state["plan_snapshot"] = plan.canonical()
+        state["plan_hash"] = plan.plan_hash()
+        state["phase"] = "planned"
+        state["last_error"] = None
+        save_state(ws_arg, state)
+
     if plan.plan_hash() != state.get("plan_hash"):
         if snap and "instance_path" not in snap:
             raise SystemExitWithCode(
