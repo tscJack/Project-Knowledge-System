@@ -1008,7 +1008,7 @@ def run(args: argparse.Namespace) -> int:
     state = load_yaml(state_path) if state_path.exists() else None
     b0_status = state["bootstrap"]["stages"]["B0"]["status"] if state else "not_started"
     if b0_status != "completed":
-        _zh("paused", "PKS 项目实例尚未创建完成", 
+        _zh("paused", "PKS 项目实例尚未创建完成",
             "项目画像生成依赖已完成仓库关联与 Git 初始化")
         if state:
             state["bootstrap"]["stages"]["B1"] = new_stage("blocked", blocked_reason="B0 未完成")
