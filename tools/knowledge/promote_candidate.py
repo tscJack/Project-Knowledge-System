@@ -10,11 +10,11 @@
   - Reject 写明理由并保留文件，不删除、不移动。
 
 用法：
-  python scripts/promote_candidate.py --instance <实例根> --candidate KC-...-slug.md \
+  python tools/knowledge/promote_candidate.py --instance <实例根> --candidate KC-...-slug.md \
       --action merge   --target KNOW-...  [--kind security --authorized] [--simulate-write-failure]
-  python scripts/promote_candidate.py --instance <实例根> --candidate KC-...-slug.md \
+  python tools/knowledge/promote_candidate.py --instance <实例根> --candidate KC-...-slug.md \
       --action promote --domain backend [--kind ... --authorized] [--simulate-write-failure]
-  python scripts/promote_candidate.py --instance <实例根> --candidate KC-...-slug.md \
+  python tools/knowledge/promote_candidate.py --instance <实例根> --candidate KC-...-slug.md \
       --action reject --reason "..."
 
 退出码：0 成功；3 条件不满足（保持 proposed）；4 阻断；1 错误。
@@ -28,12 +28,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 from pks_bootstrap_common import (  # noqa: E402
     EXIT_BLOCKED, EXIT_ERROR, EXIT_PAUSED, exclusive_write_text, print_zh, today,
 )
 
-KNOWLEDGE_TEMPLATE = PRODUCT_TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "KNOWLEDGE-TEMPLATE.md"
+KNOWLEDGE_TEMPLATE = PRODUCT_TEMPLATE = PRODUCT_ROOT / "templates" / "KNOWLEDGE-TEMPLATE.md"
 CANDIDATE_STATES = ("proposed", "promoted", "rejected")
 SENSITIVE_KINDS = ("business_rule", "security", "data", "deployment", "contract")
 

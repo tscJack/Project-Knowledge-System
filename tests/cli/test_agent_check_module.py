@@ -11,7 +11,7 @@ from unittest import mock
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PRODUCT_ROOT))
-sys.path.insert(0, str(PRODUCT_ROOT / "scripts"))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 
 import pks  # noqa: E402
 import pks_agent_check
@@ -70,8 +70,8 @@ class AgentCheckCliModuleTests(unittest.TestCase):
             pks_agent_check._bind_context({})
 
     def test_module_is_declared_as_a_required_product_runtime_file(self):
-        self.assertIn("scripts/pks_agent_check.py", pks.REQUIRED_PRODUCT_FILES)
-        self.assertIn("scripts/pks_agent_check.py", PRODUCT_RUNTIME_REQUIRED_FILES)
+        self.assertIn("pks_core/pks_agent_check.py", pks.REQUIRED_PRODUCT_FILES)
+        self.assertIn("pks_core/pks_agent_check.py", PRODUCT_RUNTIME_REQUIRED_FILES)
 
 
 if __name__ == "__main__":

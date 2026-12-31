@@ -24,9 +24,26 @@ from unittest import mock
 import yaml
 
 PRODUCT = Path(__file__).resolve().parents[2]
-SCRIPTS = PRODUCT / "scripts"
-sys.path.insert(0, str(SCRIPTS))
+TOOLS = PRODUCT / "tools"
+SCRIPT_PATHS = {
+    "b0_install.py": TOOLS / "bootstrap" / "b0_install.py",
+    "b1_profile.py": TOOLS / "bootstrap" / "b1_profile.py",
+    "validate_instance.py": TOOLS / "bootstrap" / "validate_instance.py",
+    "b2_first_task.py": TOOLS / "bootstrap" / "b2_first_task.py",
+    "pks_check.py": TOOLS / "quality" / "pks_check.py",
+    "next_id.py": TOOLS / "knowledge" / "next_id.py",
+    "bug_workflow.py": TOOLS / "workflows" / "bug_workflow.py",
+    "feature_workflow.py": TOOLS / "workflows" / "feature_workflow.py",
+    "route_task.py": TOOLS / "routing" / "route_task.py",
+    "knowledge_check.py": TOOLS / "knowledge" / "knowledge_check.py",
+    "knowledge_closeout.py": TOOLS / "knowledge" / "knowledge_closeout.py",
+    "knowledge_evolve.py": TOOLS / "knowledge" / "knowledge_evolve.py",
+    "promote_candidate.py": TOOLS / "knowledge" / "promote_candidate.py",
+    "eval_routing.py": TOOLS.parent / "devtools" / "eval_routing.py",
+}
+sys.path.insert(0, str(PRODUCT / "pks_core"))
 sys.path.insert(0, str(PRODUCT))
+sys.path.insert(0, str(PRODUCT / "pks_core"))
 
 PY = sys.executable
 
@@ -50,7 +67,7 @@ FRONTEND_FILES = {
 
 def run_script(script: str, *args):
     return subprocess.run(
-        [PY, str(SCRIPTS / script), *[str(a) for a in args]],
+        [PY, str(SCRIPT_PATHS[script]), *[str(a) for a in args]],
         capture_output=True, text=True, encoding="utf-8", errors="replace", shell=False)
 
 
@@ -199,7 +216,7 @@ class TestTaskB_ProfileConsumers(BoundaryBase):
     def test_B_active_pending_retired_consumers(self):
         from pks_paths import (available_profile_capabilities,
                                available_profile_commands)
-        from route_task import route
+        from tools.routing.route_task import route
         prof = self.load_prof()
         prof["topology"]["components"] = [
             {"id": "backend-api", "type": "service",
@@ -329,7 +346,7 @@ class TestTaskC_RestoreStaleFacts(BoundaryBase):
 
     def test_C2_stale_capability_not_selected(self):
         from pks_paths import available_profile_capabilities
-        from route_task import route
+        from tools.routing.route_task import route
         self.assertIn("backend", available_profile_capabilities(
             self.load_prof(), self.load_cfg()))
         r_active = route("整体分析当前项目", instance=self.inst)

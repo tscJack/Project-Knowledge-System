@@ -31,7 +31,6 @@ from pathlib import Path
 from unittest import mock
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = PRODUCT_ROOT / "scripts"
 sys.path.insert(0, str(PRODUCT_ROOT))
 import pks  # noqa: E402
 

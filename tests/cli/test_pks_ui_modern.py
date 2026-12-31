@@ -23,7 +23,7 @@ from pathlib import Path
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
 import sys
-sys.path.insert(0, str(PRODUCT_ROOT / "scripts"))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 import pks_ui as ui  # noqa: E402
 sys.path.insert(0, str(PRODUCT_ROOT))
 import pks  # noqa: E402

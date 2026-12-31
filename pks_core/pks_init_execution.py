@@ -82,13 +82,13 @@ def _print_subprocess_output_impl(text: str, verbose: bool, stream_name: str,
 
 
 def run_b0_impl(plan: InitPlan, entry: str, verbose: bool = False) -> tuple[int, str]:
-    """调用 scripts/b0_install.py（子进程、参数数组、捕获输出、记录退出码）。
+    """调用 tools/bootstrap/b0_install.py（子进程、参数数组、捕获输出、记录退出码）。
 
     编排层始终传 --instance-path（启用 workspace 基准路径契约 + 本机定位文件）；
     --instance-name 保持默认 project-pks（逻辑名）。直接调用 B0 的维护者
     仍可使用旧的 --instance-name 方式，行为不变。
     """
-    cmd = [sys.executable, str(PRODUCT_ROOT / "scripts" / "b0_install.py"),
+    cmd = [sys.executable, str(PRODUCT_ROOT / "tools" / "bootstrap" / "b0_install.py"),
            "--workspace", str(Path(plan.workspace).resolve()),
            "--instance-path", str(plan.instance_dir().resolve()),
            "--git", "--entry", entry]
@@ -149,9 +149,9 @@ def _print_b1_compact_summary_impl(output_text: str) -> None:
 
 def run_b1_impl(plan: InitPlan, project_name: Optional[str],
            verbose: bool = False) -> int:
-    """调用 scripts/b1_profile.py；未确认的 purpose/lifecycle 不传入。"""
+    """调用 tools/bootstrap/b1_profile.py；未确认的 purpose/lifecycle 不传入。"""
     inst = plan.instance_dir().resolve()
-    cmd = [sys.executable, str(PRODUCT_ROOT / "scripts" / "b1_profile.py"),
+    cmd = [sys.executable, str(PRODUCT_ROOT / "tools" / "bootstrap" / "b1_profile.py"),
            "--instance", str(inst), "--project-id", plan.project_id]
     if project_name:
         cmd += ["--project-name", project_name]
@@ -187,7 +187,7 @@ def final_verification_impl(plan: InitPlan,
 
     # 1) validate_instance.py（Config / Bootstrap State / Profile Schema + 派生核对）
     r = subprocess.run(
-        [sys.executable, str(PRODUCT_ROOT / "scripts" / "validate_instance.py"),
+        [sys.executable, str(PRODUCT_ROOT / "tools" / "bootstrap" / "validate_instance.py"),
          "--instance", str(inst)],
         capture_output=True, shell=False, encoding="utf-8", errors="replace")
     vi_ok = r.returncode == 0
@@ -287,7 +287,7 @@ def final_verification_impl(plan: InitPlan,
 
     # 5) pks_check.py all（完整离线检查；如实区分 通过/失败/跳过/阻断）
     r = subprocess.run(
-        [sys.executable, str(PRODUCT_ROOT / "scripts" / "pks_check.py"),
+        [sys.executable, str(PRODUCT_ROOT / "tools" / "quality" / "pks_check.py"),
          "all", "--instance", str(inst)],
         capture_output=True, shell=False, encoding="utf-8", errors="replace")
     out_text = sanitize_git_output((r.stdout or "") + (r.stderr or ""))

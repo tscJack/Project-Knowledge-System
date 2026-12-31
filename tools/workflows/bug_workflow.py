@@ -29,7 +29,10 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
+sys.path.insert(0, str(PRODUCT_ROOT / "tools" / "knowledge"))
 from pks_bootstrap_common import (  # noqa: E402
     EXIT_BLOCKED, EXIT_ERROR, EXIT_PAUSED, load_yaml, print_zh, today,
     validate_against,
@@ -40,7 +43,7 @@ from pks_workflow_common import (
 )  # noqa: E402
 
 BUGS_DIR = "work/bugs"
-TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "BUG-TEMPLATE.md"
+TEMPLATE = PRODUCT_ROOT / "templates" / "BUG-TEMPLATE.md"
 ID_RE = re.compile(r"^(BUG|FEAT|KNOW|KC)-[A-Z][A-Z0-9]*-[0-9]{3,}$")
 SENSITIVE_RE = re.compile(
     r"token\s*=|Bearer\s+[A-Za-z0-9._\-]{8,}|sk-[A-Za-z0-9]{10,}"
@@ -547,7 +550,7 @@ def cmd_transition(args) -> int:
 
 def cmd_closeout(args) -> int:
     """B-11：复用 Knowledge Lifecycle 统一决策（引用结论，不复制正文）。"""
-    from knowledge_closeout import decide_from_workflow_args
+    from tools.knowledge.knowledge_closeout import decide_from_workflow_args
     result = decide_from_workflow_args(args)
     result["bug_id"] = args.bug_id
     instance = Path(args.instance).resolve()

@@ -15,7 +15,7 @@
 Candidate→Canonical 的晋升使用 promote_candidate.py）。
 
 用法：
-  python scripts/knowledge_closeout.py --finding "发现描述" \
+  python tools/knowledge/knowledge_closeout.py --finding "发现描述" \
       [--reusable] [--claim-clear] [--reuse-value] [--cannot-enter-canonical]
       [--not-duplicate] [--evidence-complete] [--scope-clear] [--owner-unique]
       [--no-new-policy] [--duplicate-canonical KNOW-...] [--source-conflict]
@@ -31,7 +31,9 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 from pks_bootstrap_common import print_zh  # noqa: E402
 
 SENSITIVE_KINDS = ("business_rule", "security", "data", "deployment", "contract")

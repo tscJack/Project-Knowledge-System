@@ -22,12 +22,28 @@ import unittest
 from pathlib import Path
 
 PRODUCT = Path(__file__).resolve().parents[2]
-SCRIPTS = PRODUCT / "scripts"
+TOOLS = PRODUCT / "tools"
+SCRIPT_PATHS = {
+    "b0_install.py": TOOLS / "bootstrap" / "b0_install.py",
+    "b1_profile.py": TOOLS / "bootstrap" / "b1_profile.py",
+    "b2_first_task.py": TOOLS / "bootstrap" / "b2_first_task.py",
+    "validate_instance.py": TOOLS / "bootstrap" / "validate_instance.py",
+    "bug_workflow.py": TOOLS / "workflows" / "bug_workflow.py",
+    "feature_workflow.py": TOOLS / "workflows" / "feature_workflow.py",
+    "route_task.py": TOOLS / "routing" / "route_task.py",
+    "pks_check.py": TOOLS / "quality" / "pks_check.py",
+    "knowledge_check.py": TOOLS / "knowledge" / "knowledge_check.py",
+    "knowledge_closeout.py": TOOLS / "knowledge" / "knowledge_closeout.py",
+    "knowledge_evolve.py": TOOLS / "knowledge" / "knowledge_evolve.py",
+    "promote_candidate.py": TOOLS / "knowledge" / "promote_candidate.py",
+    "next_id.py": TOOLS / "knowledge" / "next_id.py",
+}
+
 PY = sys.executable
 
 
 def run_script(script: str, *args: str, cwd: Path | None = None):
-    return subprocess.run([PY, str(SCRIPTS / script), *[str(a) for a in args]],
+    return subprocess.run([PY, str(SCRIPT_PATHS[script]), *[str(a) for a in args]],
                           capture_output=True, text=True, shell=False,
                           cwd=str(cwd or PRODUCT))
 

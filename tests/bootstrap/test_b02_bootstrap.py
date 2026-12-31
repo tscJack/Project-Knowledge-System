@@ -25,8 +25,24 @@ import unittest
 from pathlib import Path
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = PRODUCT_ROOT / "scripts"
-sys.path.insert(0, str(SCRIPTS))
+TOOLS = PRODUCT_ROOT / "tools"
+SCRIPT_PATHS = {
+    "b0_install.py": TOOLS / "bootstrap" / "b0_install.py",
+    "b1_profile.py": TOOLS / "bootstrap" / "b1_profile.py",
+    "validate_instance.py": TOOLS / "bootstrap" / "validate_instance.py",
+    "b2_first_task.py": TOOLS / "bootstrap" / "b2_first_task.py",
+    "pks_check.py": TOOLS / "quality" / "pks_check.py",
+    "next_id.py": TOOLS / "knowledge" / "next_id.py",
+    "bug_workflow.py": TOOLS / "workflows" / "bug_workflow.py",
+    "feature_workflow.py": TOOLS / "workflows" / "feature_workflow.py",
+    "route_task.py": TOOLS / "routing" / "route_task.py",
+    "knowledge_check.py": TOOLS / "knowledge" / "knowledge_check.py",
+    "knowledge_closeout.py": TOOLS / "knowledge" / "knowledge_closeout.py",
+    "knowledge_evolve.py": TOOLS / "knowledge" / "knowledge_evolve.py",
+    "promote_candidate.py": TOOLS / "knowledge" / "promote_candidate.py",
+    "eval_routing.py": TOOLS.parent / "devtools" / "eval_routing.py",
+}
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 
 from pks_bootstrap_common import derive_overall_status  # noqa: E402
 
@@ -62,7 +78,7 @@ def sh(*args, cwd=None, check=False):
 
 
 def run_script(script: str, *args: str):
-    return sh(PY, str(SCRIPTS / script), *[str(a) for a in args])
+    return sh(PY, str(SCRIPT_PATHS[script]), *[str(a) for a in args])
 
 
 def make_repo(path: Path, files: dict[str, str], commit: bool = True) -> Path:

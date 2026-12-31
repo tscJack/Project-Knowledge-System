@@ -12,7 +12,7 @@ from unittest import mock
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PRODUCT_ROOT))
-sys.path.insert(0, str(PRODUCT_ROOT / "scripts"))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 
 import pks  # noqa: E402
 import pks_init_precheck  # noqa: E402
@@ -138,12 +138,12 @@ class InitializationPrecheckModuleTests(unittest.TestCase):
             self.assertFalse(workspace.exists())
 
     def test_module_is_registered_as_a_required_runtime_asset(self):
-        self.assertIn("scripts/pks_init_precheck.py", pks.REQUIRED_PRODUCT_FILES)
-        self.assertIn("scripts/pks_init_precheck.py", PRODUCT_RUNTIME_REQUIRED_FILES)
+        self.assertIn("pks_core/pks_init_precheck.py", pks.REQUIRED_PRODUCT_FILES)
+        self.assertIn("pks_core/pks_init_precheck.py", PRODUCT_RUNTIME_REQUIRED_FILES)
         manifest = json.loads(
             (PRODUCT_ROOT / "product-manifest.json").read_text(encoding="utf-8")
         )
-        self.assertIn("scripts/pks_init_precheck.py", manifest["runtime_scripts"])
+        self.assertIn("pks_core/pks_init_precheck.py", manifest["runtime_scripts"])
         self.assertIn("tests/cli/test_init_precheck_module.py", manifest["tests"])
 
 

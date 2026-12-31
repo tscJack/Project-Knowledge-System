@@ -30,8 +30,23 @@ import unittest
 from pathlib import Path
 
 PRODUCT = Path(__file__).resolve().parents[2]
-SCRIPTS = PRODUCT / "scripts"
-sys.path.insert(0, str(SCRIPTS))
+TOOLS = PRODUCT / "tools"
+SCRIPT_PATHS = {
+    "b0_install.py": TOOLS / "bootstrap" / "b0_install.py",
+    "b1_profile.py": TOOLS / "bootstrap" / "b1_profile.py",
+    "b2_first_task.py": TOOLS / "bootstrap" / "b2_first_task.py",
+    "validate_instance.py": TOOLS / "bootstrap" / "validate_instance.py",
+    "bug_workflow.py": TOOLS / "workflows" / "bug_workflow.py",
+    "feature_workflow.py": TOOLS / "workflows" / "feature_workflow.py",
+    "route_task.py": TOOLS / "routing" / "route_task.py",
+    "pks_check.py": TOOLS / "quality" / "pks_check.py",
+    "knowledge_check.py": TOOLS / "knowledge" / "knowledge_check.py",
+    "knowledge_closeout.py": TOOLS / "knowledge" / "knowledge_closeout.py",
+    "knowledge_evolve.py": TOOLS / "knowledge" / "knowledge_evolve.py",
+    "promote_candidate.py": TOOLS / "knowledge" / "promote_candidate.py",
+    "next_id.py": TOOLS / "knowledge" / "next_id.py",
+}
+sys.path.insert(0, str(PRODUCT / "pks_core"))
 
 PY = sys.executable
 INDEX_NAME = "ACTIVE-FEATURES"
@@ -63,7 +78,7 @@ LEGACY_EN_REPLACEMENTS = [
 
 
 def run_script(script: str, *args):
-    return subprocess.run([PY, str(SCRIPTS / script), *[str(a) for a in args]],
+    return subprocess.run([PY, str(SCRIPT_PATHS[script]), *[str(a) for a in args]],
                           capture_output=True, text=True, shell=False)
 
 
@@ -96,7 +111,7 @@ class TestIndexUserContentProtection(IntegrityBase):
         return self.instance / "state" / f"{INDEX_NAME}.md"
 
     def _render(self) -> str:
-        from pks_index import render_active_features
+        from pks_core.pks_index import render_active_features
         return render_active_features(self.instance)
 
     def _write_raw(self, text: str) -> None:
@@ -109,7 +124,7 @@ class TestIndexUserContentProtection(IntegrityBase):
 
     # ---------- Test A ----------
     def test_a_normal_update_preserves_user_zone(self):
-        from pks_index import default_layout
+        from pks_core.pks_index import default_layout
         region = self._render()
         stale_region = region.replace("# ACTIVE-FEATURES（生成投影）", "# STALE-OLD-REGION")
         self._write_raw("我的团队周会说明：每周五同步 Feature 进度。\n\n"
@@ -126,7 +141,7 @@ class TestIndexUserContentProtection(IntegrityBase):
 
     # ---------- Test B ----------
     def test_b_missing_begin_blocked_and_file_untouched(self):
-        from pks_index import end_marker
+        from pks_core.pks_index import end_marker
         before = "用户头部说明\n\n" + end_marker(INDEX_NAME) + "\n\n用户尾注，绝不能丢。\n"
         self._write_raw(before)
         r = run_script("feature_workflow.py", "index", "--instance", str(self.instance))
@@ -142,7 +157,7 @@ class TestIndexUserContentProtection(IntegrityBase):
 
     # ---------- Test C ----------
     def test_c_missing_end_blocked_and_file_untouched(self):
-        from pks_index import begin_marker
+        from pks_core.pks_index import begin_marker
         before = "用户头部说明\n\n" + begin_marker(INDEX_NAME) + "\n旧生成内容\n\n用户尾注。\n"
         self._write_raw(before)
         r = run_script("feature_workflow.py", "index", "--instance", str(self.instance))
@@ -153,7 +168,7 @@ class TestIndexUserContentProtection(IntegrityBase):
 
     # ---------- Test D ----------
     def test_d_duplicate_and_reversed_markers_blocked(self):
-        from pks_index import begin_marker, end_marker
+        from pks_core.pks_index import begin_marker, end_marker
         b, e = begin_marker(INDEX_NAME), end_marker(INDEX_NAME)
         # 标记重复
         dup = f"{b}\n旧生成区\n{e}\n用户中间内容\n{b}\n旧生成区\n{e}\n"
@@ -172,7 +187,7 @@ class TestIndexUserContentProtection(IntegrityBase):
 
     # ---------- Test E ----------
     def test_e_legacy_format_migrates_and_unknown_file_blocked(self):
-        from pks_index import (LEGACY_WHOLE_FILE_SIGNATURES, begin_marker,
+        from pks_core.pks_index import (LEGACY_WHOLE_FILE_SIGNATURES, begin_marker,
                                default_layout, end_marker)
         sig = LEGACY_WHOLE_FILE_SIGNATURES[INDEX_NAME]
         legacy = sig + "\n\n# ACTIVE-FEATURES（生成投影：2026-01-01）\n\n旧版内容行\n"

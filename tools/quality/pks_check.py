@@ -11,7 +11,7 @@ Batch 07 / Gate 7：
   - 组合：all [--fast]（跳过较重检查并显式记为 Skipped，不算 Passed）；
   - 产品自检：product（Schema 可解析、模板/角色/Manifest 自洽，供 CI 使用）。
 
-每个检查可单独调用（python scripts/pks_check.py <name> --instance <实例根>）。
+每个检查可单独调用（python tools/quality/pks_check.py <name> --instance <实例根>）。
 输出行：[Passed]/[Failed]/[Skipped]/[Blocked] + 最终 SUMMARY；退出码 0 无 Failed/Blocked，1 存在失败或阻塞。
 """
 from __future__ import annotations
@@ -27,13 +27,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 from pks_bootstrap_common import (  # noqa: E402
     derive_overall_status, is_secret_file, load_yaml, validate_against, today,
 )
 import pks_ui as ui  # noqa: E402
 
-PRODUCT_ROOT = Path(__file__).resolve().parent.parent
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
 SKIP_DIRS = {".git", ".workbuddy", "__pycache__", "node_modules", ".pytest_cache"}
 SECRET_PATTERNS = [
     ("token=", re.compile(r"(?i)\b(?:token|access_token|api_key|apikey|secret|password|passwd)\s*[=:]\s*\S{6,}")),
@@ -231,7 +233,7 @@ def check_bootstrap(instance: Path, col: Collector):
 
 def _bug_files(instance: Path):
     """产出 (path, fm, err)。解析失败不抛异常：err 为可读原因（转为 Failed）。"""
-    from bug_workflow import bug_files, load_bug
+    from tools.workflows.bug_workflow import bug_files, load_bug
     for p in bug_files(instance):
         try:
             fm, _ = load_bug(p)
@@ -241,7 +243,7 @@ def _bug_files(instance: Path):
 
 
 def _feature_files(instance: Path):
-    from feature_workflow import feature_dirs, load_feature, load_tasks
+    from tools.workflows.feature_workflow import feature_dirs, load_feature, load_tasks
     for d in feature_dirs(instance):
         try:
             fm, _ = load_feature(d)
@@ -252,7 +254,7 @@ def _feature_files(instance: Path):
 
 
 def check_bugs(instance: Path, col: Collector):
-    from bug_workflow import find_bug
+    from tools.workflows.bug_workflow import find_bug
     found = 0
     for p, fm, err in _bug_files(instance):
         found += 1
@@ -274,7 +276,7 @@ def check_bugs(instance: Path, col: Collector):
 
 
 def check_tasks(instance: Path, col: Collector):
-    from feature_workflow import has_cycle
+    from tools.workflows.feature_workflow import has_cycle
     found = 0
     for d, fm, tasks_fm, err in _feature_files(instance):
         found += 1
@@ -300,7 +302,7 @@ def check_tasks(instance: Path, col: Collector):
 
 
 def check_acceptance(instance: Path, col: Collector):
-    from feature_workflow import ac_gate_problems, ac_rows
+    from tools.workflows.feature_workflow import ac_gate_problems, ac_rows
     found = 0
     for d, fm, _, err in _feature_files(instance):
         found += 1
@@ -325,7 +327,7 @@ def check_acceptance(instance: Path, col: Collector):
 
 
 def _feature_body(feat_dir: Path) -> str:
-    from feature_workflow import split_md
+    from tools.workflows.feature_workflow import split_md
     return split_md((feat_dir / "FEATURE.md").read_text(encoding="utf-8"))[2]
 
 
@@ -384,7 +386,7 @@ def check_status(instance: Path, col: Collector):
 
 
 def check_knowledge(instance: Path, col: Collector):
-    import knowledge_check as kc
+    import tools.knowledge.knowledge_check as kc
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         rc = kc.cmd_canonical(instance, today(), False)
@@ -401,7 +403,7 @@ def check_knowledge(instance: Path, col: Collector):
 
 
 def check_candidates(instance: Path, col: Collector):
-    import knowledge_check as kc
+    import tools.knowledge.knowledge_check as kc
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         rc = kc.cmd_candidates(instance)
@@ -503,7 +505,7 @@ def check_links(instance: Path, col: Collector):
         rel = p.relative_to(instance).as_posix()
         fid = fm.get("feature_id")
         if fid and fid != "N/A":
-            from feature_workflow import find_feature
+            from tools.workflows.feature_workflow import find_feature
             if not find_feature(instance, str(fid)):
                 col.emit("Failed", f"BUG Feature 关联：{rel}", f"feature_id={fid} 不存在")
                 assoc_fail += 1
@@ -575,7 +577,7 @@ def check_links(instance: Path, col: Collector):
 
 
 def _knowledge_docs(instance: Path):
-    from knowledge_check import iter_canonical, parse_frontmatter
+    from tools.knowledge.knowledge_check import iter_canonical, parse_frontmatter
     for md in iter_canonical(instance):
         fm, _ = parse_frontmatter(md)
         if fm:
@@ -613,7 +615,7 @@ def check_ids(instance: Path, col: Collector):
             col.emit("Failed", f"Task ID 重复：{d.relative_to(instance).as_posix()}",
                      f"{sorted({x for x in tids if tids.count(x) > 1})}")
             dup += 1
-    from knowledge_check import iter_canonical, iter_candidates, parse_frontmatter
+    from tools.knowledge.knowledge_check import iter_canonical, iter_candidates, parse_frontmatter
     for md in iter_canonical(instance):
         fm, _ = parse_frontmatter(md)
         if fm:
@@ -705,8 +707,8 @@ def check_secrets(instance: Path, col: Collector, fast: bool = False):
 def check_index_consistency(instance: Path, col: Collector, regenerate: bool = False):
     from pks_index import (IndexWriteBlocked, render_active_bugs,
                            render_active_features, region_status, write_generated)
-    from bug_workflow import bug_files
-    from feature_workflow import feature_dirs
+    from tools.workflows.bug_workflow import bug_files
+    from tools.workflows.feature_workflow import feature_dirs
     specs = [
         ("ACTIVE-BUGS", render_active_bugs, bug_files(instance)),
         ("ACTIVE-FEATURES", render_active_features, feature_dirs(instance)),

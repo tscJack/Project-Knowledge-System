@@ -9,7 +9,7 @@
   - 完成后把 .pks/bootstrap-state.yaml 的 first_task_discovery 记为 completed。
 
 用法：
-  python scripts/b2_first_task.py --instance <实例根> --request "第一个真实任务描述" \
+  python tools/bootstrap/b2_first_task.py --instance <实例根> --request "第一个真实任务描述" \
       [--explicit-role ...] [--evidence "..."] [--target-path repo=path ...]
 
 退出码：0 成功；3 暂停；4 阻断；1 错误。
@@ -20,11 +20,13 @@ import argparse
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 from pks_bootstrap_common import (  # noqa: E402
     EXIT_BLOCKED, EXIT_ERROR, EXIT_OK, EXIT_PAUSED, dump_yaml, load_yaml, print_zh, today,
 )
-from route_task import route  # noqa: E402  B2 只调用统一 Router
+from tools.routing.route_task import route  # noqa: E402  B2 只调用统一 Router
 
 
 def run(args: argparse.Namespace) -> int:

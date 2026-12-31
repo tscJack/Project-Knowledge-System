@@ -8,9 +8,9 @@ import unittest
 from pathlib import Path
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PRODUCT_ROOT / "scripts"))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 
-from knowledge_closeout import decide, decide_from_workflow_args  # noqa: E402
+from tools.knowledge.knowledge_closeout import decide, decide_from_workflow_args  # noqa: E402
 from pks_workflow_common import (
     find_markdown_section, save_markdown_frontmatter, split_markdown_frontmatter,
 )  # noqa: E402

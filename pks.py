@@ -12,8 +12,8 @@
 设计基线：PKS-FD-ONBOARD-001 v0.2（PKS-Simplified-Project-Onboarding-Functional-Design）；
 产品需求：PKS-Product-Requirements-v0.5 §16。
 
-本文件是编排层：复用 scripts/b0_install.py（B0）、scripts/b1_profile.py（B1）、
-scripts/validate_instance.py、scripts/pks_check.py，不复制其核心业务逻辑。
+本文件是编排层：复用 tools/bootstrap/b0_install.py（B0）、tools/bootstrap/b1_profile.py（B1）、
+tools/bootstrap/validate_instance.py、tools/quality/pks_check.py，不复制其核心业务逻辑。
 
 顶层仅导入 Python 标准库，保证缺少 PyYAML / jsonschema 时仍能进入向导、
 展示计划并执行 .venv 依赖自举；两个第三方包只在依赖确认可用后延迟导入。
@@ -73,32 +73,32 @@ def init_cwd() -> Path:
 REQUIRED_PRODUCT_FILES = [
     "product-manifest.json",
     "requirements.txt",
-    "scripts/b0_install.py",
-    "scripts/b1_profile.py",
-    "scripts/validate_instance.py",
-    "scripts/pks_check.py",
-    "scripts/pks_bootstrap_common.py",
-    "scripts/agent_entry.py",
-    "scripts/pks_cli_parser.py",
-    "scripts/pks_workflow_common.py",
-    "scripts/pks_runtime.py",
-    "scripts/pks_delete_guard.py",
-    "scripts/pks_instance_upgrade.py",
-    "scripts/pks_repository_cli.py",
-    "scripts/pks_agent_check.py",
-    "scripts/pks_init_display.py",
-    "scripts/pks_init_precheck.py",
-    "scripts/pks_reconfigure.py",
-    "scripts/pks_init_attach.py",
-    "scripts/pks_init_staging.py",
-    "scripts/pks_init_clone.py",
-    "scripts/pks_init_wizard.py",
-    "scripts/pks_init_execution.py",
-    "scripts/pks_init_orchestrator.py",
-    "scripts/pks_init_finalize.py",
-    "scripts/pks_init_plan.py",
-    "scripts/pks_init_state.py",
-    "scripts/pks_init_command.py",
+    "tools/bootstrap/b0_install.py",
+    "tools/bootstrap/b1_profile.py",
+    "tools/bootstrap/validate_instance.py",
+    "tools/quality/pks_check.py",
+    "pks_core/pks_bootstrap_common.py",
+    "pks_core/agent_entry.py",
+    "pks_core/pks_cli_parser.py",
+    "pks_core/pks_workflow_common.py",
+    "pks_core/pks_runtime.py",
+    "pks_core/pks_delete_guard.py",
+    "pks_core/pks_instance_upgrade.py",
+    "pks_core/pks_repository_cli.py",
+    "pks_core/pks_agent_check.py",
+    "pks_core/pks_init_display.py",
+    "pks_core/pks_init_precheck.py",
+    "pks_core/pks_reconfigure.py",
+    "pks_core/pks_init_attach.py",
+    "pks_core/pks_init_staging.py",
+    "pks_core/pks_init_clone.py",
+    "pks_core/pks_init_wizard.py",
+    "pks_core/pks_init_execution.py",
+    "pks_core/pks_init_orchestrator.py",
+    "pks_core/pks_init_finalize.py",
+    "pks_core/pks_init_plan.py",
+    "pks_core/pks_init_state.py",
+    "pks_core/pks_init_command.py",
     "schemas/managed-files-lock.schema.json",
     "schemas/config.schema.json",
     "schemas/project-profile.schema.json",
@@ -152,12 +152,12 @@ def err(*args) -> None:
 
 # ---------------------------------------------------------------- URL 校验与脱敏
 #
-# B09 增量修正：URL 语法解析/校验/脱敏/错误分类委托给独立模块 scripts/git_url.py
+# B09 增量修正：URL 语法解析/校验/脱敏/错误分类委托给独立模块 pks_core/git_url.py
 # （支持 http / https / ssh:// / SSH SCP、内网 IP 与域名、自定义端口、多级 Group、
 # 反向代理子路径、URL 编码路径、SSH Host Alias、IPv6 标准形式、.git 可选）。
 # 本文件仅保留兼容包装与编排层专用逻辑。
 
-sys.path.insert(0, str(PRODUCT_ROOT / "scripts"))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 from agent_entry import (  # noqa: E402
     agent_entry_is_linked,
     claude_entry_delegates_to_agents,
@@ -582,7 +582,7 @@ def precheck_resume_paths(plan: InitPlan, state: dict) -> list[str]:
         if b0 is None and not (inst / ".pks").exists():
             # BUG-B09-RESUME-001：部分完成的 B0（git init + 模板，无 config/state）
             # 是合法的恢复现场；仅当模板与产品模板无冲突时允许继续，B0 负责补齐。
-            from b0_install import check_partial_instance  # 延迟导入
+            from tools.bootstrap.b0_install import check_partial_instance  # 延迟导入
             partial, conflicts, _missing = check_partial_instance(inst)
             if not partial or conflicts:
                 errors.append(
@@ -1221,7 +1221,7 @@ def cmd_agent_check(args) -> int:
 # ---------------------------------------------------------------- Runtime 工具注册与统一执行入口
 # 兼容 workflow 命令只保留原有 Tool ID；脚本映射由静态 Runtime 注册表派生。
 WORKFLOW_SCRIPT_MAP = {
-    tool_id: tool.entry_point.removeprefix("scripts/")
+    tool_id: tool.entry_point.removeprefix("tools/")
     for tool_id, tool in TOOL_BY_ID.items()
 }
 
@@ -1367,7 +1367,7 @@ def _today_iso() -> str:
 def _run_b1_for_lifecycle(inst: Path) -> int:
     """调用 B1 对当前 Config 中 Active/Pending 仓库重新发现并核验（只读源码）。"""
     proc = subprocess.run(
-        [sys.executable, str(PRODUCT_ROOT / "scripts" / "b1_profile.py"),
+        [sys.executable, str(PRODUCT_ROOT / "tools" / "bootstrap" / "b1_profile.py"),
          "--instance", str(inst)],
         capture_output=True, shell=False, encoding="utf-8", errors="replace")
     if proc.stdout:

@@ -103,7 +103,7 @@ python pks.py instance upgrade --instance <Instance Path> --yes
 | 日常开发、BUG、Feature、知识与故障处理 | [完整使用手册](docs/USER-GUIDE-zh-CN.md) |
 | CLI 参数、默认值、退出码和 Repository 命令 | [CLI 参考](docs/CLI-REFERENCE-zh-CN.md) |
 | 第一次参与 PKS 产品开发 | [产品开发者指南](docs/DEVELOPER-GUIDE-zh-CN.md) |
-| 底层脚本职责 | [脚本目录说明](scripts/README.md) |
+| 底层脚本职责 | [工具目录说明](tools/README.md) |
 | 产品目标与设计取舍 | [产品目标与设计原则](docs/PRODUCT-VISION.md) |
 | Agent / 模型实测情况 | [兼容性记录](docs/AGENT-HARNESS-COMPATIBILITY.md) |
 | 产品文件与实例文件映射 | [Managed Files 映射](MANAGED-FILES.md) |
@@ -117,7 +117,9 @@ python pks.py instance upgrade --instance <Instance Path> --yes
 | `roles/` | Frontend / Backend / Full-stack 角色 Profile |
 | `schemas/` | 配置、Profile、工作记录和路由结果的机器契约 |
 | `templates/` | 工作记录模板与 Project PKS Instance 模板 |
-| `scripts/` | 初始化、路由、BUG / Feature、Knowledge、索引和检查工具 |
+| `pks_core/` | CLI、初始化、Runtime 与共享实现模块 |
+| `tools/` | 按能力分类的独立执行工具 |
+| `devtools/` | 产品开发与质量评测辅助工具 |
 | `tests/` | 单元测试、行为验收和路由金标准 |
 | `examples/` | 合成示例项目与示例实例 |
 | `docs/` | 用户指南、开发者文档、兼容性与产品决策 |

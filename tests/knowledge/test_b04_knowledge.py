@@ -19,8 +19,24 @@ import unittest
 from pathlib import Path
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = PRODUCT_ROOT / "scripts"
-sys.path.insert(0, str(SCRIPTS))
+TOOLS = PRODUCT_ROOT / "tools"
+SCRIPT_PATHS = {
+    "b0_install.py": TOOLS / "bootstrap" / "b0_install.py",
+    "b1_profile.py": TOOLS / "bootstrap" / "b1_profile.py",
+    "b2_first_task.py": TOOLS / "bootstrap" / "b2_first_task.py",
+    "validate_instance.py": TOOLS / "bootstrap" / "validate_instance.py",
+    "bug_workflow.py": TOOLS / "workflows" / "bug_workflow.py",
+    "feature_workflow.py": TOOLS / "workflows" / "feature_workflow.py",
+    "route_task.py": TOOLS / "routing" / "route_task.py",
+    "pks_check.py": TOOLS / "quality" / "pks_check.py",
+    "knowledge_check.py": TOOLS / "knowledge" / "knowledge_check.py",
+    "knowledge_closeout.py": TOOLS / "knowledge" / "knowledge_closeout.py",
+    "knowledge_evolve.py": TOOLS / "knowledge" / "knowledge_evolve.py",
+    "promote_candidate.py": TOOLS / "knowledge" / "promote_candidate.py",
+    "next_id.py": TOOLS / "knowledge" / "next_id.py",
+    "eval_routing.py": TOOLS.parent / "devtools" / "eval_routing.py",
+}
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 
 from pks_bootstrap_common import validate_against  # noqa: E402
 
@@ -28,7 +44,7 @@ PY = sys.executable
 
 
 def run_script(script: str, *args: str):
-    return subprocess.run([PY, str(SCRIPTS / script), *[str(a) for a in args]],
+    return subprocess.run([PY, str(SCRIPT_PATHS[script]), *[str(a) for a in args]],
                           capture_output=True, text=True)
 
 
@@ -587,7 +603,7 @@ class TestKnowledgeSearchEnhancement(B04TestBase):
 
     def test_cjk_bigrams_respect_contiguous_boundaries(self):
         """仅在连续 CJK 片段内部生成二元组，不跨越英文/标点/空格/数字边界。"""
-        from knowledge_check import _cjk_bigrams
+        from tools.knowledge.knowledge_check import _cjk_bigrams
         self.assertEqual(_cjk_bigrams("权限分配"), {"权限", "限分", "分配"})
         for value in ("权限 API 分配", "权限-分配", "权限  分配", "权限123分配"):
             with self.subTest(value=value):

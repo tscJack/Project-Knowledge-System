@@ -24,17 +24,19 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 from pks_bootstrap_common import (  # noqa: E402
     EXIT_BLOCKED, EXIT_ERROR, EXIT_PAUSED, load_yaml, print_zh, today, validate_against,
 )
-from bug_workflow import sensitive_scan  # noqa: E402
+from tools.workflows.bug_workflow import sensitive_scan  # noqa: E402
 from pks_workflow_common import (
     dump_yaml_text, find_markdown_section, load_yaml_text,
     save_markdown_frontmatter, split_markdown_frontmatter,
 )  # noqa: E402
 
-TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
+TEMPLATES = PRODUCT_ROOT / "templates"
 FEATURES_DIR = "work/features"
 ALLOWED = {
     "draft": {"discovery", "cancelled"},

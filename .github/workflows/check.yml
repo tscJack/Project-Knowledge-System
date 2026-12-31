@@ -16,11 +16,11 @@ jobs:
       - name: Install script deps (PyYAML, jsonschema)
         run: python -m pip install --quiet pyyaml jsonschema
       - name: Product self-check (schemas parse, manifest assets, role profiles)
-        run: python scripts/pks_check.py product
+        run: python tools/quality/pks_check.py product
       - name: CLI doctor smoke test (pks.py entry, B09)
         run: python pks.py doctor
       - name: Routing gold suite (27 cases)
-        run: python scripts/eval_routing.py
+        run: python devtools/eval_routing.py
       - name: Routing unit tests (independent gate)
         run: python -m unittest discover -s tests/routing -v
       - name: Unit test suites (all tests/* directories)
@@ -39,7 +39,7 @@ jobs:
       - name: Install script deps (PyYAML, jsonschema)
         run: python -m pip install --quiet pyyaml jsonschema
       - name: Runtime product self-check
-        run: python scripts/pks_check.py product
+        run: python tools/quality/pks_check.py product
       - name: Runtime CLI and Windows path regression tests
         run: python -m unittest discover -s tests/cli -p test_runtime_execution.py -v
       - name: Initialization display module regression tests

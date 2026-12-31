@@ -19,7 +19,7 @@ from unittest import mock
 import yaml
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PRODUCT_ROOT / "scripts"))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 from pks_instance_upgrade import (  # noqa: E402
     EXIT_BLOCKED,
     EXIT_OK,
@@ -55,11 +55,12 @@ class InstanceUpgradeTest(unittest.TestCase):
     def _make_product(self):
         (self.product / "templates" / "instance" / "agent-system").mkdir(parents=True)
         (self.product / "templates" / "instance" / "README.md").parent.mkdir(parents=True, exist_ok=True)
-        (self.product / "scripts").mkdir()
+        (self.product / "pks_core").mkdir()
+        (self.product / "tools" / "quality").mkdir(parents=True)
         (self.product / "schemas").mkdir()
         (self.product / "pks.py").write_text("# product cli\n", encoding="utf-8")
-        (self.product / "scripts" / "pks_check.py").write_text("# checker\n", encoding="utf-8")
-        (self.product / "scripts" / "pks_instance_upgrade.py").write_text("# upgrade\n", encoding="utf-8")
+        (self.product / "tools" / "quality" / "pks_check.py").write_text("# checker\n", encoding="utf-8")
+        (self.product / "pks_core" / "pks_instance_upgrade.py").write_text("# upgrade\n", encoding="utf-8")
         shutil.copyfile(PRODUCT_ROOT / "schemas" / "config.schema.json",
                         self.product / "schemas" / "config.schema.json")
         for rel, body in FILES.items():
@@ -496,7 +497,7 @@ class InstanceUpgradeTest(unittest.TestCase):
         )
         self.assertEqual(git_commit.returncode, 0, git_commit.stderr)
         result = subprocess.run(
-            [PY, str(PRODUCT_ROOT / "scripts" / "b0_install.py"),
+            [PY, str(PRODUCT_ROOT / "tools" / "bootstrap" / "b0_install.py"),
              "--workspace", str(workspace), "--repo", f"backend={backend}",
              "--git", "--entry", "none"],
             capture_output=True, text=True, encoding="utf-8", errors="replace",

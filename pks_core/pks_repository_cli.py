@@ -200,7 +200,7 @@ def _verify_repo_location(inst: Path, rid: str, entry: dict, cfg: dict,
 def _iter_feature_task_refs(inst: Path) -> list[dict]:
     refs: list[dict] = []
     try:
-        from feature_workflow import feature_dirs, load_feature, load_tasks
+        from tools.workflows.feature_workflow import feature_dirs, load_feature, load_tasks
     except Exception:  # noqa: BLE001
         return refs
     for d in feature_dirs(inst):
@@ -228,7 +228,7 @@ def _iter_feature_task_refs(inst: Path) -> list[dict]:
 def _iter_bug_refs(inst: Path, feature_ids: set) -> list[dict]:
     out_refs: list[dict] = []
     try:
-        from bug_workflow import bug_files, load_bug
+        from tools.workflows.bug_workflow import bug_files, load_bug
     except Exception:  # noqa: BLE001
         return out_refs
     for p in bug_files(inst):
@@ -285,7 +285,7 @@ def _scan_unclassified_work(inst: Path) -> dict:
     features: list[dict] = []
     feature_repos: dict[str, list[str]] = {}
     try:
-        from feature_workflow import feature_dirs, load_feature, load_tasks
+        from tools.workflows.feature_workflow import feature_dirs, load_feature, load_tasks
     except Exception:  # noqa: BLE001
         feature_dirs = None
     if feature_dirs is not None:
@@ -310,7 +310,7 @@ def _scan_unclassified_work(inst: Path) -> dict:
             })
     bugs: list[dict] = []
     try:
-        from bug_workflow import bug_files, load_bug
+        from tools.workflows.bug_workflow import bug_files, load_bug
     except Exception:  # noqa: BLE001
         bug_files = None
     if bug_files is not None:
@@ -431,7 +431,7 @@ def _apply_lifecycle_changes(cfg_path: Path, prof_path: Path,
 
 def _post_lifecycle_validation(inst: Path) -> int:
     proc = subprocess.run(
-        [sys.executable, str(PRODUCT_ROOT / "scripts" / "validate_instance.py"),
+        [sys.executable, str(PRODUCT_ROOT / "tools" / "bootstrap" / "validate_instance.py"),
          "--instance", str(inst)],
         capture_output=True, shell=False, encoding="utf-8", errors="replace")
     if proc.returncode == 0:

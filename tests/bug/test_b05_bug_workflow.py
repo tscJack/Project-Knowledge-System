@@ -18,14 +18,27 @@ import unittest
 from pathlib import Path
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = PRODUCT_ROOT / "scripts"
-sys.path.insert(0, str(SCRIPTS))
+TOOLS = PRODUCT_ROOT / "tools"
+SCRIPT_PATHS = {
+    "b0_install.py": TOOLS / "bootstrap" / "b0_install.py",
+    "b1_profile.py": TOOLS / "bootstrap" / "b1_profile.py",
+    "b2_first_task.py": TOOLS / "bootstrap" / "b2_first_task.py",
+    "validate_instance.py": TOOLS / "bootstrap" / "validate_instance.py",
+    "bug_workflow.py": TOOLS / "workflows" / "bug_workflow.py",
+    "feature_workflow.py": TOOLS / "workflows" / "feature_workflow.py",
+    "route_task.py": TOOLS / "routing" / "route_task.py",
+    "pks_check.py": TOOLS / "quality" / "pks_check.py",
+    "next_id.py": TOOLS / "knowledge" / "next_id.py",
+}
+sys.path.insert(0, str(TOOLS / "workflows"))
+sys.path.insert(0, str(TOOLS / "knowledge"))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 
 PY = sys.executable
 
 
 def run_script(script: str, *args: str):
-    return subprocess.run([PY, str(SCRIPTS / script), *[str(a) for a in args]],
+    return subprocess.run([PY, str(SCRIPT_PATHS[script]), *[str(a) for a in args]],
                           capture_output=True, text=True)
 
 

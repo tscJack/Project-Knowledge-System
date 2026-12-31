@@ -492,18 +492,18 @@ def _run_local_repository_init(args, interactive: bool, deps_missing: list[str])
     b1_rc = run_b1(plan, plan.project_name, verbose=bool(getattr(args, "verbose", False)))
     if b1_rc != EXIT_OK:
         _status("failed", f"B1 未完成（退出码 {b1_rc}）",
-                f"可检查并重跑：python scripts/b1_profile.py --instance \"{instance}\"")
+                f"可检查并重跑：python tools/bootstrap/b1_profile.py --instance \"{instance}\"")
         return b1_rc
     _status("done", "生成项目最小画像（B1）",
             "PROFILE.yaml 生成与 Schema 校验完成")
 
     _status("running", "实例完整性校验")
     validate = subprocess.run(
-        [sys.executable, str(PRODUCT_ROOT / "scripts" / "validate_instance.py"),
+        [sys.executable, str(PRODUCT_ROOT / "tools" / "bootstrap" / "validate_instance.py"),
          "--instance", str(instance)],
         capture_output=True, shell=False, encoding="utf-8", errors="replace")
     check = subprocess.run(
-        [sys.executable, str(PRODUCT_ROOT / "scripts" / "pks_check.py"),
+        [sys.executable, str(PRODUCT_ROOT / "tools" / "quality" / "pks_check.py"),
          "all", "--instance", str(instance)],
         capture_output=True, shell=False, encoding="utf-8", errors="replace")
     verbose = bool(getattr(args, "verbose", False))

@@ -10,8 +10,8 @@
      本脚本不读写它，权威始终是 Canonical Path 本身）。
 
 用法：
-  python scripts/next_id.py --instance <实例根> --type bug --slug short-title
-  python scripts/next_id.py --instance <实例根> --type feature --slug short-title
+  python tools/knowledge/next_id.py --instance <实例根> --type bug --slug short-title
+  python tools/knowledge/next_id.py --instance <实例根> --type feature --slug short-title
 
 --type 取值：bug / feature / know / kc / api / adr / int / handoff。
 PROJECT-CODE 由 project/PROFILE.yaml 的 project.id 派生（去连字符、大写、
@@ -25,7 +25,9 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 from pks_bootstrap_common import (  # noqa: E402
     EXIT_BLOCKED, EXIT_ERROR, exclusive_write_text, load_yaml, print_zh,
 )
@@ -42,7 +44,7 @@ TYPES = {
     "handoff": ("HANDOFF", "work/handoffs",      "HANDOFF-TEMPLATE.md",   "file"),
 }
 MAX_RETRY = 100
-PRODUCT_ROOT = Path(__file__).resolve().parent.parent
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
 
 
 def derive_project_code(profile: dict) -> str:

@@ -10,7 +10,7 @@
   - 产出符合 schemas/route-result.schema.json 的临时 Route Result，默认不持久化。
 
 用法：
-  python scripts/route_task.py --request "修复用户列表页面空指针" \
+  python tools/routing/route_task.py --request "修复用户列表页面空指针" \
       [--project-shape single-repo] [--capabilities frontend-ui ...] \
       [--explicit-role backend] [--evidence "..."] [--target-path repo=path ...] \
       [--identifiers BUG-... ...] [--existing-record-id FEAT-...] \
@@ -28,7 +28,9 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 from pks_bootstrap_common import load_yaml, print_zh, validate_against  # noqa: E402
 
 WORKFLOW_MAP = {

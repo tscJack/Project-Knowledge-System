@@ -21,6 +21,7 @@ from unittest import mock
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PRODUCT_ROOT))
+sys.path.insert(0, str(PRODUCT_ROOT / "pks_core"))
 import pks  # noqa: E402
 from pks_paths import (  # noqa: E402
     PathResolveError, resolve_product_root, resolve_repo_path, resolve_workspace_root,
@@ -310,7 +311,7 @@ class TestResolverAndLegacyConfig(B09cBase):
         plan, entry, state, _ = self.make_plan("ws-cb", [("backend", bare)],
                                                instance_path=inst)
         self.assertEqual(self.run_init(plan, entry, state), pks.EXIT_OK)
-        r = sh(PY, str(PRODUCT_ROOT / "scripts" / "pks_check.py"),
+        r = sh(PY, str(PRODUCT_ROOT / "tools" / "quality" / "pks_check.py"),
                "config", "--instance", inst)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("[通过] 仓库路径可解析：backend", r.stdout)
