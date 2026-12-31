@@ -59,7 +59,7 @@ PKS 采用文件优先、离线可用的结构。主要职责如下：
 | 初始化主编排 | `scripts/pks_init_orchestrator.py` | 承接 `execute_plan()` 的恢复、远端验证、Clone、放置、B0/B1、最终验证与收尾阶段编排；`pks.py` 保留原函数签名兼容入口 |
 | 初始化最终收尾 | `scripts/pks_init_finalize.py` | 承接 Agent 入口状态归档、Workspace 指针更新和本次运行状态安全清理；`pks.py` 保留原函数签名兼容入口 |
 | 初始化计划与恢复 | `scripts/pks_init_plan.py` | 承接 CLI 输入到 `InitPlan` 的构建和 `--resume` 原计划重建；`pks.py` 保留原函数签名兼容入口，数据结构保持不变 |
-| 初始化最终收尾 | `scripts/pks_init_finalize.py` | 承接 Agent 入口状态归档、Workspace 指针更新和本次运行状态安全清理；`pks.py` 保留原函数签名兼容入口 |
+| 初始化状态管理 | `scripts/pks_init_state.py` | 承接 `state.json` 原子读写、阶段转换、仓库状态记录与初始状态构建；状态格式不变，`pks.py` 保留原函数签名兼容入口 |
 | 通用 Agent 规则 | `core/agent-system/`、`core/retrieval/` | 固定上下文、按需加载、知识生命周期、任务路由和检索策略 |
 | Agent 薄适配 | `adapters/` | 发现和引用 PKS 入口；不复制 Core 正文 |
 | 角色能力 | `roles/` | Frontend、Backend、Full-stack 的角色视角 |
@@ -85,7 +85,9 @@ pks.py（产品 CLI 入口）
   ├── scripts/pks_init_staging.py：Clone staging 恢复探测、安全放置与 B0 门禁
   ├── scripts/pks_init_execution.py：B0 / B1 子进程执行、最终验证与失败诊断
   ├── scripts/pks_init_orchestrator.py：初始化阶段顺序、状态转换与结果收尾编排
+  ├── scripts/pks_init_plan.py：初始化计划构建与 --resume 原计划重建
   ├── scripts/pks_init_finalize.py：Agent 入口归档、Workspace 指针更新和运行状态安全清理
+  ├── scripts/pks_init_state.py：state.json 原子持久化、阶段迁移和仓库状态记录
   ├── 命令处理与初始化编排
   ├── scripts/：路由、BUG / Feature、Knowledge、Checker
   └── templates/ + schemas/：生成和校验 Project PKS Instance
