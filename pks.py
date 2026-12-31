@@ -91,6 +91,7 @@ REQUIRED_PRODUCT_FILES = [
     "scripts/pks_init_display.py",
     "scripts/pks_init_precheck.py",
     "scripts/pks_reconfigure.py",
+    "scripts/pks_init_attach.py",
     "schemas/managed-files-lock.schema.json",
     "schemas/config.schema.json",
     "schemas/project-profile.schema.json",
@@ -163,6 +164,7 @@ import pks_ui as ui  # noqa: E402  统一终端输出（标准库）
 import pks_init_display as _pks_init_display  # noqa: E402
 import pks_init_precheck as _pks_init_precheck  # noqa: E402
 import pks_reconfigure as _pks_reconfigure  # noqa: E402
+import pks_init_attach as _pks_init_attach  # noqa: E402
 from pks_runtime import (  # noqa: E402
     TOOL_BY_ID, RuntimeExecutionError, check_runtime, describe_tool, execute_tool,
     format_check_report, list_tools, run_bind_command,
