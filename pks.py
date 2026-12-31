@@ -97,6 +97,7 @@ REQUIRED_PRODUCT_FILES = [
     "scripts/pks_init_orchestrator.py",
     "scripts/pks_init_finalize.py",
     "scripts/pks_init_plan.py",
+    "scripts/pks_init_state.py",
     "schemas/managed-files-lock.schema.json",
     "schemas/config.schema.json",
     "schemas/project-profile.schema.json",
@@ -177,6 +178,7 @@ import pks_init_execution as _pks_init_execution  # noqa: E402
 import pks_init_orchestrator as _pks_init_orchestrator  # noqa: E402
 import pks_init_finalize as _pks_init_finalize  # noqa: E402
 import pks_init_plan as _pks_init_plan  # noqa: E402
+import pks_init_state as _pks_init_state  # noqa: E402
 from pks_runtime import (  # noqa: E402
     TOOL_BY_ID, RuntimeExecutionError, check_runtime, describe_tool, execute_tool,
     format_check_report, list_tools, run_bind_command,
@@ -471,93 +473,41 @@ class InitPlan:
 # ---------------------------------------------------------------- 运行状态
 
 def state_dir(workspace: Path) -> Path:
-    return workspace / STATE_DIRNAME
+    return _pks_init_state.run_state_dir(workspace, globals())
 
 
 def state_file(workspace: Path) -> Path:
-    return state_dir(workspace) / "state.json"
+    return _pks_init_state.run_state_file(workspace, globals())
 
 
 def load_state(workspace: Path) -> Optional[dict]:
-    p = state_file(workspace)
-    if not p.exists():
-        return None
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except Exception as e:  # noqa: BLE001
-        raise SystemExitWithCode(
-            EXIT_BLOCKED, f"[阻断] {p} 无法解析（不可信状态，不自动接管）：{e.__class__.__name__}: {e}")
+    return _pks_init_state.run_load_state(workspace, globals())
 
 
 def save_state(workspace: Path, state: dict) -> None:
-    """原子持久化运行状态：临时文件 → 完整 JSON 校验 → replace（§9）。
+    return _pks_init_state.run_save_state(workspace, state, globals())
 
-    失败时不写正式 state.json；临时文件保留供诊断，不写入 Git 凭据。
-    """
-    state["updated_at"] = now_iso()
-    p = state_file(workspace)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(state, ensure_ascii=False, indent=2) + "\n"
-    json.loads(payload)  # 写入前完整校验
-    tmp = p.parent / f".state.json.tmp.{uuid.uuid4().hex}"
-    try:
-        tmp.write_text(payload, encoding="utf-8")
-        json.loads(tmp.read_text(encoding="utf-8"))  # 落盘后回读校验
-        os.replace(tmp, p)
-    finally:
-        if tmp.exists():
-            tmp.unlink(missing_ok=True)
+
+# 标记兼容分发入口；state module 内部不会把该包装重新绑定为持久化 Hook。
+save_state.__pks_init_state_compat__ = True
 
 
 def transition(workspace: Path, state: dict, phase: str,
                note: str = "") -> None:
-    """阶段转换：记录时间 + 阶段（不写凭据），并原子持久化。"""
-    state["phase"] = phase
-    entries = state.setdefault("transitions", [])
-    entries.append({"at": now_iso(), "phase": phase,
-                    "note": sanitize_git_output(note)[:300]})
-    save_state(workspace, state)
+    return _pks_init_state.run_transition(
+        workspace, state, phase, note, globals()
+    )
 
 
 def set_repo_status(workspace: Path, state: dict, rid: str, status: str,
                     **fields) -> None:
-    """仓库状态转换：单处写入状态与附加事实，原子持久化 + 时间记录。"""
-    rs = repo_state(state, rid)
-    rs["status"] = status
-    for key, value in fields.items():
-        rs[key] = value
-    entries = state.setdefault("transitions", [])
-    entries.append({"at": now_iso(), "repository": rid, "status": status})
-    save_state(workspace, state)
+    return _pks_init_state.run_set_repo_status(
+        workspace, state, rid, status, fields, globals()
+    )
 
 
 def new_state(plan: InitPlan, entry_status: str) -> dict:
-    return {
-        "schema_version": 1,
-        "run_id": uuid.uuid4().hex,
-        "created_at": now_iso(),
-        "updated_at": now_iso(),
-        "workspace": str(Path(plan.workspace).resolve()),
-        "instance_path": str(plan.instance_dir().resolve()),
-        "project_id": plan.project_id,
-        "project_name": plan.project_name,
-        "instance_name": plan.instance_name,
-        "plan_hash": plan.plan_hash(),
-        "plan_snapshot": plan.canonical(),
-        "phase": "planned",
-        "repositories": [
-            {"id": r.id, "remote": r.sanitized_url(), "target_name": r.target_name,
-             "branch": r.branch or None,
-             "status": "planned", "staging_path": None, "final_path": None,
-             "last_error_code": None}
-            for r in plan.repositories
-        ],
-        "b0_status": "not_started",
-        "b1_status": "not_started",
-        "agent_entry_status": entry_status,
-        "last_error": None,
-    }
-
+    return _pks_init_state.run_new_state(plan, entry_status, globals())
 
 # ---------------------------------------------------------------- 初始化前路径安全预检（只读）
 
