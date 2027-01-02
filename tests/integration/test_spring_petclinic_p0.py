@@ -14,6 +14,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+import yaml
 from typing import Any
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
@@ -112,9 +114,30 @@ def main() -> int:
     require((WORKSPACE / ".pks-workspace.yaml").is_file(), "Workspace pointer was not created.")
     require((WORKSPACE / "AGENTS.md").is_file(), "Workspace Agent entry was not created.")
 
+    # Verify that B1 captured real project facts rather than only creating files.
+    profile = yaml.safe_load((INSTANCE / "project" / "PROFILE.yaml").read_text(encoding="utf-8"))
+    languages = sorted({item.get("name") for item in profile["technology"]["languages"]})
+    frameworks = sorted({item.get("name") for item in profile["technology"]["frameworks"]})
+    backend_capability = profile["capabilities"].get("backend", {})
+    require("java" in languages, f"B1 missed Java from the Maven manifest: {languages}")
+    require("spring boot" in frameworks, f"B1 missed Spring Boot from the Maven manifest: {frameworks}")
+    require(backend_capability.get("status") == "observed",
+            f"B1 did not observe the backend capability: {backend_capability}")
+
     # Fixed entry diagnosis and product Runtime registration.
     run([sys.executable, str(PRODUCT_ROOT / "pks.py"), "agent", "check", "--workspace", str(WORKSPACE)])
     run([sys.executable, str(PRODUCT_ROOT / "pks.py"), "runtime", "check"])
+
+    # This task deliberately omits backend/controller/API terms. Backend routing
+    # must come from the B1 capability observed in the attached Spring project.
+    profile_route = runtime_route(
+        "修复 Owner / Pet 缺失资源错误：HTTP 500 应为 HTTP 404。",
+        INSTANCE,
+    )
+    require(profile_route["role"]["primary"] == "backend",
+            f"Project Profile backend capability was not used for routing: {profile_route['role']}")
+    require(profile_route["role"]["source"] == "fallback",
+            f"Profile-derived route should identify its source as capability fallback: {profile_route['role']}")
 
     first_route = runtime_route(FIRST_TASK, INSTANCE)
     require(first_route["task"]["type"] == "bug-incident", "P0 task was not classified as bug-incident.")
@@ -188,6 +211,15 @@ def main() -> int:
         "workspace": str(WORKSPACE),
         "instance": str(INSTANCE),
         "scenario": "Issue #2718 missing Owner/Pet resource handling",
+        "project_profile": {
+            "languages": languages,
+            "frameworks": frameworks,
+            "backend_capability_status": backend_capability.get("status"),
+        },
+        "profile_only_routing": {
+            "role": profile_route["role"]["primary"],
+            "role_source": profile_route["role"]["source"],
+        },
         "pks_initial_route": {
             "task_type": first_route["task"]["type"],
             "role": first_route["role"]["primary"],
