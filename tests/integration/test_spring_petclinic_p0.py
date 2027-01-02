@@ -155,6 +155,13 @@ def main() -> int:
     require(control_history["status"] == "not_checked" and not control_history["candidates"],
             "No-Instance control unexpectedly returned PKS historical BUG records.")
 
+    # With an initialized Instance but no matching record, history discovery
+    # must run and return none (distinct from the no-Instance not_checked state).
+    history_miss_route = runtime_route(FOLLOW_UP_TASK, INSTANCE)
+    history_miss = history_miss_route["historical_discovery"]["bugs"]
+    require(history_miss["status"] == "none" and not history_miss["candidates"],
+            f"Fresh initialized Instance should return no historical BUG: {history_miss}")
+
     # Treatment: persist the reported issue as a first-class BUG, then start a fresh
     # Runtime invocation and ask the same follow-up question.
     run([
@@ -189,6 +196,38 @@ def main() -> int:
             "PKS historical discovery returned a different BUG than the one created.")
     require(treatment_route["task"]["type"] == "bug-incident",
             "Follow-up issue was not routed as a recurring BUG.")
+
+    # Create a second similar record in this isolated evaluation Instance. A
+    # genuinely ambiguous history must not be silently reduced to an arbitrary ID.
+    second_create_output = run([
+        sys.executable, str(PRODUCT_ROOT / "pks.py"), "runtime", "run", "bug", "create",
+        "--instance", str(INSTANCE),
+        "--title", "Owner Pet Missing Resource Returns 500 - Alternate Candidate",
+        "--slug", "owner-pet-missing-resource-500-alternate",
+        "--severity", "P2",
+        "--symptom", "Controlled second candidate for ambiguous historical discovery.",
+        "--expected", "A missing Owner or Pet resource returns HTTP 404.",
+        "--actual", "A similar missing-resource path returns HTTP 500.",
+        "--impact", "The same missing-resource symptom may be tracked by more than one BUG.",
+        "--repro", "GET a missing Owner or Pet resource.",
+        "--owner", "PKS P0 Evaluation",
+        "--reporter", "Automated real-project evaluation",
+        "--next-action", "Compare both similar BUG records before choosing one.",
+        "--confirmed-deviation",
+    ])
+    second_match = re.search(r"BUG-[A-Z][A-Z0-9]*-\\d{3,}", second_create_output)
+    require(second_match is not None, "Second BUG candidate was not created.")
+    second_bug_id = second_match.group(0)
+
+    ambiguous_route = runtime_route(FOLLOW_UP_TASK, INSTANCE)
+    ambiguous_history = ambiguous_route["historical_discovery"]["bugs"]
+    ambiguous_ids = {item["id"] for item in ambiguous_history["candidates"]}
+    require(ambiguous_history["status"] == "ambiguous" and len(ambiguous_ids) == 2,
+            f"Multiple similar BUGs should remain ambiguous: {ambiguous_history}")
+    require({bug_id, second_bug_id}.issubset(ambiguous_ids),
+            f"Ambiguous discovery did not retain both BUG identities: {ambiguous_ids}")
+    require(not ({bug_id, second_bug_id} & set(ambiguous_route["retrieval"]["exact_identifiers"])),
+            "Ambiguous BUG discovery must not silently promote either ID to an exact identifier.")
 
     # Workflow integrity and complete Instance checks.
     run([
@@ -231,11 +270,20 @@ def main() -> int:
             "historical_discovery": control_history["status"],
             "candidate_count": len(control_history["candidates"]),
         },
+        "initialized_instance_no_match_control": {
+            "historical_discovery": history_miss["status"],
+            "candidate_count": len(history_miss["candidates"]),
+        },
         "pks_history_treatment": {
             "historical_discovery": treatment_history["status"],
             "candidate_count": len(treatment_history["candidates"]),
             "recovered_bug_id": bug_id,
             "recovered_path": treatment_history["candidates"][0]["path"],
+        },
+        "ambiguous_history_safety": {
+            "status": ambiguous_history["status"],
+            "candidate_ids": sorted(ambiguous_ids),
+            "no_arbitrary_selection": not bool({bug_id, second_bug_id} & set(ambiguous_route["retrieval"]["exact_identifiers"])),
         },
         "source_repository_unchanged": source_before == source_after,
         "source_head_before": source_before["head"],
