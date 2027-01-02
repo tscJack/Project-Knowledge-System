@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import Any
 
 PRODUCT_ROOT = Path(__file__).resolve().parents[2]
-SOURCE_REPO = Path(os.environ["PETCLINIC_REPOSITORY"]).resolve()
-EVAL_ROOT = Path(os.environ["PKS_EVAL_ROOT"]).resolve()
+SOURCE_REPO = Path(os.environ.get("PETCLINIC_REPOSITORY", ".")).resolve()
+EVAL_ROOT = Path(os.environ.get("PKS_EVAL_ROOT", ".")).resolve()
 WORKSPACE = EVAL_ROOT / "workspace"
 INSTANCE = WORKSPACE / "project-pks"
 RESULT_PATH = EVAL_ROOT / "result.json"
@@ -88,6 +88,8 @@ def require(condition: bool, message: str) -> None:
 
 
 def main() -> int:
+    require("PETCLINIC_REPOSITORY" in os.environ, "PETCLINIC_REPOSITORY must be set for the explicit P0 evaluation run.")
+    require("PKS_EVAL_ROOT" in os.environ, "PKS_EVAL_ROOT must be set for the explicit P0 evaluation run.")
     require(SOURCE_REPO.is_dir(), f"Spring PetClinic checkout not found: {SOURCE_REPO}")
     require((SOURCE_REPO / "pom.xml").is_file(), "Pinned project checkout has no pom.xml.")
     EVAL_ROOT.mkdir(parents=True, exist_ok=True)
@@ -121,8 +123,8 @@ def main() -> int:
     required = set(first_route["retrieval"]["required_domains"])
     require("backend" in required and "bugs-incidents" in required,
             f"Route omitted required backend/bug domains: {sorted(required)}")
-    require(first_route["historical_discovery"]["bugs"]["status"] == "none",
-            "Fresh instance should have no historical BUG before the first task.")
+    require(first_route["historical_discovery"]["bugs"]["status"] == "not_checked",
+            "A first-time task without history intent should not trigger broad historical discovery.")
 
     # No-PKS-history control: same follow-up request, with no Instance available.
     control_route = runtime_route(FOLLOW_UP_TASK, None)
