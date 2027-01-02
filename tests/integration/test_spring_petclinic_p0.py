@@ -215,7 +215,7 @@ def main() -> int:
         "--next-action", "Compare both similar BUG records before choosing one.",
         "--confirmed-deviation",
     ])
-    second_match = re.search(r"BUG-[A-Z][A-Z0-9]*-\\d{3,}", second_create_output)
+    second_match = re.search(r"BUG-[A-Z][A-Z0-9]*-\d{3,}", second_create_output)
     require(second_match is not None, "Second BUG candidate was not created.")
     second_bug_id = second_match.group(0)
 
