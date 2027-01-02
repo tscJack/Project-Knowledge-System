@@ -78,3 +78,29 @@ jobs:
         run: |
           python -m unittest discover -s tests/cli -p test_agent_entry_check.py -v
           python -m unittest discover -s tests/cli -p test_agent_check_module.py -v
+
+  p0-real-project-evaluation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install PKS dependencies
+        run: python -m pip install --quiet -r requirements.txt
+      - name: Checkout pinned Spring PetClinic
+        run: |
+          git clone https://github.com/spring-projects/spring-petclinic.git "$RUNNER_TEMP/spring-petclinic"
+          git -C "$RUNNER_TEMP/spring-petclinic" checkout 3be767b4d6ebde5e331302c546d31a3e6884737c
+      - name: Run Spring PetClinic P0 brownfield evaluation
+        env:
+          PETCLINIC_REPOSITORY: ${{ runner.temp }}/spring-petclinic
+          PKS_EVAL_ROOT: ${{ runner.temp }}/pks-evaluation
+        run: python tests/integration/test_spring_petclinic_p0.py
+      - name: Upload P0 evaluation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pks-p0-spring-petclinic-evidence
+          path: ${{ runner.temp }}/pks-evaluation/result.json
+          if-no-files-found: ignore
