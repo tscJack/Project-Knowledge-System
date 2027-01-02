@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Reproducible PKS brownfield integration probe against pinned Spring PetClinic.
+
+This is a deterministic product/workflow evaluation, not an LLM-agent benchmark.
+It verifies initialization, routing, BUG record creation, cross-session historical
+discovery, instance checks, and the read-only boundary of the attached source repo.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+PRODUCT_ROOT = Path(__file__).resolve().parents[2]
+SOURCE_REPO = Path(os.environ["PETCLINIC_REPOSITORY"]).resolve()
+EVAL_ROOT = Path(os.environ["PKS_EVAL_ROOT"]).resolve()
+WORKSPACE = EVAL_ROOT / "workspace"
+INSTANCE = WORKSPACE / "project-pks"
+RESULT_PATH = EVAL_ROOT / "result.json"
+
+FIRST_TASK = (
+    "修复 Spring PetClinic 后端 Controller 在 Owner 或 Pet 不存在时返回 500 的错误；"
+    "检查 PetController、VisitController、OwnerController 的查找入口，"
+    "并补充缺失资源返回 HTTP 404 的回归测试。"
+)
+FOLLOW_UP_TASK = (
+    "之前的 Owner Pet 缺失资源问题再次发生：Controller 对不存在的 Owner 或 Pet "
+    "返回 HTTP 500 而不是 HTTP 404，请继续调查并复用已有结论。"
+)
+
+
+def run(command: list[str], *, cwd: Path = PRODUCT_ROOT, timeout: int = 240) -> str:
+    print("$ " + subprocess.list2cmdline(command), flush=True)
+    completed = subprocess.run(
+        command,
+        cwd=str(cwd),
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        timeout=timeout,
+        shell=False,
+    )
+    if completed.stdout:
+        print(completed.stdout, end="" if completed.stdout.endswith("\n") else "\n", flush=True)
+    if completed.stderr:
+        print(completed.stderr, file=sys.stderr, end="" if completed.stderr.endswith("\n") else "\n", flush=True)
+    if completed.returncode != 0:
+        raise RuntimeError(
+            f"Command failed with exit code {completed.returncode}: "
+            f"{subprocess.list2cmdline(command)}"
+        )
+    return completed.stdout
+
+
+def git_snapshot(repo: Path) -> dict[str, str]:
+    head = run(["git", "-C", str(repo), "rev-parse", "HEAD"]).strip()
+    status = run(["git", "-C", str(repo), "status", "--porcelain=v1", "--untracked-files=all"]).strip()
+    return {"head": head, "status": status}
+
+
+def parse_route(stdout: str) -> dict[str, Any]:
+    start = stdout.find("{")
+    if start < 0:
+        raise AssertionError("Runtime route output did not contain a JSON Route Result.")
+    payload, _ = json.JSONDecoder().raw_decode(stdout[start:])
+    if not isinstance(payload, dict):
+        raise AssertionError("Route Result must be a JSON object.")
+    return payload
+
+
+def runtime_route(request: str, instance: Path | None) -> dict[str, Any]:
+    command = [sys.executable, str(PRODUCT_ROOT / "pks.py"), "runtime", "run", "route"]
+    if instance is not None:
+        command += ["--instance", str(instance)]
+    command += ["--request", request]
+    return parse_route(run(command))
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise AssertionError(message)
+
+
+def main() -> int:
+    require(SOURCE_REPO.is_dir(), f"Spring PetClinic checkout not found: {SOURCE_REPO}")
+    require((SOURCE_REPO / "pom.xml").is_file(), "Pinned project checkout has no pom.xml.")
+    EVAL_ROOT.mkdir(parents=True, exist_ok=True)
+
+    source_before = git_snapshot(SOURCE_REPO)
+    require(not source_before["status"], "PetClinic source checkout must start clean.")
+
+    # B0/B1 Brownfield attach: the source repository remains outside Workspace/Instance.
+    run([
+        sys.executable, str(PRODUCT_ROOT / "pks.py"), "init",
+        "--workspace", str(WORKSPACE),
+        "--local-repo", f"app={SOURCE_REPO}",
+        "--project-name", "Spring PetClinic",
+        "--project-id", "spring-petclinic",
+        "--non-interactive", "--yes",
+    ], timeout=360)
+
+    require((INSTANCE / ".pks" / "config.yaml").is_file(), "B0 did not create instance config.")
+    require((INSTANCE / "project" / "PROFILE.yaml").is_file(), "B1 did not create project profile.")
+    require((WORKSPACE / ".pks-workspace.yaml").is_file(), "Workspace pointer was not created.")
+    require((WORKSPACE / "AGENTS.md").is_file(), "Workspace Agent entry was not created.")
+
+    # Fixed entry diagnosis and product Runtime registration.
+    run([sys.executable, str(PRODUCT_ROOT / "pks.py"), "agent", "check", "--workspace", str(WORKSPACE)])
+    run([sys.executable, str(PRODUCT_ROOT / "pks.py"), "runtime", "check"])
+
+    first_route = runtime_route(FIRST_TASK, INSTANCE)
+    require(first_route["task"]["type"] == "bug-incident", "P0 task was not classified as bug-incident.")
+    require(first_route["role"]["primary"] == "backend", "P0 task was not routed to the backend role.")
+    require(first_route["workflow"]["primary"] == "bug-workflow", "P0 task was not routed to BUG Workflow.")
+    required = set(first_route["retrieval"]["required_domains"])
+    require("backend" in required and "bugs-incidents" in required,
+            f"Route omitted required backend/bug domains: {sorted(required)}")
+    require(first_route["historical_discovery"]["bugs"]["status"] == "none",
+            "Fresh instance should have no historical BUG before the first task.")
+
+    # No-PKS-history control: same follow-up request, with no Instance available.
+    control_route = runtime_route(FOLLOW_UP_TASK, None)
+    control_history = control_route["historical_discovery"]["bugs"]
+    require(control_history["status"] == "not_checked" and not control_history["candidates"],
+            "No-Instance control unexpectedly returned PKS historical BUG records.")
+
+    # Treatment: persist the reported issue as a first-class BUG, then start a fresh
+    # Runtime invocation and ask the same follow-up question.
+    run([
+        sys.executable, str(PRODUCT_ROOT / "pks.py"), "runtime", "run", "bug", "intake",
+        "--request", FIRST_TASK, "--confirmed-deviation",
+    ])
+    create_output = run([
+        sys.executable, str(PRODUCT_ROOT / "pks.py"), "runtime", "run", "bug", "create",
+        "--instance", str(INSTANCE),
+        "--title", "Owner Pet Missing Resource Returns 500",
+        "--slug", "owner-pet-missing-resource-500",
+        "--severity", "P2",
+        "--symptom", "Issue #2718 reports missing Owner or Pet lookups returning HTTP 500.",
+        "--expected", "A missing Owner or Pet resource returns HTTP 404.",
+        "--actual", "The current lookup paths can raise IllegalArgumentException or return null.",
+        "--impact", "Invalid resource URLs are reported as server errors instead of not found.",
+        "--repro", "GET /owners/{ownerId}/pets/new and GET /owners/{ownerId}/pets/{petId}/edit with missing IDs.",
+        "--owner", "PKS P0 Evaluation",
+        "--reporter", "Automated real-project evaluation",
+        "--next-action", "Review all Owner and Pet lookup entry points and add not-found regression tests.",
+        "--confirmed-deviation",
+    ])
+    match = re.search(r"BUG-[A-Z][A-Z0-9]*-\d{3,}", create_output)
+    require(match is not None, "BUG Workflow did not report the created BUG ID.")
+    bug_id = match.group(0)
+
+    treatment_route = runtime_route(FOLLOW_UP_TASK, INSTANCE)
+    treatment_history = treatment_route["historical_discovery"]["bugs"]
+    require(treatment_history["status"] == "unique",
+            f"PKS did not identify one historical BUG: {treatment_history}")
+    require(treatment_history["candidates"][0]["id"] == bug_id,
+            "PKS historical discovery returned a different BUG than the one created.")
+    require(treatment_route["task"]["type"] == "bug-incident",
+            "Follow-up issue was not routed as a recurring BUG.")
+
+    # Workflow integrity and complete Instance checks.
+    run([
+        sys.executable, str(PRODUCT_ROOT / "pks.py"), "runtime", "run", "bug", "integrity",
+        "--instance", str(INSTANCE),
+    ])
+    run([
+        sys.executable, str(PRODUCT_ROOT / "tools" / "quality" / "pks_check.py"),
+        "all", "--instance", str(INSTANCE),
+    ], timeout=360)
+
+    source_after = git_snapshot(SOURCE_REPO)
+    require(source_after == source_before,
+            f"PKS changed the attached source repository: before={source_before}, after={source_after}")
+
+    result = {
+        "experiment": "PKS real-project P0 brownfield integration probe",
+        "project": "spring-projects/spring-petclinic",
+        "project_commit": source_before["head"],
+        "workspace": str(WORKSPACE),
+        "instance": str(INSTANCE),
+        "scenario": "Issue #2718 missing Owner/Pet resource handling",
+        "pks_initial_route": {
+            "task_type": first_route["task"]["type"],
+            "role": first_route["role"]["primary"],
+            "workflow": first_route["workflow"]["primary"],
+            "required_domains": first_route["retrieval"]["required_domains"],
+            "fresh_history": first_route["historical_discovery"]["bugs"]["status"],
+        },
+        "no_pks_history_control": {
+            "historical_discovery": control_history["status"],
+            "candidate_count": len(control_history["candidates"]),
+        },
+        "pks_history_treatment": {
+            "historical_discovery": treatment_history["status"],
+            "candidate_count": len(treatment_history["candidates"]),
+            "recovered_bug_id": bug_id,
+            "recovered_path": treatment_history["candidates"][0]["path"],
+        },
+        "source_repository_unchanged": source_before == source_after,
+        "source_head_before": source_before["head"],
+        "source_head_after": source_after["head"],
+        "source_git_status_before": source_before["status"],
+        "source_git_status_after": source_after["status"],
+        "agent_harness_behavior": "NOT MEASURED: no WorkBuddy/Claude Code/Codex harness is available in this CI job.",
+        "llm_tokens_and_wall_clock": "NOT MEASURED: this deterministic probe does not invoke an LLM.",
+    }
+    RESULT_PATH.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print("P0_RESULT=" + json.dumps(result, ensure_ascii=False), flush=True)
+    print(f"Evaluation result written to: {RESULT_PATH}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:  # noqa: BLE001
+        print(f"P0 evaluation FAILED: {exc}", file=sys.stderr, flush=True)
+        raise
